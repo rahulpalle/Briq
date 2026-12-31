@@ -2716,6 +2716,44 @@ function setupMeetingScoutInvite(guests,record){
 }
 
 // Called from the meeting review dialog after the host chooses a destination.
+// Called only after the requester approves access inside the same-origin meeting.
+function scoutMeetingNavigation(options){
+  return scoutLiveWorkflows.create(options);
+}
+function scoutMeetingViews(command,destinations){
+  const text=command.replace(/^(?:take me to|go to|switch to) /i,'show ');
+  const plan=destinations?{views:destinations}:scoutLiveViews.plan(text);
+  const mail=/^(?:open|show|pull up|bring up)(?: me)? (?:my |the )?(?:mail|email|inbox)$/i.test(text);
+  const views=mail?['Mail']:plan?.views;
+  if(!views?.length||plan?.review){
+    const named=/^(?:show|open|pull up|bring up)(?: me)? (?:my |the )?(.+?) dashboard$/i.exec(text);
+    if(named){
+      const matches=files.filter(f=>!f.trash&&['Chart','Sheet'].includes(f.type)&&
+        [named[1],named[1]+' dashboard'].some(name=>f.name.toLowerCase()===name.toLowerCase()));
+      if(matches.length===1)return [{name:matches[0].name,href:workspaceRoute.hrefFromParams({file:matches[0].id})}];
+      throw Error('I couldn’t identify one dashboard. Open Charts or Sheets to choose it.');
+    }
+    throw Error(plan?.notice||'Name up to four views, such as Home, Calls, Meetings or Calendar.');
+  }
+  return views.map(name=>{
+    const params=scoutLiveViews.params(name);
+    if(!params)throw Error('Unknown workspace view.');
+    if(name==='Mail')params.mailFolder='inbox';
+    return {name,pane:true,href:workspaceRoute.hrefFromParams(params)};
+  });
+}
+async function scoutMeetingLobby(name,signal){
+  if(!name){
+    const record={url:await createSynchronousRoom()};
+    signal.throwIfAborted();
+    await reserveScheduledRoom(record,signal);
+    return organizerMeetingLink(record);
+  }
+  const matches=workspaceRecords.filter(r=>r.type==='meeting'&&!r.trash&&r.title?.trim().toLowerCase()===name.toLowerCase()
+    &&meetingRoomId(r.url)&&safeMeetingUrl(r.url)&&new URL(r.url).origin===location.origin);
+  if(matches.length!==1)throw Error('Choose a unique Briq meeting name or open Meetings.');
+  return organizerMeetingLink(matches[0]);
+}
 async function openMeetingFollowUp(kind,title,body) {
   if(kind==='task'){
     sourceTaskDialog();
@@ -2766,6 +2804,31 @@ function commitMeetingDraft(kind,data,room,previous){
   return saveScoutArtifact(room,kind,data,'Created',previous);
 }
 
+// Called only from the host's private picker. List metadata first and read
+// the chosen file on demand. Embedded media and presenter notes stay private.
+function meetingStageSources(deck){
+  return files.filter(f=>!f.trash&&!f.officeBlob&&(deck?f.type==='Slide':['Chart','Sheet'].includes(f.type)))
+    .map(({id,type,name})=>({id,type,name}));
+}
+function meetingStageData(id){
+  const f=files.find(f=>f.id===id&&!f.trash&&!f.officeBlob);
+  if(f?.type==='Slide'&&Array.isArray(f.content))
+    return {rows:f.content.map(s=>[s[0],[s[1],s[2]==='columns'?s[3]:''].filter(Boolean).join('\n')])};
+  if(f?.type==='Chart'){
+    const {columns,rows}=f.content;
+    return {columns,rows};
+  }
+  if(f?.type==='Sheet'&&f.content){
+    const sheets=workbookSheets(f.content);
+    const sheet=sheets?.find(s=>!s.hidden);
+    if(sheet?.rows?.length){
+      const [columns,...rows]=evaluateSheet(sheet.rows,sheets,sheet.name);
+      return {columns,rows:rows.filter(r=>r.some(c=>String(c??'').trim()))};
+    }
+  }
+  throw Error('Choose a native chart, sheet or slide deck.');
+}
+
 // Only files are materialized here. Saving a snapshot never calls a provider,
 // posts to chat, creates a calendar entry or schedules a task.
 function saveScoutArtifact(room,kind,data,state,previous,targetId,sourceId){
@@ -2789,6 +2852,18 @@ function saveScoutArtifact(room,kind,data,state,previous,targetId,sourceId){
         Repeat:data.repeat||'Never',Reminder:data.reminder===''?'Off':data.reminder==='0'?'At start':data.reminder+' min before'};
     const lines=Object.entries(fields).filter(([,value])=>value).map(([k,v])=>k+': '+v);
     file=create('Doc',name,[state+' · '+label,...lines,'',data.body].join('\n'));
+  }else if(data.presentation&&kind==='slide'){
+    file=create('Slide',name,data.presentation.rows.map(([heading,body],i)=>i?[heading,body]:[heading,body,'cover']));
+  }else if(data.presentation&&kind==='chart'){
+    const {metric,rows,style}=data.presentation;
+    const report=newChartReport();
+    report.columns=[metric==='Label'?'Category':'Label',metric];
+    report.rows=rows.map(([label,n])=>[label,String(n)]);
+    report.source.name=title;
+    report.pages[0].visuals.push({...newReportVisual(report,style==='line'?'line':'column'),title,
+      x:report.columns[0],y:metric,aggregate:'Sum'});
+    if(!validChartReport(report))throw Error('Check the chart data.');
+    file=create('Chart',name,report);
   }else file=nativeMeetingFile(kind,title,data.body,name);
   file.parent=old?.parent??null;
   file.meetingId=old?.meetingId||record?.id;

@@ -122,7 +122,9 @@ async function test(){
     assert.deepEqual(await shown(),[]);
     console.log('PASS voice grid, positional commands, native Mail, Calendar, Tasks and bot detail');
     const names=await page.evaluate(()=>scoutLiveViews.names);
-    assert.equal(names.length,32);
+    assert.equal(names.length,33);
+    assert.ok(names.includes('Calls'));
+    assert.deepEqual(await page.evaluate(()=>scoutLiveViews.params('Calls')),{view:'CRM',crmKind:'call'});
     for(let i=0;i<names.length;i+=4){
       await show(names.slice(i,i+4));
       await page.waitForFunction(()=>[...document.querySelectorAll('.scout-live iframe:not([hidden])')].every(f=>
@@ -133,7 +135,7 @@ async function test(){
       await page.setViewportSize({width:1440,height:900});
       await verifyHeaders('dark',names.slice(i,i+4));
     }
-    console.log('PASS 32 native destinations with full-width toolbars in both themes');
+    console.log("PASS 33 native destinations with full-width toolbars in both themes");
     await show(['Mail','CRM','Calendar','Tasks']);
     await pane('CRM').locator('.crm-entry').first().waitFor();
     await once('Search CRM for Noah','Search applied in CRM',true);

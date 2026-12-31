@@ -15,7 +15,7 @@ const scoutLiveWorkflows=(()=>{
   const filePages={Doc:'Docs',Sheet:'Sheets',Slide:'Slides',Drawing:'Drawings',Chart:'Charts',Database:'Databases',
     Snippet:'Snippets',Note:'Notes',PDF:'PDFs',Form:'Forms',Folder:'Files',Chat:'Chats'};
   const rowSelectors={
-    Mail:'.mailbox-row',Tasks:'.preview-task-row',CRM:'.crm-entry',Calendar:'.fc-list-event,.fc-event:not(.fc-list-event)',
+    Mail:'.mailbox-row',Tasks:'.preview-task-row',CRM:'.crm-entry',Calls:'.crm-entry',Calendar:'.fc-list-event,.fc-event:not(.fc-list-event)',
     Bots:'.agents-open',Skills:'.agents-open',Triggers:'.agents-open',Automations:'.agents-open',
     Messages:'.message-section-row',Organizations:'.tool-open',Plugins:'.plugin-entry',
     Meetings:'.meeting-entry-title',
@@ -24,7 +24,7 @@ const scoutLiveWorkflows=(()=>{
     Trash:'.space-file-name,.tool-open,.trash-row'
   };
   // This map is used for visual context only. It never authorizes a write.
-  const nouns=/\b(?:calendar|calender|availability|agenda|events?|appointments?|meetings?|tasks?|to-dos?|crm|contacts?|deals?|sales pipeline|companies|inboxes|inbox|mailbox|mail|emails?|gmail|outlook|shared files|starred files|chat history|chats|activity|trash|bots?|agents?|automations?|triggers?|skills?|messages|docs?|documents?|sheets?|spreadsheets?|slides|presentations?|notes?|files?|folders?|forms?|drawings?|charts?|databases?|snippets?|pdfs?|organizations?|simulations?|scenarios?|plugins?|issues?|(?:home|space|shared|starred|code)(?=[?.!,]*$| (?:app|page|tab|view|and|with|alongside|versus|against)\b))\b/gi;
+  const nouns=/\b(?:calendar|calender|availability|agenda|events?|appointments?|meetings?|calls|tasks?|to-dos?|crm|contacts?|deals?|sales pipeline|companies|inboxes|inbox|mailbox|mail|emails?|gmail|outlook|shared files|starred files|chat history|chats|activity|trash|bots?|agents?|automations?|triggers?|skills?|messages|docs?|documents?|sheets?|spreadsheets?|slides|presentations?|notes?|files?|folders?|forms?|drawings?|charts?|databases?|snippets?|pdfs?|organizations?|simulations?|scenarios?|plugins?|issues?|(?:home|space|shared|starred|code)(?=[?.!,]*$| (?:app|page|tab|view|and|with|alongside|versus|against)\b))\b/gi;
   // Normalize spoken navigation only. Preserve dictated text and never
   // reinterpret confirmation, delivery, or edit commands.
   function normalize(input,displayed=[]){

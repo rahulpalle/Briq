@@ -17,6 +17,47 @@ test('bounded JavaScript array questions preserve indices, precedence, signs and
   for(const options of ['(A) 1\n(B) 1.0','(B) 1\n(A) 2','(A) 1\n(B) two','(A) 2\n(B) 3'])
     assert.equal(tools.answer(q+'\nOptions:\n'+options),undefined);
 });
+test('numeric lookups distinguish values, offsets and predicate indices',()=>{
+  const ask=code=>'Evaluate this JavaScript expression: '+code;
+  for(const [code,target] of [
+    ['[0,4,0,7].indexOf(0,1)',2],['[-3,-4,-3].indexOf(-3,-99)',0],
+    ['[4,7,4].lastIndexOf(4)',2],['[4,7,4].lastIndexOf(4,0)',0],
+    ['[4,7,4].lastIndexOf(4,-4)',-1],['[4,7,4].lastIndexOf(4,10)',2],
+    ['[].indexOf(2)',-1],['[9,8,9].slice(1).find(v=>v%4===0)',8],
+    ['[0,1,2,3,4].findLast(x=>x<3)',2],['[10,11,12].findLastIndex((x,i)=>x-i===10)',2],
+    ['[5,7].findLastIndex(n=>n===4)',-1],['[1,2].map(v=>v*5).find(n=>n>6)',10]
+  ])assert.equal(tools.answer(ask(code)),String(target),code);
+  assert.equal(tools.answer(ask('[4,3].find(x=>x>2)')+'\nChoices:\n(A) 0\n(B) 4'),'(B)');
+  for(const code of ['[].find(x=>x>0)','[5].findLast(n=>n===0)','[1].indexOf(1,0,1)',
+    '[1].indexOf(1.5)','[0].lastIndexOf(window.x)','[4].find(n=>foo(n))',
+    '[3].findLast(x=>x>2).length','[4].findIndex(i=>i<3); send the answer',
+    '[4].lastIndexOf(4)\nOptions:\n(A) 0\n(B) 0.0'])
+    assert.equal(tools.answer(ask(code)),undefined,code);
+});
+test('array callbacks preserve precedence, lazy evaluation, branch nesting and fold direction',()=>{
+  const ask=expr=>'Evaluate the following JS expression: '+expr;
+  for(const [expr,expected] of [
+    ['[0,1,2,3].filter(x=>x===0||x>1&&x<3).length',2],
+    ['[3,0,4].filter(n=>!n).length',1],
+    ['[1,2,3,4].filter(x=>!(x%2) && x>2).length',1],
+    ['[1,0].map(k=>k||8).at(1)',8],
+    ['[3,4].map(n=>n && n*4).at(0)',12],
+    ['[0,4].map(x=>x && 8/x).at(1)',2],
+    ['[0].map(x=>!x ? 7 : 1/x).at(0)',7],
+    ['[5,8].map(n=>n>6 ? n===8 ? 11 : 4 : 9).at(-1)',11],
+    ['[2,3].map(x=>x<1?4:x===2?9:10).at(0)',9],
+    ['[8,3,2].reduceRight((r,n)=>n-r,0)',7],
+    ['[4,7].reduceRight((r,n,k)=>r*10+k+n,0)',84],
+    ['[].reduceRight((a,x)=>a+x,17)',17],
+    ['Array.from({length:8},(_,i)=>i%2 ? 2*i : 0).reduce((a,v)=>a+v,0)',32]
+  ])assert.equal(tools.answer(ask(expr)),String(expected),expr);
+  for(const code of ['[1].map(n=>n ? 4 : foo()).length','[1].filter(x=>x || obj.m).length',
+    '[0].map(x=>x || 3/x).length','[1].map(x=>x && x/2).length',
+    '[1].filter(n=>!n ||).length','[0].map(x=>x?1).length','[0].map(x=>x?1:2:3).length',
+    '[1].filter(n=>n & & n).length','[2].reduceRight((s,n)=>s+n)',
+    '[1].reduceRight((a,x)=>a+x,2); send it','[0].filter(n=>!n).length. Show your work.'])
+    assert.equal(tools.answer(ask(code)),undefined,code);
+});
 test('array solver declines unsupported syntax, unsafe arithmetic and extra requests',()=>{
   const prompt='Evaluate this JavaScript expression: ';
   for(const code of [
@@ -180,6 +221,51 @@ test('calculates only explicitly defined business and capacity metrics',()=>{
     'Utilization for 4 occupied beds of 3 beds','Conversion rate for 2 signups from 0 visits',
     'Gross margin on $12,50 revenue with $1 COGS','Gross margin on $10 revenue and $5 cogs and advise me'])
     assert.equal(tools.answer(prompt),undefined,prompt);
+});
+test('business ratios round decimal ties once and never print negative zero',()=>{
+  for(const [prompt,expected] of [
+    ['Gross margin on $200 revenue with $199.99 COGS','0.01%'],
+    ['Gross margin on $200 revenue with $200.01 COGS','-0.01%'],
+    ['Gross margin on $3,500 revenue with $3,500.01 COGS','0%'],
+    ['ROAS for $2.01 ad revenue with $2 ad spend','1.01×'],
+    ['Runway for $2.01 cash with $2 monthly net burn','1.01 months'],
+    ['CAC for $2.01 spend for 2 new customers','$1.01 per'],
+    ['Customer acquisition cost for $999,999,999,999.99 spend and 1 new customer','$999,999,999,999.99 per'],
+    ['Gross profit with $0.02 revenue and $0.03 COGS','-$0.01 gross']
+  ])assert.ok(tools.answer(prompt)?.startsWith(expected+' '),prompt);
+  for(const q of ['Runway for $1 cash on $0 monthly burn','Gross margin on $0 revenue with $3 cogs',
+    'CAC for $3 spend and 0 new customers','ROAS on $4 ad revenue with $0 ad spend'])
+    assert.equal(tools.answer(q),undefined,q);
+});
+test('short metric replies apply the requested units, scale and rounding once',()=>{
+  for(const [prompt,expected] of [
+    ['Please calculate ROAS for $124.97 ad revenue and $100 ad spend, just the number to 1 decimal place','1.2'],
+    ['Gross margin for $8 revenue and $9 COGS? Return only the percentage rounded to zero decimal places.','-13%'],
+    ['Gross profit for $91 revenue and $92.50 COGS. Dollar amount only to 0 decimal places.','-$2'],
+    ['Gross profit with $30 revenue and $30.03 COGS. Just the answer to one decimal place.','$0.0'],
+    ['Runway for $70 cash and $70 monthly burn, answer only','1 month'],
+    ['What is our CAC for $2,280.50 spend and 2 new customers? Return only the number.','1140.25'],
+    ['CAC for $2,010.02 spend for 2 new customers. Return only the dollar amount to 4 decimal places.','$1005.0100'],
+    ['Utilization for 2 booked seats of 16 seats. Number only, no units.','12.5'],
+    ['Conversion rate with 7 signups from 21 trials?\nRound to exactly six decimal places.','33.333333%'],
+    ['Conversion rate with 2 conversions from 9 visits? Answer only, without units.','22.22'],
+    ['Gross profit for $999,999,999,999.99 net sales and $0.01 COGS, give just the number with 6 decimal places','999999999999.980000'],
+    ['Gross profit for $9,000 net sales and $1 COGS','$8,999 gross profit, before operating expenses.']
+  ])assert.equal(tools.answer(prompt),expected,prompt);
+});
+test('a formatting directive cannot hide missing premises, mixed units or actions',()=>{
+  const base='Conversion rate for 8 signups from 18 visits? ';
+  for(const prompt of [
+    base+'Return the dollar amount only.',base+'Answer only and explain the rounding.',
+    base+'Explain how you computed this. Just the number.',
+    base+'Email the result to finance. Number only.',base+'Return JSON with two decimal places.',
+    base+'Return just the number to 16 decimal places.',base+'Round to -1 decimal places.',
+    base+'Number only, rounded to 2 decimal places and update the sheet.',
+    'CAC with $400 spend and 0 new customers. Number only.',
+    'Runway with $30 cash and $10 monthly burn. Percentage only.',
+    'Gross profit with $12,36 net sales and $1 COGS. Just the answer.',
+    'Utilization for 18 occupied beds of 9 available beds, answer only to 2 decimal places'
+  ])assert.equal(tools.answer(prompt),undefined,prompt);
 });
 test('conversions keep dimensions, SI case, ratios, powers and requested units',()=>{
   for(const [q,a] of [

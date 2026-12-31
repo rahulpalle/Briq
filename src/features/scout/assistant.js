@@ -2959,6 +2959,10 @@ function submitScoutPrompt(){
   const request=active || (!submitting && (control || scoutAsksAboutSend(text)) && scoutHeldReview(assistantThreadId));
   const attached=assistantAttachments.size || assistantUploadQueues.has(assistantAttachments);
   const approval=control==='send' || control==='approve';
+  if(!attached && (request || submitting) && control==='incomplete'){
+    $('assistant-status').textContent='What would you like to stop? Please name the task.';
+    return;
+  }
   if(!attached && !request?.review && (active || submitting) && scoutSendCheck(text)){
     $('assistant-status').textContent='I don’t have a confirmed send for this request yet.';
     input.value='';
@@ -3128,12 +3132,17 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     if(!here())return 'Return to the original chat to continue this call.';
     const {work,decision,held,parked,queue}=status();
     const command=text.trim().toLowerCase().replace(/[.!]+$/,'').replace(/\s+/g,' ').replace(/^(?:hey )?scout,? /,'').replace(/^please /,'').replace(/,? please$/,'');
-    if(/^(stop (talking|speaking|reading)|quiet|be quiet)$/.test(command))return '';
+    // The sound has already been interrupted at the start of speech. A
+    // playback-only request must neither stop the job nor queue another turn.
+    const playback=command.replace(/\?$/,'').replace(/^please[, ]+/,'')
+      .replace(/^(?:can|could|would) you (?:please )?/,'').replace(/,? please$/,'');
+    if(/^(?:(?:stop|pause) (?:talking|speaking|reading(?: aloud| out loud)?|(?:the )?(?:audio|playback))|quiet|be quiet)$/.test(playback))return '';
     // A bare “start” can be a misheard interruption. It has no target.
     if(atStart?.microphone && (work || held || decision) && /^start\??$/.test(command))
       return 'Did you want to stop or start something? Please repeat the request.';
     const question=command.replace(/\?$/,'').replace(/^(?:can|could|would) you (?:please )?/,'');
     const intent=scoutReviewCommand(command);
+    if(intent==='incomplete')return 'What would you like to stop? Please name the task.';
     if(decision && /^(?:who (?:is|are) (?:this|that|it) (?:going|addressed) to|who(?:'s|’s| is) (?:the )?recipient|read (?:it|this|that|the (?:draft|message)) back(?: to me)?|what does (?:it|this|that) say)$/.test(question))return decision.detail;
     if(intent==='hold' && decision)return 'I’ll wait for your confirmation.';
     if(/^(what(?:'s|’s| is) (?:in (?:the |my )?queue|queued)|read (?:the |my )?queue)$/.test(question))
@@ -3171,8 +3180,13 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     }
     if(!decision && scoutSendCheck(text))
       return work?'I don’t have a confirmed send for this request yet.':scoutSendStatus(assistantConversation(id)?.content || []);
+    // A delayed transcript may arrive after the next queued request starts.
+    // Never claim we stopped it or queue an old pause against the new work.
+    if((cancel || intent==='hold') && (work || atStart?.work) &&
+       (!mine(work) || (work.submission || work)!==atStart?.submission))
+      return 'The request changed. Please repeat the instruction for the current task.';
     if(cancel){
-      if(mine(work) && (work.submission || work)===atStart?.submission && !work.committing)stop();
+      if(!work?.committing)stop();
       return work?.committing?'Finishing the current change.':intent==='hold'?'I stopped the current request. Say “continue” when you’re ready.':'';
     }
     if(work?.run && !held && mine(work) && work===atStart?.work && (intent==='hold' || /^(pause|resume|retry)( the)?( run| task| step)?$/.test(command))){
@@ -4240,6 +4254,21 @@ function addAssistantAttachment(name, text, {file,matrix,image,plugin,fileType,w
   return notice;
 }
 
+// Populate the real composer for review. Meeting evidence never becomes a command.
+async function prepareScoutMeetingTurn({prompt,context,image}){
+  const field=$('assistant-prompt');
+  if(!field||!isFullPageScout()||field.value.trim()||assistantAttachments.size)
+    throw Error('Finish your current Scout draft before adding another request.');
+  if(context)addAssistantAttachment('Shared meeting context.txt',context.slice(-12000));
+  field.value=prompt;
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+  if(image){
+    const file=new File([image],'Meeting snapshot.jpg',{type:'image/jpeg'});
+    await attachScoutUploads([file]);
+    if(!assistantAttachments.get('upload:'+file.name)?.image)throw Error('The snapshot could not be attached. Try a smaller view.');
+  }
+  field.focus({preventScroll:true});
+}
 function isFullPageScout(){
   return view==='Home'&&!folder&&!activeEditor;
 }

@@ -1,9 +1,9 @@
-// Scout call views. The layout contains route keys, never model-provided URLs,
+// Calls and meeting previews use route keys, never model-provided URLs,
 // HTML, message text or commands to run inside another workspace.
 const scoutLiveViews=(()=>{
   const pages={
     Mail:{view:'Email'},CRM:{view:'CRM',crmKind:'person'},Calendar:{view:'Calendar',calendar:'listWeek'},
-    Tasks:{view:'Tasks'},Meetings:{view:'Meetings'},Notes:{view:'Notes'},Messages:{view:'Messages'},
+    Tasks:{view:'Tasks'},Meetings:{view:'Meetings'},Calls:{view:'CRM',crmKind:'call'},Notes:{view:'Notes'},Messages:{view:'Messages'},
     Docs:{view:'Docs'},Sheets:{view:'Sheets'},Slides:{view:'Slides'},Files:{view:'Folders'},
     Bots:{view:'Agents'},Skills:{view:'Agents',toolSection:'skills'},
     Automations:{view:'Agents',toolSection:'automations'},Triggers:{view:'Agents',toolSection:'triggers'},
@@ -14,7 +14,7 @@ const scoutLiveViews=(()=>{
   };
   const names=Object.keys(pages),limit=4;
   const grid=['Mail','Calendar','Bots','Tasks'];
-  const aliases={inbox:'Mail',email:'Mail',emails:'Mail',mailbox:'Mail',agenda:'Calendar',schedule:'Calendar',
+  const aliases={dashboard:'Home',dashboards:'Home',inbox:'Mail',email:'Mail',emails:'Mail',mailbox:'Mail',agenda:'Calendar',schedule:'Calendar',
     contacts:'CRM',people:'CRM',task:'Tasks','to do list':'Tasks','to-do list':'Tasks',documents:'Docs',
     spreadsheets:'Sheets',presentations:'Slides',folders:'Files',meeting:'Meetings',note:'Notes',
     calender:'Calendar',cal:'Calendar',calendars:'Calendar',bot:'Bots',agent:'Bots',agents:'Bots','ai bots':'Bots',
@@ -395,5 +395,6 @@ const scoutLiveViews=(()=>{
       visible:name=>!suspended && displayed.includes(name),get open(){return active.length>0;},
       parse:text=>plan(text,active,recent,previous)};
   }
-  return {plan,create,names:names.slice(),identify:word=>destinations.get(word.toLowerCase())};
+  return {plan,create,names:names.slice(),identify:word=>destinations.get(word.toLowerCase()),
+    params:name=>Object.hasOwn(pages,name)?{...pages[name]}:null};
 })();

@@ -4,6 +4,8 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {createHash,timingSafeEqual} from 'node:crypto';
 import {createMeetingService,meetingNetwork} from './server/meetings/meeting-service.mjs';
+import {createScoutHandler,hostedScoutModels} from './server/scout/scout-server.mjs';
+import {sharedMeetingAnswer} from './server/meetings/scout-room.mjs';
 const origin = new URL(process.env.SYNCHRONOUS_MEETING_ORIGIN || 'http://127.0.0.1:8081').origin;
 const proxySecret=process.env.SYNCHRONOUS_MEETING_PROXY_SECRET;
 if(!proxySecret || proxySecret.length<32)throw Error('Configure SYNCHRONOUS_MEETING_PROXY_SECRET with at least 32 characters.');
@@ -27,8 +29,12 @@ function meetingCors(requestOrigin){
     'Access-Control-Max-Age':'600'
   };
 }
-const handle = createMeetingService({...meetingNetwork(),meetingParticipant:{},archiveDirectory:process.env.SYNCHRONOUS_MEETING_ARCHIVE_DIR || '.synchronous-data/meeting-archives',apiKey:process.env.OPENAI_API_KEY,askModel:process.env.SYNCHRONOUS_MEETING_ASK_MODEL});
+const models=hostedScoutModels(process.env.SYNCHRONOUS_MEETING_ASK_MODEL||process.env.SYNCHRONOUS_MODELS);
+const providers={apiKey:process.env.OPENAI_API_KEY,anthropicKey:process.env.ANTHROPIC_API_KEY||process.env.Claudekey,geminiKey:process.env.GEMINI_API_KEY};
+const askShared=sharedMeetingAnswer(createScoutHandler({...providers,models}),models,providers);
+const handle = createMeetingService({...meetingNetwork(),meetingParticipant:{},archiveDirectory:process.env.SYNCHRONOUS_MEETING_ARCHIVE_DIR || '.synchronous-data/meeting-archives',apiKey:providers.apiKey,askShared,askModel:process.env.SYNCHRONOUS_MEETING_ASK_MODEL});
 const assets = new Map([['/meeting-links.js','text/javascript'],['/meeting-exit.js','text/javascript'],['/meeting-exit.css','text/css'],['/theme.js','text/javascript'],['/theme.css','text/css'],['/apple-touch-icon.png','image/png'],['/favicon-32.png','image/png'],['/favicon.ico','image/x-icon'],['/vendor/briq-tab.svg','image/svg+xml'],['/vendor/briq-mark.svg','image/svg+xml'],['/workspace-icons.js','text/javascript'],['/workspace-dialog.js','text/javascript'],['/workspace-dialog.css','text/css'],['/vendor/fonts/instrument-sans.ttf','font/ttf'],['/vendor/fonts/inter.woff2','font/woff2'],['/call.html','text/html'],['/call.css','text/css'],['/attachment-cards.css','text/css'],['/attachment-cards.js','text/javascript'],['/meeting-attachments.js','text/javascript'],['/query-data.js','text/javascript'],['/office-package.js','text/javascript'],['/vendor/pdf/pdf.min.mjs','text/javascript'],['/vendor/pdf/pdf.worker.min.mjs','text/javascript'],['/vendor/charts/xlsx-0.20.3.min.js','text/javascript'],['/call.js','text/javascript'],['/camera-background.js', 'text/javascript'],['/vendor/meeting/vision_wasm_nosimd_internal.wasm', 'application/wasm'],['/vendor/meeting/vision_wasm_nosimd_internal.js', 'text/javascript'],['/vendor/meeting/selfie.tflite', 'application/octet-stream'],['/vendor/meeting/vision_wasm_internal.wasm', 'application/wasm'],['/vendor/meeting/vision_wasm_internal.js', 'text/javascript'],['/vendor/meeting/vision_bundle.mjs', 'text/javascript'],['/meeting-transcript.js','text/javascript'],['/meeting-speech.js','text/javascript'],['/call-recorder.js','text/javascript'],['/zip-store.js','text/javascript']]);
+assets.set('/scout-stage.js','text/javascript');
 assets.set('/participant.js','text/javascript');
 assets.set('/participant.css','text/css');
 createServer(async (req,res) => {

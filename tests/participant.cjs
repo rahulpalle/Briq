@@ -299,7 +299,10 @@ const assert=require('node:assert/strict');
  assert.equal(await h.locator('dialog[open]').count(),0);
  const content=await h.locator('.ms-body').inputValue();
  assert.match(content,/Thursday/);assert.doesNotMatch(content,/Meeting context|draft an email/i);
+ const beforeInvalid=await h.evaluate(()=>meetingChatEntries.find(e=>e.draft?.email).draft.revision);
  await click(h,'Send');assert.equal(calls.length,0);
+ await h.getByText('Enter a valid recipient.',{exact:true}).waitFor();
+ assert.equal(await h.evaluate(()=>meetingChatEntries.find(e=>e.draft?.email).draft.revision),beforeInvalid);
  await h.locator('.ms-field input').first().fill('team@example.test');
  await h.locator('.ms-card[data-artifact]').waitFor({timeout:45000}).catch(async e=>{console.log(await h.locator('.ms-card').innerText());throw e});
  const draftId=await h.locator('.ms-card').getAttribute('data-artifact');
@@ -331,12 +334,7 @@ const assert=require('node:assert/strict');
    ['chart','create a chart "Decisions and actions"','45-chart'],
    ['message','draft a message saying Thanks everyone! Please share the revised brief by Tuesday.','43-message']
  ]){
-   // Twelve turns have already been sent including the spoken calculation.
-   // Let the real room rate limit reset before the remaining draft checks.
-   if(kind==='sheet'){
-     const gap=61000-(Date.now()-started);
-     if(gap>0&&!process.env.ARTIFACTS_ONLY)await h.waitForTimeout(gap);
-   }
+   // Continue past twelve room turns without waiting for a quota reset.
    await chat(g,'@Scout '+prompt);
    const card=h.locator('.ms-card[data-kind='+kind+']');
    await card.waitFor();

@@ -3,10 +3,11 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {createWorkspaceHandler} from './server.mjs';
+import {hostedScoutModels} from './server/scout/scout-server.mjs';
 import {synthesize,closeVoice} from './server/meetings/local-voice.mjs';
 export {synthesize};
 export function createLocalMeeting({voice=synthesize,enabled=true,apiKey='',...options}={}){
-  const handler=createWorkspaceHandler({apiKey,models:[],anthropicKey:'',geminiKey:'',meetingOrigin:null,
+  const handler=createWorkspaceHandler({apiKey,models:apiKey?hostedScoutModels():[],anthropicKey:'',geminiKey:'',meetingOrigin:null,
     meetingNetworkConfig:enabled?{meetingParticipant:{voice}}:{},...options});
   const server=createServer(async(req,res)=>{
     const host=req.headers.host||'';
@@ -16,7 +17,7 @@ export function createLocalMeeting({voice=synthesize,enabled=true,apiKey='',...o
       res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
       return res.end(JSON.stringify({origin:null,participant:true}));
     }
-    if(enabled&&req.method==='GET'&&(/^\/join\/[\w-]{22}$/.test(path)||['/call.html','/participant.js','/participant.css'].includes(path))){
+    if(enabled&&req.method==='GET'&&(/^\/join\/[\w-]{22}$/.test(path)||['/call.html','/scout-stage.js','/participant.js','/participant.css'].includes(path))){
       try{
         const name=path.startsWith('/join/')?'call.html':path.slice(1);
         let content=await readFile(new URL('src/features/meetings/'+name,import.meta.url),'utf8');

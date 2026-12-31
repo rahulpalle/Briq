@@ -4,7 +4,7 @@ import {participantService} from './participant.mjs';
 import { randomUUID, randomBytes, createHmac } from 'node:crypto';
 import {createMeetingArchive} from './meeting-archive.mjs';
 import {transcribeMeetingAudio} from './meeting-transcribe.mjs';
-import {answerMeetingQuestion} from './meeting-ask.mjs';
+import {answerMeetingQuestion,meetingAskHistory,meetingCalculation} from './meeting-ask.mjs';
 
 const roomKey = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 function captionWords(text) {
@@ -68,8 +68,8 @@ export function meetingNetwork(env=process.env) {
   if(Boolean(cloudflareKey)!==Boolean(cloudflareToken))throw Error('Configure both Cloudflare TURN credentials.');
   return {iceServers,turnUrls,turnSecret,cloudflareKey,cloudflareToken};
 }
-export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloudflareKey,cloudflareToken,archiveDirectory,meetingParticipant,apiKey,askModel,transcribeFetch=fetch} = {}) {
-  const bot=meetingParticipant && participantService({broadcast,deliver,shareEntry,apiKey,askModel,transcribeFetch,voice:meetingParticipant.voice});
+export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloudflareKey,cloudflareToken,archiveDirectory,meetingParticipant,apiKey,askModel,askShared,transcribeFetch=fetch} = {}) {
+  const bot=meetingParticipant && participantService({broadcast,deliver,shareEntry,apiKey,askModel,askShared,transcribeFetch,voice:meetingParticipant.voice});
   function connections(id){
     if(!turnUrls.length)return iceServers;
     const username=Math.floor(Date.now()/1000+12*3600)+':'+id;
@@ -198,7 +198,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     rooms.set(key,members);members.set(peer.id,peer);bot?.joined(peer);
     broadcast(members,peer,{type:'joined',peer:publicInfo(peer)});
     return reply(res,201,{id:peer.id,token:peer.token,name:peer.name,peers:others,participant:bot?.state(members),room:roomState(members),iceServers:connections(peer.id),managedRelay:Boolean(cloudflareKey),
-      chat:members.chat || [],transcript:members.transcript || [],notes:members.notes || {text:'',revision:0},
+      scoutControls:bot?true:undefined,chat:members.chat || [],transcript:members.transcript || [],notes:members.notes || {text:'',revision:0},
       assets:Array.from(members.assets?.values() || [],asset=>asset.info),archiveEnabled:Boolean(members.archiveRun),
       archiveRun:organizer?members.archiveRun:undefined,
       attendanceToken:members.attendanceToken,startedAt:members.startedAt,serverNow:Date.now()});
@@ -667,10 +667,19 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     } else if (action === 'ask') {
       const now=Date.now();
       peer.askWindow=peer.askWindow?.filter(at=>now-at<60000) || [];
-      if(peer.asking || peer.askWindow.length>=12)return reply(res,429,{error:'Wait a moment before asking another meeting question.'});
+      if(peer.asking || peer.askWindow.length>=24)return reply(res,429,{error:'Wait a moment before asking another meeting question.'});
       peer.asking=true;
       peer.askWindow.push(now);
       try{
+        if(askShared){
+          const question=typeof data.question==='string'?data.question.trim():'';
+          if(!question||question.length>4000)return reply(res,400,{error:'Ask a question of up to 4,000 characters.'});
+          const history=meetingAskHistory(data.history);
+          const entries=[...(room.transcript||[]),...(room.chat||[]).filter(e=>!e.scout&&!e.scoutPrompt)].sort((a,b)=>a.at-b.at);
+          if(room.notes?.text)entries.push({name:'Shared notes',text:room.notes.text});
+          const answer=meetingCalculation(question,history)??await askShared({question,history,entries,signal:AbortSignal.timeout(30000)});
+          return answer?reply(res,200,{answer}):reply(res,503,{error:'Scout couldn’t answer. Try again.'});
+        }
         const answer=await answerMeetingQuestion({
           apiKey,fetchImpl:transcribeFetch,model:askModel || 'gpt-4.1-mini',
           question:data.question,history:data.history,
