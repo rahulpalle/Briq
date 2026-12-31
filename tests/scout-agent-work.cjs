@@ -313,7 +313,11 @@ async function main(){
     assert.equal(archive.status,200);
     assert.equal((await archive.json()).entries.length,3);
     page=await context.newPage();await open();
-    await page.evaluate(()=>scoutPollWork());
+    assert.ok(await page.evaluate(async()=>{
+      const first=scoutPollWork(),second=scoutPollWork();
+      await second;
+      return first===second;
+    }), 'Concurrent refreshes must wait for the same poll');
     assert.equal(await read(),'Guest: Keep only this\nHost: While open\nHost: Remember my task');
     await page.waitForFunction(async()=>{await scoutPollWork();return !scoutPending().length;},null,{timeout:8000});
     assert.equal(await page.evaluate(()=>files.find(f=>f.meetingId && f.scoutJob)?.content),'Checked and revised');

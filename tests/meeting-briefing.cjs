@@ -174,7 +174,10 @@ module.exports=()=>{
     assert.match(fromRange,/North/);assert.doesNotMatch(fromRange,/never-share/);
     await click(editor,'Cancel');
     await ask(h,'Walk us through the Product review deck');
-    await review();await h.waitForFunction(()=>document.querySelector('.ms-stage-editor textarea')?.value.includes('Start with pilots'));
+    await review();
+    const openingSlide=editor.getByLabel('Slide text',{exact:true});
+    await openingSlide.waitFor({state:'visible'});
+    assert.match(await openingSlide.inputValue(),/Start with pilots/);
     await present();
     await stage(g).getByText('Start with pilots',{exact:true}).waitFor();
     assert.doesNotMatch(JSON.stringify(await state(g)),/private-only/);

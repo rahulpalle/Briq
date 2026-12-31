@@ -6,7 +6,7 @@ function scoutPending(){
   try{items=JSON.parse(workspaceStorage.getItem(scoutPendingKey) || '[]');}catch{return [];}
   return Array.isArray(items)?items.filter(job=>job?.id && job.thread && Number.isFinite(job.at)):[];
 }
-let scoutPollTimer,scoutPolling=false;
+let scoutPollTimer,scoutPolling;
 function scoutPendingChange(id,entry){
   // Status refreshes must preserve submission order for “cancel my background task”.
   const jobs=scoutPending(),index=jobs.findIndex(job=>job.id===id);
@@ -160,10 +160,10 @@ async function scoutWorkCommand(prompt,request,scope,attached){
     return 'I lost the submission response. I’ll check the task status here without starting it again.';
   return 'Working in the background. Return to this chat for the reviewed draft or say “Cancel background task”.';
 }
-async function scoutPollWork(){
-  if(scoutPolling)return;
-  scoutPolling=true;
-  try{
+function scoutPollWork(){
+  // A restored tab and an explicit refresh must both wait for pending notes.
+  if(scoutPolling)return scoutPolling;
+  scoutPolling=Promise.resolve().then(async()=>{
     for(const item of scoutPending()){
       const poll=async()=>{
         if(!scoutPending().some(row=>row.id===item.id))return;
@@ -232,7 +232,8 @@ async function scoutPollWork(){
         else if(item.thread===assistantThreadId && !assistantRequests.has(item.thread))$('assistant-status').textContent=error.message;
       }
     }
-  }finally{scoutPolling=false;scoutSchedulePoll();}
+  }).finally(()=>{scoutPolling=null;scoutSchedulePoll();});
+  return scoutPolling;
 }
 if(window===top){
   addEventListener('load',()=>{if(scoutPending().length)void scoutPollWork();});
