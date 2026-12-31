@@ -12,7 +12,8 @@ const assert=require('node:assert/strict');
   const realVoice=process.env.STAGE_VOICE==='1';
   const dir=await mkdtemp(tmpdir()+'/scout-stage-');
   const errors=[],voice=[],pages=[];
-  const server=createLocalMeeting({voice:async(text,signal)=>{
+  const research=process.env.SOURCE_PICKER?require('./meeting-source-browser.cjs')():process.env.BRIEFING?require('./meeting-briefing.cjs')():process.env.WEB_RESEARCH?require('./meeting-web-browser.cjs')():null;
+  const server=createLocalMeeting({...research?.provider,voice:async(text,signal)=>{
     voice.push(text);
     if(!realVoice)return null;
     const bytes=await synthesize(text,signal);
@@ -40,7 +41,10 @@ const assert=require('node:assert/strict');
       return r.continue();
     });
     await p.addInitScript(real=>{
-      window.SpeechRecognition=window.MeetingCaptionEngine=class{start(){}abort(){}};
+      window.SpeechRecognition=window.MeetingCaptionEngine=class{
+        start(){window.testRecognizer=this;this.onaudiostart?.();}
+        abort(){if(window.testRecognizer===this)window.testRecognizer=null;}
+      };
       window.narrations=[];window.spokenOnStage=[];
       new MutationObserver(()=>{
         if(document.querySelector('#ms-tile')?.dataset.state==='Speaking'){
@@ -75,7 +79,10 @@ const assert=require('node:assert/strict');
     const result=await fetch(base+'/api/meetings/'+key+'/reserve',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({secret})});
     assert.equal(result.status,200);
     const h=await join('Host'),g=await join('Maya');
+    if(research)await h.evaluate(()=>localStorage.setItem('synchronous.assistantModel','gpt-5.4'));
     await ask(h,'join');await g.locator('#ms-tile').waitFor();
+    if(research)return await research.check({h,g,ask,chat,state,click,download,shot,errors,base,join,say,heard});
+    if(process.env.LIVE_VISUALS)return await require('./meeting-live-visuals.cjs')({h,g,join,chat,ask,say,shot,state,click,download,errors});
     await chat(h,'We decided to launch "Orchid", Friday.');
     await chat(g,'I will finish the design tomorrow.');
     await h.locator('#messages').getByText(/finish the design/).first().waitFor();
@@ -207,7 +214,7 @@ const assert=require('node:assert/strict');
     assert.ok(await workspace.evaluate(()=>files.some(f=>f.scoutArtifact&&f.type==='Slide'&&f.content[2]?.[0]==='Ship')));
     await ask(h,'stop presenting');
     for(const p of pages)await stage(p).waitFor({state:'hidden'});
-    await ask(h,'show us a chart of meeting decisions');await click(h.locator('.ms-control'),'Review content');
+    await ask(h,'present a chart of meeting decisions');await click(h.locator('.ms-control'),'Review content');
     await h.waitForFunction(()=>document.querySelector('.ms-stage-editor textarea')?.value==='Host\t1');
     await click(editor(h),'Present to everyone');
     await stage(late).getByRole('button',{name:'Host · 1'}).waitFor();

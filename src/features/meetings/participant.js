@@ -123,13 +123,30 @@ window.roomScout=(()=>{
     dialog.append(contact('Scout',()=>invite('On demand')),button('Share meeting link',()=>{close();return share(e);},'ms-wide'));
   };
   const cmd=(op,extra={})=>request('participant',{op,id:current?.id,...extra});
+  function chatModel(){
+    try{
+      const selected=window.parent.document.getElementById('settings-model')?.value||localStorage.getItem('synchronous.assistantModel');
+      // Only a configured shared model ID can be selected on invitation.
+      return selected&&!selected.startsWith('personal:')?selected:undefined;
+    }catch{return undefined;}
+  }
+  async function shareSearch(enable){
+    if(!host())return notify('Only the host can change the meeting search model.');
+    if(!enable){await cmd('search-model',{enabled:false});return notify('Personal meeting search is off.');}
+    const response=await fetch('/api/assistant/meeting-web/'+room,{
+      method:'POST',headers:{'Content-Type':'application/json','X-Participant':session.id,Authorization:'Bearer '+session.token},
+      body:JSON.stringify({op:'search-model',id:current.id,enabled:true}),signal:AbortSignal.timeout(5000)
+    });
+    if(!response.ok)throw Error('Connect a personal model in Scout Chat settings on this local site first.');
+    notify('Meeting web searches now use your Chat model.',button('Stop sharing',()=>shareSearch(false)));
+  }
   let pendingInvite;
   function joinOnce(owner){
     if(pendingInvite?.owner===owner)return pendingInvite.promise;
     const attempt=async()=>{
       for(let n=0;n<3&&session===owner;n++){
         try{
-          const result=await request('participant',{op:'invite',mode:'On demand'},owner,{signal:AbortSignal.timeout(5000)});
+          const result=await request('participant',{op:'invite',mode:'On demand',model:host()?chatModel():undefined},owner,{signal:AbortSignal.timeout(5000)});
           if(session!==owner)return;
           if(result.requested)notify('Scout is waiting for host approval.');
           else if(result.value&&!current)sync(result.value);
@@ -191,6 +208,19 @@ window.roomScout=(()=>{
       byId('people-button').dataset.count=peers.size+2;
       li.dataset.state=stateLabel();b.append(node('small','',stateLabel()));
       li.append(button(sharing()?'Pause sharing':'Resume sharing',toggleSpeech));
+      const pin=button('',()=>{
+        tile.classList.toggle('pinned');
+        updatePin();
+        syncCompactPicture();
+      });
+      function updatePin(){
+        const pinned=tile.classList.contains('pinned');
+        pin.textContent=pinned?'Unpin':'Pin';
+        pin.setAttribute('aria-label',pin.textContent+' Scout in your view');
+        pin.setAttribute('aria-pressed',String(pinned));
+      }
+      updatePin();
+      li.append(pin);
       if(playing||current.thinking)li.append(button('Stop',()=>cmd('stop')));
       if(host())li.append(button(current.muted?'Unmute':'Mute',()=>cmd('mute',{enabled:!current.muted})),button('Remove',()=>cmd('remove')));
     }
@@ -249,16 +279,18 @@ window.roomScout=(()=>{
     utterance.onend=done;utterance.onerror=retry;
     speechSynthesis.speak(utterance);
   }
-  const stage=createScoutStage({node,button,notify,toast,host,workspace,cmd,current:()=>current});
+  const stage=createScoutStage({node,button,notify,toast,host,workspace,cmd,current:()=>current,speaking:()=>playing});
+  const syncVisual=createRoomVisual({tile,node,button,cmd,host,workspace,review:stage.review});
   const controls=meetingScoutControls({node,button,notify,host,workspace,addParticipants,stage,
     id:()=>current?.id??null,consent:sharing});
   function sync(next){
     const before=sharing();
     const joining=next&&current?.id!==next.id;
-    if(!next||current?.id!==next.id){stopAudio();tile.remove();close();toast.hidden=true;}
+    if(!next||current?.id!==next.id){stopAudio();tile.classList.remove("pinned");tile.remove();close();toast.hidden=true;}
     if(current&&next&&current.id===next.id&&next.version!==current.version)stopAudio();
     current=next;
     stage.sync();
+    syncVisual(current);
     controls.sync();
     if(current&&!tile.isConnected)byId('tiles').append(tile);
     if(joining){
@@ -280,6 +312,11 @@ window.roomScout=(()=>{
     text=text.replace(/^(?:hi|hey|hello)[, !]+/i,'').trim();
     // Treat a request to enter the room differently from a question about attendance.
     const request=text.replace(/^[,!: .-]+/,'').replace(/\b(?:please|kindly|just|now|actually|quickly|go ahead and|for a moment)\b[, ]*/gi,'').trim();
+    if(current&&['localhost','127.0.0.1'].includes(location.hostname)&&
+      /^(?:(?:use|share) my (?:personal |scout )?chat model for (?:meeting )?(?:web )?search(?:es)?|stop sharing my (?:chat )?model)[.!?]*$/i.test(request)){
+      shareSearch(!/^stop/i.test(request)).catch(e=>notify(e.message));
+      return true;
+    }
     if(meetingJoinIntent(text)){
       if(current)notify('Scout is already here.');
       else invite('On demand').catch(e=>notify(e.message));
@@ -1083,7 +1120,7 @@ function meetingScoutControls({node,button,notify,host,workspace,addParticipants
   function unchanged(p){
     check(p);
     const {kind,enabled}=p.intent;
-    if(privateKinds.includes(kind)&&sharing)throw Error('Stop presenting before opening private content.');
+    if((kind==='present'||privateKinds.includes(kind))&&sharing)throw Error('Stop presenting before opening private content.');
     if(JSON.stringify(targets(p))!==JSON.stringify(p.targets))throw Error('Participants changed. Ask again.');
     const current={screen:!!sharing,mic:state().audio,camera:state().video,lock:!!roomInfo.locked,waiting:!!roomInfo.waitingRoom,
       transcribe:!!roomInfo.transcribing,record:!!roomInfo.recording};

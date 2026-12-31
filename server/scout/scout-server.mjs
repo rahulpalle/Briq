@@ -689,7 +689,22 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
           }
           if(webQuery){
             const answer=webReply(gemini?data:raw,claude);
-            if(gemini)for(const chunk of raw.candidates?.[0]?.groundingMetadata?.groundingChunks || []){
+            if(gemini&&request.sharedMeeting){
+              // A meeting chart needs evidence for each observation. Chunk
+              // order alone cannot tell us which rows the provider grounded.
+              const meta=raw.candidates?.[0]?.groundingMetadata;
+              for(const support of meta?.groundingSupports||[]){
+                const excerpt=support.segment?.text;
+                if(!excerpt)continue;
+                const start=answer.text.indexOf(excerpt);
+                if(start<0||start!==answer.text.lastIndexOf(excerpt))continue;
+                const after=start+excerpt.trimEnd().length;
+                for(const index of support.groundingChunkIndices||[]){
+                  const web=meta.groundingChunks?.[index]?.web;
+                  if(/^https:\/\//i.test(web?.uri))answer.webCitations.push({url:web.uri,title:web.title||web.uri,after});
+                }
+              }
+            }else if(gemini)for(const chunk of raw.candidates?.[0]?.groundingMetadata?.groundingChunks || []){
               if(/^https?:\/\//i.test(chunk.web?.uri))answer.webCitations.push({url:chunk.web.uri,title:chunk.web.title || chunk.web.uri,after:answer.text.length});
             }
             return answer.text && answer.webCitations.length ? success(answer) :

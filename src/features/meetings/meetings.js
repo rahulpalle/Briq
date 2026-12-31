@@ -2806,34 +2806,49 @@ function commitMeetingDraft(kind,data,room,previous){
 
 // Called only from the host's private picker. List metadata first and read
 // the chosen file on demand. Embedded media and presenter notes stay private.
-function meetingStageSources(deck){
-  return files.filter(f=>!f.trash&&!f.officeBlob&&(deck?f.type==='Slide':['Chart','Sheet'].includes(f.type)))
-    .map(({id,type,name})=>({id,type,name}));
+function meetingStageSources(mode){
+  const types=mode==='document'?['Doc']:mode==='sheet'?['Sheet']:
+    mode==='slides'||mode===true?['Slide','Doc','Sheet','Chart']:['Chart','Sheet'];
+  return files.filter(f=>!f.trash&&!f.archived&&!f.officeBlob&&types.includes(f.type)).map(({id,type,name,scoutArtifact,updated})=>
+    ({id,type,name,artifact:!!scoutArtifact,updated}));
 }
-function meetingStageData(id){
+function meetingStageData(id,tab){
   const f=files.find(f=>f.id===id&&!f.trash&&!f.officeBlob);
   if(f?.type==='Slide'&&Array.isArray(f.content))
     return {rows:f.content.map(s=>[s[0],[s[1],s[2]==='columns'?s[3]:''].filter(Boolean).join('\n')])};
+  if(f?.type==='Doc'){
+    if(typeof f.content==='string')return {text:f.content};
+    const doc=documentContent(f);
+    for(const el of doc.querySelectorAll('br'))el.replaceWith('\n');
+    for(const el of doc.querySelectorAll('td,th'))el.append('  ');
+    for(const el of doc.querySelectorAll('li'))el.prepend('• ');
+    for(const el of doc.querySelectorAll('h1,h2,h3,h4,h5,h6'))el.prepend('# ');
+    for(const el of doc.querySelectorAll('div,p,tr,li,h1,h2,h3,h4,h5,h6,blockquote'))el.append('\n');
+    return {text:doc.textContent.trim()};
+  }
   if(f?.type==='Chart'){
     const {columns,rows}=f.content;
     return {columns,rows};
   }
   if(f?.type==='Sheet'&&f.content){
     const sheets=workbookSheets(f.content);
-    const sheet=sheets?.find(s=>!s.hidden);
+    const visible=sheets.filter(s=>!s.hidden);
+    const sheet=tab==null?visible[0]:visible.find(s=>s.name===tab);
     if(sheet?.rows?.length){
-      const [columns,...rows]=evaluateSheet(sheet.rows,sheets,sheet.name);
-      return {columns,rows:rows.filter(r=>r.some(c=>String(c??'').trim()))};
+      const cells=evaluateSheet(sheet.rows,sheets,sheet.name);
+      const [columns,...rows]=cells;
+      return {columns,rows:rows.filter(r=>r.some(c=>String(c??'').trim())),cells,
+        tabs:visible.map(s=>s.name),tab:sheet.name};
     }
   }
-  throw Error('Choose a native chart, sheet or slide deck.');
+  throw Error('Choose an available native chart, sheet, document or slide deck.');
 }
 
 // Only files are materialized here. Saving a snapshot never calls a provider,
 // posts to chat, creates a calendar entry or schedules a task.
 function saveScoutArtifact(room,kind,data,state,previous,targetId,sourceId){
   if(sourceId&&files.some(f=>f.scoutArtifact?.room===room&&f.scoutArtifact.sourceId===sourceId))return;
-  const labels={email:'Email',message:'Message',task:'Task',event:'Event',doc:'Document',note:'Note',sheet:'Sheet',slide:'Presentation',chart:'Chart'};
+  const labels={drawing:'Drawing',email:'Email',message:'Message',task:'Task',event:'Event',doc:'Document',note:'Note',sheet:'Sheet',slide:'Presentation',chart:'Chart'};
   const label=labels[kind];
   if(!room||!Object.hasOwn(labels,kind))throw Error('Unknown meeting artifact.');
   const record=workspaceRecords.find(r=>r.type==='meeting'&&!r.provider&&meetingRoomId(r.url)===room);
@@ -2852,6 +2867,11 @@ function saveScoutArtifact(room,kind,data,state,previous,targetId,sourceId){
         Repeat:data.repeat||'Never',Reminder:data.reminder===''?'Off':data.reminder==='0'?'At start':data.reminder+' min before'};
     const lines=Object.entries(fields).filter(([,value])=>value).map(([k,v])=>k+': '+v);
     file=create('Doc',name,[state+' · '+label,...lines,'',data.body].join('\n'));
+  }else if(kind==='drawing'&&data.presentation?.drawing){
+    file=create('Drawing',name,structuredClone(data.presentation.drawing));
+  }else if(data.presentation?.kind==='sheet'&&kind==='sheet'){
+    // Preserve blank rows and literal values without activating spreadsheet formulas.
+    file=create('Sheet',name,data.presentation.rows.map(row=>row.map(cell=>/^\s*=/.test(cell)?"'"+cell:cell)));
   }else if(data.presentation&&kind==='slide'){
     file=create('Slide',name,data.presentation.rows.map(([heading,body],i)=>i?[heading,body]:[heading,body,'cover']));
   }else if(data.presentation&&kind==='chart'){

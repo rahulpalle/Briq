@@ -71,6 +71,7 @@ const sources = new Map([
   ['meeting-speech.js', 'src/features/meetings/meeting-speech.js'],
   ['meeting-transcript.js', 'src/features/meetings/meeting-transcript.js'],
   ['meetings.js', 'src/features/meetings/meetings.js'],
+  ['meeting-sources.js', 'src/features/meetings/meeting-sources.js'],
   ['communication-preview.css', 'src/features/messages/communication-preview.css'],
   ['messages.js', 'src/features/messages/messages.js'],
   ['notes.js', 'src/features/notes/notes.js'],

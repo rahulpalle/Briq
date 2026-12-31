@@ -5,10 +5,75 @@ import scoutUtilities from '../../src/features/scout/scout-utilities.js';
 
 // Only a participant's own addressed, complete turn reaches this parser.
 // An intent proposes a local review. It carries no permission to execute.
+// Route named workspace sources before public research. These tags are hints
+// for a private picker, never account IDs, credentials or read permissions.
+const presentationSources={
+  drive:/\bgoogle (?:drive|docs|sheets|slides|drawings)\b/i,onedrive:/\b(?:one ?drive|(?:microsoft )?(?:excel|visio)|microsoft (?:word|powerpoint))\b/i,
+  onenote:/\bone ?note\b/i,notion:/\bnotion\b/i,google:/\bgoogle calendar\b/i,microsoft:/\b(?:microsoft|outlook) calendar\b/i,
+  gmail:/\bgmail\b/i,outlook:/\boutlook\b/i,github:/\bgithub\b/i,alphavantage:/\balpha ?vantage\b/i,
+  facebook:/\bfacebook\b/i,instagram:/\binstagram\b/i,stripe:/\bstripe\b/i,shopify:/\bshopify\b/i,
+  hubspot:/\bhubspot\b/i,airtable:/\bairtable\b/i,api:/\b(?:custom|connected) api\b/i,
+  plugins:/\b(?:connected (?:apps?|sources?)|plugins?)\b/i
+};
+const recordSources={deals:/\b(?:crm|pipeline|deals)\b/i,people:/\bcontacts\b/i,companies:/\b(?:companies|organizations)\b/i,
+  tasks:/\btasks?\b/i,calls:/\bcalls\b/i,agents:/\b(?:bots|agents)\b/i,issues:/\bissues\b/i,
+  simulations:/\bsimulations?\b/i,calendar:/\b(?:calendar|events)\b/i,messages:/\bmessages\b/i,boards:/\bwhiteboards?\b/i};
+export function presentationSource(q){
+  if(/\b(?:search (?:the )?web|public (?:sources|reports|data)|online|stock price|annual report)\b/i.test(q)&&!/\b(?:our|my|connected|workspace)\b/i.test(q))return;
+  const named=o=>Object.keys(o).find(k=>o[k].test(q));
+  const plugin=named(presentationSources);
+  if(plugin&&(!/\b(?:workflow|flowchart|integration plan|process diagram)\b/i.test(q)||/\b(?:data from|using (?:my|our)|connected (?:app|account))\b/i.test(q)))return {sourceTag:plugin,connected:true};
+  if(/\b(?:saved|my|our|existing) drafts?\b/i.test(q))return {sourceTag:'drafts'};
+  if(/\b(?:meeting materials|saved transcript|previous meeting|past meeting|last meeting|yesterday.s meeting|saved meeting)\b/i.test(q))return {sourceTag:'meetings'};
+  if(/\b(?:my|our|briq|workspace|from|crm|pipeline)\b/i.test(q)&&
+    /\b(?:present|to everyone|everyone|the room|on screen|preview|slides|deck|chart|graph|dashboard|table|report|spreadsheet)\b/i.test(q)&&
+    !/\b(?:meeting (?:notes|decisions)|what we discussed|action items|this meeting)\b/i.test(q)){
+    const sourceTag=named(recordSources);
+    if(sourceTag)return {sourceTag};
+  }
+  if(/\b(?:pdf|snippet|database|drawing|checklist|folder|workspace file|form)\b/i.test(q)||
+    /\b(?:my|our|project|saved|briq) (?:notes?|chats?)\b/i.test(q))return {sourceTag:'file'};
+}
+export function presentationIntent(question){
+  let q=question.trim().replace(/^(?:(?:can|would|could|will) (?:you|we) |please |hey scout[, ]+)+/i,'').replace(/[.?!]+$/,'');
+  if(/^(?:chart|graph|plot|visuali[sz]e|compare|map out|break down|pull|fetch|bring in|walk me through|give me|see)\b/i.test(q)&&presentationSource('show a chart of '+q)){
+    const view=/^(?:chart|graph|plot|visuali[sz]e|compare|break down|map out)\b/i.test(q)?'chart':'table';
+    q='Show a '+view+' of '+q.replace(/^(?:chart|graph|plot|visuali[sz]e|compare|break down|map out|pull|fetch|bring in|walk me through|give me|see)\s+/i,'');
+  }
+  if(!/^(?:show|share|present|pull up|display|bring up|walk (?:us|everyone) through|put|turn|convert|make|build|create|prepare|generate|give us|go through)\b/i.test(q)||
+    /\b(?:don't|do not|never|privately|just me|send|delete|publish|upload|do we|maybe|no need)\b/i.test(q)||
+    (/\bemail\b/i.test(q)&&!(/\b(?:outlook|gmail)\b/i.test(q)&&!/^email|\bemail (?:it|this|that|to|them|us)\b/i.test(q))))return;
+  const deck=/\b(?:slide deck|slides|presentation|deck|powerpoint)\b/i.test(q);
+  const privateSource=presentationSource(q);
+  if(privateSource&&!/\b(?:how to|what is|instructions for|example|sample|mockup|create a new)\b/i.test(q)&&
+    (privateSource.sourceTag==='drafts'||!/\bdraft\b/i.test(q))&&
+    (/^(?:present|share|walk|show|display|pull up|bring up|go through)\b/i.test(q)||/\b(?:dashboard|chart|graph|table|deck|slides|presentation)\b/i.test(q))){
+    const grid=/\b(?:spreadsheet|sheets?|table|rows|workbook|excel)\b/i.test(q);
+    const chart=/\b(?:dashboard|graph|chart|plot)\b/i.test(q);
+    const text=/\b(?:pdf|snippet|document|doc|docs|word|notes?|chat|drawing|memo|messages?|inbox|calendar|page|checklist|transcript|gmail|outlook|meeting materials)\b/i.test(q);
+    const format=deck?'slides':chart?'dashboard':!grid&&(text||['meetings','drafts'].includes(privateSource.sourceTag))?'document':'sheet';
+    return {kind:'present',host:true,command:q,deck,format,...privateSource};
+  }
+  const sheet=/\b(?:workbook|sheet|spreadsheet)\b/i.test(q.replace(/\bbalance sheets?\b/gi,''));
+  const doc=/\b(?:doc|document|memo)\b/i.test(q);
+  const useVisual=deck&&/\b(?:this|that|it|these|the current|the shared|the results|the dashboard|the graph|the visual|the chart|those)\b/i.test(q)&&!doc&&!sheet;
+  const meeting=deck&&/\b(?:meeting (?:recap|notes|summary)|discussion|decisions|action items|what we (?:said|discussed))\b/i.test(q);
+  if(!useVisual&&!meeting&&!sheet&&!doc&&!deck)return;
+  if(sheet&&/\b(?:spreadsheet|sheet) (?:formula|function|errors?|help|syntax)\b/i.test(q))return;
+  if(!useVisual&&!meeting&&!/^(?:show|share|present|pull up|display|bring up|walk|go through|put)\b/i.test(q)&&!(deck&&(sheet||doc)))return;
+  if(!useVisual&&!meeting&&!(deck&&(sheet||doc))&&!/^(?:present|share|walk|go through)\b/i.test(q)&&
+    !/\b(?:everyone|the room|us|the team|on (?:the )?(?:stage|screen)|to the meeting|to the group|my|our|from|named|called|deck)\b|["“]/i.test(q)&&
+    !/^(?:show|display|pull up|bring up) (?:the )?.+ (?:doc|document|sheet|spreadsheet|workbook|slides)$/i.test(q))return;
+  const kind=deck?'slides':sheet&&!/\b(?:dashboard|chart|graph)\b/i.test(q)?'sheet':doc?'document':'dashboard';
+  return {kind:'present',host:true,command:q,deck,format:kind,useVisual:useVisual&&!meeting,meeting};
+}
+
 export function roomIntent(text) {
   const original=text.trim().replace(/^(?:(?:hey )?(?:scout|briq)[, ]+)?(?:(?:can|could|would|will) you )?(?:please )?/i,'').trim();
   const q=original.replace(/[.!?]+$/,'');
   let match;
+  const projection=presentationIntent(q);
+  if(projection)return projection;
   // Preserve private workspace navigation and ordinary screen sharing.
   const workspaceView=/^(?:show (?:everyone|the room)|present) (?:my |the )?(?:home |workspace )?dashboard$/i.test(q);
   if(!workspaceView&&/^(?:present|share|show us|show everyone|show the room|put on stage|show .+ (?:to everyone|on (?:the )?stage)$|show (?:a |the )?dashboard (?:of|for))\b/i.test(q)&&
@@ -67,10 +132,11 @@ export function sharedMeetingAnswer(handler,models,{apiKey,anthropicKey,geminiKe
   const allowed=models.filter(m=>m&&m!=='local'&&(m.startsWith('claude-')?anthropicKey:m.startsWith('gemini-')?geminiKey:apiKey));
   if(!handler||!allowed.length)return;
   const levels=Object.fromEntries(allowed.map(m=>[m,modelReasoningLevels(m)]));
-  return async({question,entries,history,signal,spoken})=>{
+  const answerMeeting=async({question,entries,history,signal,spoken,preferred},webQuery)=>{
     signal.throwIfAborted();
     const {complex,reasoningEffort}=scoutUtilities.turnRoute(question,0,history.at(-2)?.content);
-    const [model]=scoutUtilities.routeOptions(allowed[0],allowed,complex,levels);
+    const model=allowed.includes(preferred)?preferred:scoutUtilities.routeOptions(allowed[0],allowed,complex,levels)[0];
+    if(webQuery)return runWebSearch(handler,model,webQuery,signal);
     const context={page:{name:'Shared meeting',text:meetingAskContext({transcript:entries})},files:[],attachments:[]};
     const body={sharedReply:true,voiceCall:!!spoken,suiteAgent:false,allowRead:false,allowFileEdit:false,allowActions:false,
       connectedApps:[],model,reasoningEffort,messages:[...history,{role:'user',content:question}],context:JSON.stringify(context)};
@@ -84,4 +150,39 @@ export function sharedMeetingAnswer(handler,models,{apiKey,anthropicKey,geminiKe
       return answer;
     }finally{signal.removeEventListener('abort',cancel);}
   };
+  // Web requests have no access to the transcript, prior turns or tools
+  // beyond the configured provider's existing public web search.
+  answerMeeting.search=(query,signal,preferred,question=query)=>answerMeeting({question,entries:[],history:[],signal,preferred},query);
+  return answerMeeting;
+}
+
+// Mirror Scout Chat's isolated web turn. A web query has no transcript,
+// attachments, workspace grants, custom prompt, or write permissions.
+async function runWebSearch(handler,model,query,signal,cookie){
+  signal.throwIfAborted();
+  const response=new EventEmitter(),cancel=()=>response.emit('close');
+  signal.addEventListener('abort',cancel,{once:true});
+  try{
+    let answer;
+    const body={model,webQuery:query,sharedReply:true,context:'',messages:[{role:'user',content:query}]};
+    const headers={'content-type':'application/json'};
+    if(cookie)headers.cookie=cookie;
+    await handler({headers,method:'POST',body,sharedMeeting:true},response,'/api/assistant',(status,data)=>{
+      if(status===200&&data.text&&data.webCitations?.length)answer={text:data.text,citations:data.webCitations};
+    });
+    signal.throwIfAborted();
+    return answer;
+  }finally{signal.removeEventListener('abort',cancel);}
+}
+
+// Loopback only. The host explicitly authorizes searches in one current room.
+// The existing Chat handler validates its revocable session on every request.
+// Never give the room an API key, the browser's cookie jar or a general chat function.
+export async function personalMeetingSearch(handler,headers){
+  const token=headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith('sync_ai='));
+  if(!token)return;
+  let personal;
+  await handler({headers:{cookie:token},method:'GET'},new EventEmitter(),'/api/assistant/models',
+    (status,data)=>{if(status===200)personal=data.personalModel;});
+  if(personal)return (query,signal)=>runWebSearch(handler,'personal:'+personal,query,signal,token);
 }

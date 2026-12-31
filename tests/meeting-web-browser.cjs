@@ -1,0 +1,99 @@
+// WEB_RESEARCH=1 node tests/meeting-scout-stage.cjs
+// Use the real Chat provider/session and room paths. No paid requests or real credentials.
+const assert=require('node:assert/strict');
+module.exports=()=>{
+  const calls=[];
+  const provider={apiKey:'sample-shared-key',models:['gpt-5-mini','gpt-5.4'],async queryModel(url,init){
+    const body=JSON.parse(init.body);
+    if(body.tools?.[0]?.name==='check_connection')return Response.json({output:[{type:'function_call',name:'check_connection'}]});
+    assert.deepEqual(body.tools,[{type:'web_search'}]);
+    calls.push({model:body.model,query:body.input});
+    const lines=/heatmap/i.test(body.input)?['Region | 2022 | 2023 | 2024','East | 22 | 48 | 59','West | 32 | 51 | 41','North | 26 | 35 | 42']:
+      /solar|by year/i.test(body.input)?['2022 | 115 | MW | 2022','2023 | 168 | MW | 2023','2024 | 214 | MW | 2024']:
+      /volcano/i.test(body.input)?['New Zealand | New field measurements published.','Iceland | Monitoring report updated.']:
+      ['North | 35 | MW | 2025','East | 49 | MW | 2025','West | 41 | MW | 2025'];
+    const annotations=lines.map((_,i)=>({type:'url_citation',url:'https://example.org/fixture',end_index:lines.slice(0,i+1).join('\n').length}));
+    return Response.json({output:[{type:'web_search_call'},{type:'message',content:[{type:'output_text',text:lines.join('\n'),annotations}]}]});
+  }};
+  async function check({h,g,ask,chat,state,click,download,shot,errors}){
+    const card=p=>p.locator('.rv-card');
+    const both=async(selector,count)=>Promise.all([h,g].map(async p=>{
+      await card(p).locator(selector).first().waitFor();
+      if(count)assert.equal(await card(p).locator(selector).count(),count);
+    }));
+    async function capture(name){
+      for(const theme of ['light','dark']){
+        await h.evaluate(theme=>{document.documentElement.dataset.theme=theme;document.documentElement.style.colorScheme=theme;},theme);
+        await h.evaluate(()=>document.fonts.ready);
+        await shot(h,name+'-'+theme);
+      }
+    }
+    if(process.env.SHOTS)await h.locator('.ms-arrival').waitFor({state:'hidden',timeout:25000});
+    await chat(h,'Let’s start with the Fjord project.');
+    await ask(g,'Search the web for wind capacity by region');
+    await both('.rv-graph[data-style="bar"] button',3);
+    assert.equal(calls[0].model,'gpt-5.4');
+    assert.doesNotMatch(calls[0].query,/Confidential|Fjord|Host|Maya/);
+    const before=await state(g);
+    assert.equal(before.visual.id,(await state(h)).visual.id);
+    await capture('comparison');
+    const csv=await download(g,card(g),'Download');
+    assert.match(csv,/https:\/\/example.org\/fixture/);assert.match(csv,/North/);
+    await chat(h,'Could we see that as a table?');
+    await both('.rv-graph[data-style="table"] button',3);
+    assert.equal(calls.length,1);
+    await capture('table');
+    await ask(g,'What about solar power by year?');
+    await both('.rv-graph[data-style="line"] button',3);
+    assert.equal((await state(g)).visual.id,before.visual.id);
+    assert.match(calls[1].query,/wind capacity.*solar power/);
+    await capture('trend');
+    await chat(g,'Can we look up volcano monitoring reports online?');
+    await both('.rv-list li',2);
+    await capture('findings');
+    assert.equal(calls.length,3);
+    console.log('PASS shared room web turns, picker, sources, CSV, changing formats, follow-up, both themes');
+
+    const connect=async(p,method)=>p.evaluate(async method=>{
+      const res=await fetch('/api/assistant/connection',{method,headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({key:'local-fixture-personal',model:'sample-model'})});
+      return res.status;
+    },method);
+    assert.equal(await connect(g,'POST'),200);
+    // A guest cannot bind their own session or replace the host's selection.
+    const bind=p=>p.evaluate(async()=>{const id=(await request('materials')).participant.id;
+      return (await fetch('/api/assistant/meeting-web/'+room,{method:'POST',headers:{'Content-Type':'application/json','X-Participant':session.id,
+        Authorization:'Bearer '+session.token},body:JSON.stringify({op:'search-model',enabled:true,id})})).status;
+    });
+    assert.equal(await bind(g),403);assert.equal(await bind(h),403);
+    assert.equal(await connect(h,'POST'),200);
+    await ask(h,'Use my chat model for meeting web searches');
+    await h.getByText('Meeting web searches now use your Chat model.',{exact:false}).first().waitFor();
+    await ask(g,'Search the web for wind capacity by region');
+    await both('.rv-graph[data-style="bar"] button',3);
+    assert.equal(calls[3].model,'sample-model');
+    const shared=JSON.stringify(await state(g));
+    assert.doesNotMatch(shared,/local-fixture-personal|sample-model|sync_ai|sample-shared-key/);
+    assert.equal(await connect(h,'DELETE'),200);
+    await ask(g,'Refresh that');
+    await both('.rv-sources [role=status]');
+    assert.equal(calls.length,4);
+    await ask(h,'Stop sharing my chat model');
+    await card(h).waitFor({state:'hidden'});
+    await ask(g,'Look up solar power online');
+    await both('.rv-graph[data-style="line"] button',3);
+    assert.equal(calls[4].model,'gpt-5.4');
+    await ask(g,'Search online for a heatmap of installed capacity by region');
+    await both('.rb-heat span',9);
+    await capture('heatmap');
+    await ask(h,'Keep this updated');
+    await g.getByText(/once a minute for five minutes/).first().waitFor();
+    await ask(h,'Stop live updates');
+    await h.getByText(/Live updates stopped/).first().waitFor();
+    await click(card(h),'Close for all');
+    await card(g).waitFor({state:'hidden'});
+    assert.deepEqual(errors,[]);
+    console.log('PASS local personal model consent, guest denial, revocation, stale indicator, restored shared model');
+  }
+  return {provider,check};
+};

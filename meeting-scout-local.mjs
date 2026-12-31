@@ -6,9 +6,16 @@ import {createWorkspaceHandler} from './server.mjs';
 import {hostedScoutModels} from './server/scout/scout-server.mjs';
 import {synthesize,closeVoice} from './server/meetings/local-voice.mjs';
 export {synthesize};
+// Only the preview entry points load credentials. An isolated test room never
+// inherits a developer's provider key or spends their search budget.
+export function localScoutOptions(env=process.env){
+  return {apiKey:env.OPENAI_API_KEY||env.MEETING_SCOUT_KEY||'',
+    anthropicKey:env.ANTHROPIC_API_KEY||env.Claudekey||'',geminiKey:env.GEMINI_API_KEY||'',
+    models:hostedScoutModels(env.SYNCHRONOUS_MODELS||'')};
+}
 export function createLocalMeeting({voice=synthesize,enabled=true,apiKey='',...options}={}){
   const handler=createWorkspaceHandler({apiKey,models:apiKey?hostedScoutModels():[],anthropicKey:'',geminiKey:'',meetingOrigin:null,
-    meetingNetworkConfig:enabled?{meetingParticipant:{voice}}:{},...options});
+    meetingNetworkConfig:enabled?{meetingParticipant:{voice,localWeb:true}}:{},...options});
   const server=createServer(async(req,res)=>{
     const host=req.headers.host||'';
     if(!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(host)||(req.headers.origin&&req.headers.origin!=='http://'+host))return handler(req,res);
@@ -36,6 +43,6 @@ export function createLocalMeeting({voice=synthesize,enabled=true,apiKey='',...o
   return server;
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
-  createLocalMeeting({enabled:process.env.MEETING_SCOUT==='1',apiKey:process.env.MEETING_SCOUT_KEY||''})
+  createLocalMeeting({enabled:process.env.MEETING_SCOUT==='1',...localScoutOptions()})
     .listen(18476,'127.0.0.1',()=>console.log('http://127.0.0.1:18476/meetings'));
 }

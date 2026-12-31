@@ -200,3 +200,145 @@ test('slide boundaries, review cleanup, mute and stop invalidate pending narrati
   op(host,'remove');
   assert.equal(service.state(room),null);
 });
+
+test('public visuals respect private requests, corrections, permission boundaries and stage priority',async()=>{
+  const {ask,host,guest,room,service,op}=setup();
+  const visual=()=>service.state(room).visual;
+  const share=text=>{
+    const item={name:'Team',text,at:Date.now()};
+    service.retain(room,item);room.chat.push(item);
+  };
+  share('Sales: Jan $100, Feb $175');
+  ask(guest,'privately show me a chart of sales');
+  assert.ok(!visual());
+  ask(guest,'show us a sales chart');
+  assert.deepEqual(visual().panels[0].rows,[['January',100],['February',175]]);
+  const id=visual().id;
+  assert.ok(op(guest,'close-visual',{visualId:id}).error);
+  share('Sales: Feb $160');
+  await delay(180);
+  assert.equal(visual().id,id);
+  assert.equal(visual().panels[0].rows[1][1],160);
+  ask(guest,'compare that against last quarter');
+  assert.match(guest.events.at(-1).error,/adjacent quarters/);
+  assert.equal(visual().id,id);
+  ask(guest,'show us a chart of sales in my spreadsheet');
+  assert.equal(visual().id,id);
+  op(host,'stage',{action:'start',revision:0,content:{kind:'slides',title:'Reviewed',rows:[['One','A']]}});
+  ask(guest,'show us a sales dashboard');
+  assert.equal(service.state(room).stage.title,'Reviewed');
+  assert.ok(!visual());
+  op(host,'remove');
+});
+
+test('meeting chart and report are both available to a guest, and private review is unnecessary',()=>{
+  const {ask,guest,room,service}=setup();
+  room.chat.push({name:'Maya',text:'We agreed to launch on Thursday.',at:Date.now()});
+  ask(guest,'show us a chart of meeting decisions');
+  assert.deepEqual(service.state(room).visual.panels[0].rows,[['Maya',1]]);
+  assert.ok(room.chat.some(entry=>entry.report?.chart));
+  assert.ok(!guest.scoutReview);
+});
+
+test('board edits stay scoped to their visual and participant',async()=>{
+  const {ask,host,guest,room,service,op}=setup();
+  const current=()=>service.state(room).visual;
+  ask(guest,'open a whiteboard');
+  const visualId=current().id;
+  assert.ok(op(host,'canvas-edit',{visualId,points:[[1001,0]]}).error);
+  assert.ok(!op(guest,'canvas-edit',{visualId,points:[[40,100],[300,500]]}).error);
+  await delay(80);
+  op(host,'canvas-edit',{visualId,undo:true});
+  assert.equal(current().rows.length,1);
+  ask(host,'show a kanban: To do | Launch');
+  assert.ok(op(guest,'canvas-edit',{visualId,undo:true}).error);
+  assert.deepEqual(current().rows,[['To do','Launch']]);
+});
+
+test('public boards require valid data and do not execute expressions',async()=>{
+  const {visualRequest,projectVisual}=await import('../server/meetings/live-visual.mjs');
+  const entries=[{text:'Revenue $50k, Expenses $32k, Profit $18k',at:1}];
+  const show=q=>projectVisual(visualRequest(q),entries,{tasks:[]});
+  assert.equal(visualRequest('show my availability'),undefined);
+  assert.equal(visualRequest('show a private mind map'),undefined);
+  assert.equal(show('show a pie chart: invalid').rows.length,0);
+  assert.equal(show('show KPIs: Revenue $50k, Expenses $32k, Profit $18k').rows[2][1],18000);
+  assert.equal(show('show our revenue, expenses and profit').rows.length,3);
+  assert.equal(show('show a map of customers: Here 99 120').rows.length,0);
+  assert.equal(show('show candlesticks: Jan 5 4 3 2').rows.length,0);
+  assert.equal(show('show website https://user:password@example.org').rows.length,0);
+  assert.equal(show('graph y = process.exit()').rows.length,0);
+  assert.equal(show('graph y = 2x^2 - 1').rows[120][1],7);
+});
+
+test('meeting visual fallback uses only shared evidence and ignores unsupported answers',async()=>{
+  let data='Alex > Maya';
+  const {host,guest,ask,room,service}=setup(async({entries,history})=>{
+    assert.deepEqual(history,[]);
+    assert.deepEqual(entries,[{name:'Team',text:'Alex is the direct superior of Maya'}]);
+    return JSON.stringify({data});
+  });
+  room.chat.push({name:'Team',text:'Alex is the direct superior of Maya',at:1});
+  ask(guest,'Show our team hierarchy');
+  await delay(10);
+  assert.deepEqual(service.state(room).visual.rows,[['Alex','Maya']]);
+  data='Alex > Invented';
+  ask(host,'Show our team hierarchy');
+  await delay(10);
+  assert.deepEqual(service.state(room).visual.rows,[]);
+  data='Alex > Maya';
+  ask(guest,'Show our team hierarchy');
+  ask(host,'Open a whiteboard');
+  await delay(10);
+  assert.equal(service.state(room).visual.style,'board');
+});
+
+test('natural visual requests do not disclose excluded evidence or replace a stage',async()=>{
+  const {service,room,host,guest,op,ask,say}=setup();
+  const current=()=>service.state(room).visual;
+  say(host,'Marketing gets forty percent.','m');
+  say(guest,'Product gets sixty percent.','p');
+  say(host,'Off the record, Sales gets thirty percent.','private');
+  op(guest,'consent',{enabled:false});
+  say(guest,'Product gets eighty percent.','excluded');
+  ask(host,'Show the budget split');
+  const {id}=current();
+  assert.deepEqual(current().rows,[['Marketing',40,'%'],['Product',60,'%']]);
+  ask(host,'Change marketing to thirty percent');
+  assert.match(current().example,/remaining 10%/);
+  say(host,'Product gets seventy percent.','correction');
+  await delay(180);
+  assert.equal(current().id,id);
+  assert.deepEqual(current().rows,[['Marketing',30,'%'],['Product',70,'%']]);
+  ask(guest,'Make that a bar chart');
+  assert.equal(current().id,id);
+  assert.equal(current().panels[0].rows[1][1],70);
+  ask(guest,'Close that chart');
+  assert.equal(current().id,id);
+  ask(host,'Close that chart');
+  assert.equal(current(),null);
+});
+
+test('scoped model interpretation supports unfamiliar phrasing and rejects invented or swapped values',async()=>{
+  const scenarios=[
+    ['org','Alex > Maya',['Alex is the direct superior of Maya'],true],
+    ['org','Alex > NewName',['Alex is the direct superior of Maya'],false],
+    ['site','https://example.org',['A web address'],false],
+    ['compare','Orbit | $10; Atlas | $25',['Orbit quotes $25','Atlas quotes $10'],false],
+    ['compare','Orbit | $25; Atlas | $10',['Orbit quotes $25','Atlas quotes $10'],true]
+  ];
+  for(const [style,data,texts,accepted] of scenarios){
+    let calls=0;
+    const {host,ask,room,service}=setup(async({entries,history})=>{
+      assert.equal(entries.length,texts.length);
+      assert.deepEqual(history,[]);
+      calls++;
+      return JSON.stringify({style,data});
+    });
+    for(const text of [...texts,'Off the record: confidential'])room.chat.push({name:'Team',text,at:1});
+    ask(host,'Pick the best visual for what we discussed');
+    await delay(5);
+    assert.equal(calls,1);
+    assert.equal(service.state(room).visual.style===style,accepted,style);
+  }
+});
