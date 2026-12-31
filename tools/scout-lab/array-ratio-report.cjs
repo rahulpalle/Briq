@@ -38,10 +38,14 @@ function compareBrowser(items,before,after){
   return {totals,prior,current,disagreements:after.filter(r=>r.text.reply!==r.voice.reply).length};
 }
 async function report(root,prior,suite='array-ratio'){
-  assert(['array-ratio','metric-format'].includes(suite));
-  const format=suite==='metric-format';
-  const baseline=format?'e3a9bc7':'6dc6b90';
-  const {generate}=format?require('../../tests/scout-metric-format.cjs'):arrays;
+  const metrics=require('../../tests/scout-metric-format.cjs');
+  const suites={
+    'array-ratio':['6dc6b90',arrays],
+    'metric-format':['e3a9bc7',metrics],
+    branches:['d491af9',require('../../tests/scout-branch-transfer.cjs')]
+  };
+  assert(Object.hasOwn(suites,suite));
+  const [baseline,{generate}]=suites[suite],extended=suite!=='array-ratio';
   const {seed,workflow,writing}=json(root,'seeds.json');
   const fresh=generate(seed),work=workplace.generate(workflow);
   for(const stage of ['before','after'])
@@ -52,28 +56,38 @@ async function report(root,prior,suite='array-ratio'){
   assert.equal(hash(JSON.stringify(unseen)),holdout.hash);
   const unseenResults=exact(unseen,rows(root,'holdout','sample.jsonl'));
   const workflows=summarize(rows(root,'workflows.jsonl'),work,workflow);
-  const notes=format?workplace.releases(writing):[];
-  const releases=format?summarize(rows(root,'writing.jsonl'),notes,writing):undefined;
+  const notes=extended?workplace.releases(writing):[];
+  const releases=extended?summarize(rows(root,'writing.jsonl'),notes,writing):undefined;
   const peer=await rematch.load(process.env.SCOUT_PEER_BASE);
   const archive=peer.concat(require('../../tests/scout-audit100.cjs').samples(process.env.SCOUT_AUDIT_BASE));
   assert.equal(archive.length,11700);
   const manifest=json(prior,'manifest.json'),sample=cases(manifest.seed,peer);
   assert.equal(hash(JSON.stringify(sample)),manifest.hash);
   const training=['train','check','dev'].flatMap(k=>rows(process.env.WORK,'sets',k+'.jsonl'));
-  const countSeeds=[44204478,221204236],arraySeeds=format?[348351007,3622175962]:[];
+  const countSeeds=[44204478,221204236],arraySeeds=extended?[348351007,3622175962]:[];
   const tasks=[2678298887,2982778727,50314286,4164603913];
-  if(format){
+  const metricSeeds=[],writingSeeds=[2274299917],controlSeeds=[],controls=[];
+  if(extended){
     assert(Number.isInteger(writing)&&writing>=0&&writing<2**32);
     tasks.push(175417783);
   }
-  const seeds=[...countSeeds,...arraySeeds,...tasks,manifest.seed,seed,workflow,holdout.seed,2274299917,258724995];
-  if(format)seeds.push(writing);
+  if(suite==='branches'){
+    metricSeeds.push(2605609469,592326175);
+    tasks.push(2616792839,1017153235);
+    writingSeeds.push(2205536633,1154745616);
+    controlSeeds.push(3850518682,3539409299);
+    const interruptions=require('../../tests/scout-interruption-transfer.cjs');
+    for(const priorSeed of controlSeeds)controls.push(...interruptions.generate(priorSeed,controls.map(q=>q.input)));
+  }
+  const seeds=[...countSeeds,...arraySeeds,...metricSeeds,...tasks,...writingSeeds,...controlSeeds,
+    manifest.seed,seed,workflow,holdout.seed,258724995];
+  if(extended)seeds.push(writing);
   assert.equal(new Set(seeds).size,seeds.length,'Repeated seed');
-  const priorDraws=[...countSeeds.flatMap(counts.generate),...arraySeeds.flatMap(arrays.generate)];
+  const priorDraws=[...countSeeds.flatMap(counts.generate),...arraySeeds.flatMap(arrays.generate),...metricSeeds.flatMap(metrics.generate)];
   const stem=q=>q.input.toLowerCase().split(/\n(?:choices|options):/i)[0]
     .replace(/[.?] (?:just the answer|reply with the result|number only|return (?:only the number|the percentage)|dollar amount only)\b.*$/,'')
     .replace(/\s+/g,'');
-  const extra=[...workplace.releases(2274299917),...require('../../tests/scout-cash-transfer.cjs').fixtures(258724995)];
+  const extra=[...writingSeeds.flatMap(workplace.releases),...require('../../tests/scout-cash-transfer.cjs').fixtures(258724995),...controls];
   const seen=new Set([...archive,...sample,...training,...priorDraws,...tasks.flatMap(workplace.generate),...extra].map(stem));
   for(const q of [...fresh,...work,...unseen,...notes]){
     assert(!seen.has(stem(q)),'Overlapping prompt');

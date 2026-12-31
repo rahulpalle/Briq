@@ -34,6 +34,30 @@ test('numeric lookups distinguish values, offsets and predicate indices',()=>{
     '[4].lastIndexOf(4)\nOptions:\n(A) 0\n(B) 0.0'])
     assert.equal(tools.answer(ask(code)),undefined,code);
 });
+test('array callbacks preserve precedence, lazy evaluation, branch nesting and fold direction',()=>{
+  const ask=expr=>'Evaluate the following JS expression: '+expr;
+  for(const [expr,expected] of [
+    ['[0,1,2,3].filter(x=>x===0||x>1&&x<3).length',2],
+    ['[3,0,4].filter(n=>!n).length',1],
+    ['[1,2,3,4].filter(x=>!(x%2) && x>2).length',1],
+    ['[1,0].map(k=>k||8).at(1)',8],
+    ['[3,4].map(n=>n && n*4).at(0)',12],
+    ['[0,4].map(x=>x && 8/x).at(1)',2],
+    ['[0].map(x=>!x ? 7 : 1/x).at(0)',7],
+    ['[5,8].map(n=>n>6 ? n===8 ? 11 : 4 : 9).at(-1)',11],
+    ['[2,3].map(x=>x<1?4:x===2?9:10).at(0)',9],
+    ['[8,3,2].reduceRight((r,n)=>n-r,0)',7],
+    ['[4,7].reduceRight((r,n,k)=>r*10+k+n,0)',84],
+    ['[].reduceRight((a,x)=>a+x,17)',17],
+    ['Array.from({length:8},(_,i)=>i%2 ? 2*i : 0).reduce((a,v)=>a+v,0)',32]
+  ])assert.equal(tools.answer(ask(expr)),String(expected),expr);
+  for(const code of ['[1].map(n=>n ? 4 : foo()).length','[1].filter(x=>x || obj.m).length',
+    '[0].map(x=>x || 3/x).length','[1].map(x=>x && x/2).length',
+    '[1].filter(n=>!n ||).length','[0].map(x=>x?1).length','[0].map(x=>x?1:2:3).length',
+    '[1].filter(n=>n & & n).length','[2].reduceRight((s,n)=>s+n)',
+    '[1].reduceRight((a,x)=>a+x,2); send it','[0].filter(n=>!n).length. Show your work.'])
+    assert.equal(tools.answer(ask(code)),undefined,code);
+});
 test('array solver declines unsupported syntax, unsafe arithmetic and extra requests',()=>{
   const prompt='Evaluate this JavaScript expression: ';
   for(const code of [

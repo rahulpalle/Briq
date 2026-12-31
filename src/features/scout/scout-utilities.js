@@ -1220,7 +1220,7 @@ const scoutUtilities=(()=>{
     const fenced=code.match(/^\x60{3}(?:javascript|js)?[ \t]*\r?\n([\s\S]+?)\r?\n\x60{3}$/i) || code.match(/^\x60([^\x60\n]+)\x60$/);
     if(fenced)code=fenced[1].trim();
     if(!/^(?:\[|Array\s*\.)/.test(code)||/(\+\+|--|\n[ \t]*=>|\r[ \t]*=>)/.test(code))return;
-    const tokens=code.match(/[A-Za-z_]\w*|\d+|===|!==|=>|<=|>=|\S/g);
+    const tokens=code.match(/[A-Za-z_]\w*|\d+|===|!==|=>|<=|>=|&&|\|\||\S/g);
     if(!tokens || tokens.length>180)return;
     let pos=0;
     const take=t=>tokens[pos]===t && (++pos,true);
@@ -1232,7 +1232,7 @@ const scoutUtilities=(()=>{
       check(/^(?:0|[1-9]\d*)$/.test(s));
       return integer(sign*Number(s));
     }
-    const ops={'===':1,'!==':1,'<':2,'>':2,'<=':2,'>=':2,'+':3,'-':3,'*':4,'/':4,'%':4};
+    const ops={'||':1,'&&':2,'===':3,'!==':3,'<':4,'>':4,'<=':4,'>=':4,'+':5,'-':5,'*':6,'/':6,'%':6};
     function combine(op,x,y){
       integer(x);integer(y);
       if(op==='===')return x===y;
@@ -1256,7 +1256,10 @@ const scoutUtilities=(()=>{
       expect('=>');
       function parse(min=1){
         let value;
-        if(take('(')){
+        if(take('!')){
+          const operand=parse(7);
+          value=args=>!operand(args);
+        }else if(take('(')){
           value=parse();
           expect(')');
         }else if(names.includes(tokens[pos])){
@@ -1268,7 +1271,17 @@ const scoutUtilities=(()=>{
         }
         while(Object.hasOwn(ops,tokens[pos])&&ops[tokens[pos]]>=min){
           const op=tokens[pos++],left=value,right=parse(ops[op]+1);
-          value=args=>combine(op,left(args),right(args));
+          // Parse both sides, but only compute the selected path. Logical
+          // operators return their operand, which need not be a boolean.
+          if(op==='&&')value=args=>left(args)&&right(args);
+          else if(op==='||')value=args=>left(args)||right(args);
+          else value=args=>combine(op,left(args),right(args));
+        }
+        if(min===1 && take('?')){
+          const test=value,yes=parse();
+          expect(':');
+          const no=parse();
+          value=args=>test(args)?yes(args):no(args);
         }
         return value;
       }
@@ -1306,16 +1319,18 @@ const scoutUtilities=(()=>{
           const start=literal(),end=take(',')?literal():undefined;
           values=values.slice(start,end);
         }else{
-          const fn=callback(op==='reduce'?3:2);
+          const fold=op==='reduce'||op==='reduceRight';
+          const fn=callback(fold?3:2);
           if(op==='filter')values=values.filter(fn);
           else if(op==='map')values=values.map((v,i)=>integer(fn(v,i)));
           else if(op==='findIndex')n=values.findIndex(fn);
           else if(op==='findLastIndex')n=values.findLastIndex(fn);
           else if(op==='find')n=values.find(fn);
           else if(op==='findLast')n=values.findLast(fn);
-          else if(op==='reduce'){
+          else if(fold){
             expect(',');
-            n=values.reduce((sum,v,i)=>integer(fn(sum,v,i)),literal());
+            const step=(sum,v,i)=>integer(fn(sum,v,i)),initial=literal();
+            n=op==='reduceRight'?values.reduceRight(step,initial):values.reduce(step,initial);
           }else return;
         }
         expect(')');

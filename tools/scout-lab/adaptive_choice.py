@@ -57,7 +57,49 @@ def preserve_answers(x, logits, y, delta):
     return (delta - anchors.T @ coefficients).astype(np.float32)
 
 
-def evaluate(groups, x, z, protect=True, project=False):
+def preserve_margins(x, logits, y, delta):
+    """Project the training update onto constraints for correct decisions.
+
+    Leave the other three logits free to move. Each constraint has a normal
+    with just two nonzero columns, so only a scalar dual variable is needed.
+    """
+    w = delta.astype(np.float64, copy=True)
+    if not np.isfinite(w).all():
+        raise ValueError("Invalid correction")
+    anchors = np.flatnonzero(logits.argmax(axis=1) == y)
+    a = x[anchors].astype(np.float64)
+    z = logits[anchors].astype(np.float64)
+    best = y[anchors]
+    norms = np.sum(a*a, axis=1)
+    gaps = z[np.arange(len(z)), best, None] - z
+    # Keep at least 0.1 logit of the original lead, or the original gap
+    # for narrower margins. Give ties a small numerical cushion.
+    floor = np.clip(gaps, 1e-4, .1)
+    dual = np.zeros_like(z)
+    for _ in range(80):
+        largest = 0.
+        for i, right in enumerate(best):
+            if not norms[i]:
+                continue
+            for other in range(4):
+                if other == right:
+                    continue
+                movement = a[i] @ (w[:, right] - w[:, other])
+                violation = floor[i, other] - gaps[i, other] - movement
+                change = max(-dual[i, other], violation / (2*norms[i]))
+                if change:
+                    dual[i, other] += change
+                    adjustment = change*a[i]
+                    w[:, right] += adjustment
+                    w[:, other] -= adjustment
+                    largest = max(largest, abs(change)*2*norms[i])
+        if largest < 1e-6:
+            break
+    # The existing discrete safe_scale check still runs after conversion.
+    return w.astype(np.float32)
+
+
+def evaluate(groups, x, z, protect=True, project=False, margins=False):
     n = len(groups['train'])
     if len(x) != len(z) or len(x) != sum(map(len, groups.values())) or z.shape[1] != 4:
         raise ValueError("Misaligned training cache")
@@ -66,9 +108,15 @@ def evaluate(groups, x, z, protect=True, project=False):
         raise ValueError("Invalid output projection")
     if project:
         delta = preserve_answers(x[:n], z[:n], np.array([r['y'] for r in groups['train']]), delta)
+    if margins:
+        if project or not protect:
+            raise ValueError('Margin projection requires the discrete training gate')
+        delta = preserve_margins(x[:n], z[:n], np.array([r['y'] for r in groups['train']]), delta)
     strength = safe_scale(x[:n], z[:n], np.array([r['y'] for r in groups['train']]), delta) if protect else 1.
     delta *= strength
     report = dict(projected=project, trainable=delta.size, shape=list(delta.shape), rounds=history, scale=strength, splits={})
+    if margins:
+        report['margin_projection'] = True
     k = 0
     for name, rows in groups.items():
         idx = slice(k, k + len(rows))
@@ -91,6 +139,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--unscaled', action='store_true')
     mode.add_argument('--project', action='store_true')
+    mode.add_argument('--margins', action='store_true')
     args = parser.parse_args()
     data, features = args.cache/'sets', args.cache/'head'/'features.npz'
     if (digest((data/'manifest.json').read_bytes()) != 'ec54018c7445d0bb3c1d194463f5eca6fddc39ad64349176d2fc4201d2a0a751'
@@ -99,9 +148,12 @@ def main():
     if not __debug__:
         raise RuntimeError('Input integrity checks require assertions')
     cache = np.load(features, allow_pickle=False)
-    delta, report = evaluate(inputs(data), cache['hidden'], cache['logits'], protect=not args.unscaled, project=args.project)
+    delta, report = evaluate(inputs(data), cache['hidden'], cache['logits'], protect=not args.unscaled,
+                             project=args.project, margins=args.margins)
     args.dest.mkdir(mode=0o700)
     np.save(args.dest/'choice_delta.npy', delta, allow_pickle=False)
+    if args.margins:
+        report['correction_sha256'] = digest((args.dest/'choice_delta.npy').read_bytes())
     np.savez(args.dest/'features.npz', token_ids=cache['token_ids'])
     (args.dest/'metrics.json').write_text(json.dumps(report, indent=2)+'\n')
     print(json.dumps(report))
