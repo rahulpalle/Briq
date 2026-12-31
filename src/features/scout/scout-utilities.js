@@ -1051,9 +1051,10 @@ const scoutUtilities=(()=>{
     if(!list.length)return;
     const lookup=prompt.match(/^(?:what is|find) (?:the )?(\w+) of ([\p{L}' -]+)$/u);
     if(lookup && fields.has(lookup[1]) && rows.has(lookup[2]))return String(rows.get(lookup[2])[lookup[1]]);
-    const total=prompt.match(/^what is the (average|mean|total|sum of|cumulated|maximum|minimum) (\w+)(?: of (?:the |all )?(\w+))?$/);
+    const total=prompt.match(/^what is the (average|mean|total|sum of|cumulated|maximum|minimum|median|range) (\w+)(?: of (?:the |all )?(\w+))?$/);
     if(total && fields.has(total[2]) && (!total[3] || total[3]===entity+'s' || total[3]==='rows')){
       const values=list.map(r=>r[total[2]]);
+      if(['median','range'].includes(total[1]))return statistic(total[1],values);
       if(total[1]==='maximum')return String(Math.max(...values));
       if(total[1]==='minimum')return String(Math.min(...values));
       // Inputs have up to six decimal places. Sum at their common scale
@@ -1256,7 +1257,10 @@ const scoutUtilities=(()=>{
       expect('=>');
       function parse(min=1){
         let value;
-        if(take('!')){
+        if(take('-')){
+          const operand=parse(7);
+          value=args=>-integer(operand(args));
+        }else if(take('!')){
           const operand=parse(7);
           value=args=>!operand(args);
         }else if(take('(')){
@@ -2032,7 +2036,7 @@ const scoutUtilities=(()=>{
   // Isolate a trailing formatting direction without stripping the source
   // text or changing the prompt sent to a reasoning model.
   function concise(text){
-    return text.trim().replace(/(?:,\s*|\s+)(?:please )?(?:(?:reply|answer|respond|return|give)(?: only)?(?: with)? (?:the )?(?:final )?(?:result|answer|value|number)(?: only)?|(?:just|only) (?:the )?(?:result|answer|number)|(?:final )?(?:answer|number) only)(?:,? (?:without|no) (?:any )?(?:units?(?: (?:or|and) )?)?(?:explanation|commentary|steps)?)?[.!]?$/i,'');
+    return text.trim().replace(/(?:,\s*|\s+)(?:please )?(?:(?:reply|answer|respond|return|give)(?: only)?(?: with)? (?:the )?(?:final )?(?:result|answer|value|number)(?: only)?|(?:just|only) (?:the )?(?:result|answer|number)|(?:final )?(?:answer|number) only)(?:,? (?:without|no) (?:any )?(?:units?(?: (?:or|and) )?)?(?:explanation|commentary|steps)?)?[.!?]?$/i,'');
   }
 
   function answer(prompt){
@@ -2221,11 +2225,257 @@ const scoutUtilities=(()=>{
     }
     return pick+label+'. '+why+'\n\n'+table.join('\n');
   }
+  // Keep the operations pure and bounded. Unknown units, additional
+  // instructions, missing baselines and ambiguous grouping go to the model.
+  function statistic(op,values){
+    if(!values.length || values.length>100 || !values.every(Number.isFinite))return;
+    const sorted=[...values].sort((a,b)=>a-b);
+    // Six-place inputs, with exact summation even when signs alternate.
+    const scaled=sorted.map(v=>Math.round(v*1e6));
+    if(!scaled.every((n,i)=>Number.isSafeInteger(n) && n/1e6===sorted[i]))return;
+    const nums=scaled.map(n=>BigInt(n)),mid=Math.floor(nums.length/2);
+    let total,divisor=1;
+    if(op==='range')total=nums.at(-1)-nums[0];
+    else if(op==='median'){
+      if(nums.length%2)total=nums[mid];
+      else {total=nums[mid-1]+nums[mid];divisor=2;}
+    }else{
+      total=nums.reduce((a,b)=>a+b,0n);
+      if(op!=='sum')divisor=nums.length;
+    }
+    if(!Number.isSafeInteger(Number(total)))return;
+    return String(Number((Number(total)/(1e6*divisor)).toPrecision(15)));
+  }
+  // Closed-form counts for unambiguous, unit-stride integer ranges. A change
+  // to an endpoint changes the number of terms by one, but changes their sum
+  // by the value of that endpoint (including its sign).
+  function intervalCalculation(q){
+    const format=q.match(/^(?:what is the |calculate the |find the )?(sum of (?:the )?integers|how many integers(?: are there)?|count (?:the )?integers) from (-?\d{1,12}) (through|up to but (?:not including|excluding)|to) (-?\d{1,12})(?:,? (inclusive|exclusive))?$/);
+    if(format){
+      const [,op,start,join,end,kind]=format;
+      if((join==='to'&&!kind)||(join!=='to'&&kind))return;
+      const a=BigInt(start)+(kind==='exclusive'?1n:0n);
+      const b=BigInt(end)-(kind==='exclusive'||join.startsWith('up')?1n:0n);
+      if(a>b)return;
+      const size=b-a+1n;
+      return String(op.startsWith('sum')?(a+b)*size/2n:size);
+    }
+    const code=q.match(/^(?:what is |evaluate |calculate )?(sum|len)\(range\((-?\d{1,12}),\s*(-?\d{1,12})(?:,\s*(-?\d{1,12}))?\)\)$/);
+    if(code){
+      const [,op,start,end,stride='1']=code,a=BigInt(start),b=BigInt(end),step=BigInt(stride);
+      if(!step)return;
+      const dist=step>0n?b-a:a-b,unit=step>0n?step:-step;
+      const size=dist<=0n?0n:(dist+unit-1n)/unit;
+      return String(op==='sum'?size*(2n*a+(size-1n)*step)/2n:size);
+    }
+    const error=q.match(/^(?:(?:a ?|the )?(?:loop|program|function) (?:adds|sums|counts)|(?:we |i )(?:sum|add|count)) (?:the )?integers from (-?\d{1,12}) (?:up )?to (?:but )?(?:not including|excluding) (-?\d{1,12})[.,] (?:the )?(?:last integer|upper (?:bound|limit|endpoint)|excluded endpoint) (?:is|was) (?:mistakenly|incorrectly|accidentally) included[.?,] (?:by how much is the (sum|count|total) too (high|low)|how much (?:higher|larger) is the (sum|count))$/);
+    if(error){
+      const [,a,b,op,direction,larger]=error;
+      if(Number(b)<=Number(a)||op==='total'&&/\bcounts?\b/.test(q))return;
+      const delta=(op||larger)==='count'?1:Number(b);
+      if(direction==='low'?delta>0:delta<0)return;
+      return String(Math.abs(delta));
+    }
+  }
+
+  // Multiply without rounding, also for coefficients above Number.MAX_SAFE_INTEGER.
+  function selections(n,k,ordered){
+    if(k>n||k>500)return;
+    let ways=1n;
+    for(let i=0;i<k;i++){
+      ways*=BigInt(n-i);
+      if(!ordered)ways/=BigInt(i+1);
+    }
+    return String(ways);
+  }
+  // Ground short attribution questions in explicit subject, verb and byline
+  // relations. Never resolve a conflict by picking the first or last name.
+  const documentActions=new Map();
+  for(const [role,verbs] of Object.entries({
+    author:['wrote','drafted','authored','composed','created'],
+    submitter:['submitted','uploaded','filed'],
+    sender:['sent','forwarded','delivered','shared'],
+    editor:['edited','proofread','revised','updated'],
+    reviewer:['reviewed','checked'],
+    approver:['approved','signed']
+  }))for(const verb of verbs)documentActions.set(verb,role);
+  function documentRole(text){
+    if(text.length>800||!/^(?:.*[.]\s+)(?:who|whose)\b/i.test(text)||/[\r\n]/.test(text))return;
+    const lines=text.trim().replace(/[?.!]$/,'').split(/\.\s+/);
+    const question=lines.pop().toLowerCase();
+    const who=question.match(/^who ([a-z]+) (?:the |this )?(?:original )?([a-z]+)$/);
+    const whose=question.match(/^whose ([a-z]+) was ([a-z]+)$/);
+    if(!who&&!whose)return;
+    const role=who?documentActions.get(who[1]):'author';
+    const work=who?who[2]:whose[1];
+    if(!role||!/^(?:analysis|article|proposal|presentation|manuscript|essay|report|memo|draft|submission|story|book|brief|pitch|paper|plan|document|script|design|drawing|note|song|review|letter|poem)$/.test(work))return;
+    if(whose&&!documentActions.has(whose[2]))return;
+    const assignments=new Map(),actions=new Set();
+    const bind=(role,name)=>{
+      if(!role||!name||!/^\p{Lu}[\p{L}\p{M}'’-]*(?: \p{Lu}[\p{L}\p{M}'’-]*)?$/u.test(name)||
+         /^(?:He|She|They|We|It|Someone|Nobody|Who|I|The|A|An)\b/i.test(name))return false;
+      if(assignments.has(role)&&assignments.get(role)!==name)return false;
+      assignments.set(role,name);return true;
+    };
+    for(const line of lines){
+      // A byline modifies the work. In a passive clause, by modifies the verb.
+      const active=line.match(/^(\S+(?: \S+){0,1}?) ([a-z]+) (?:the |a |an )?(?:original )?([a-z]+)(?: (?:written |authored |created )?by (.+))?$/i);
+      const passive=line.match(/^(?:the |a |an )?(?:original )?([a-z]+) was ([a-z]+) by (.+)$/i);
+      const credit=line.match(/^(?:the )?(?:record|notes|log|file|byline) credits (.+?) (?:for|with) (?:a |the )?(?:later |subsequent )?(revision|edit|original|authorship)$/i);
+      if(credit){
+        if(!bind(/revision|edit/i.test(credit[2])?'editor':'author',credit[1]))return;
+        continue;
+      }
+      if(!passive&&!active)return;
+      const noun=(passive?passive[1]:active[3]).toLowerCase();
+      if(noun!==work&&!(noun==='it'&&actions.size))return;
+      const verb=(passive?passive[2]:active[2]).toLowerCase();
+      if(!bind(documentActions.get(verb),passive?passive[3]:active[1]))return;
+      actions.add(verb);
+      if(!passive&&active[4]&&!bind('author',active[4]))return;
+    }
+    if(whose&&!actions.has(whose[2]))return;
+    if(who&&role!=='author'&&!actions.has(who[1]))return;
+    return assignments.get(role);
+  }
+
+  function discreteQuantity(text){
+    if(text.length>480 || /[\r\n]/.test(text))return;
+    const q=spokenNumbers(text.toLowerCase().replace(/[?.!]$/,'').replace(/\s+/g,' '));
+    if(/\b(?:integers|range)\b/.test(q))return intervalCalculation(q);
+    const direct=q.match(/^(?:(?:what is|compute|calculate|evaluate) )?(?:(\d{1,6}) (choose|permute) (\d{1,3})|([cp])\((\d{1,6}), ?(\d{1,3})\))$/);
+    if(direct)return selections(+(direct[1]||direct[5]),+(direct[3]||direct[6]),direct[2]==='permute'||direct[4]==='p');
+    const selection=q.match(/^(?:in )?how many ways (?:can|could) (?:we|i|you) (?:pick|select|choose) (\d{1,3}) (?:distinct |different )?[a-z]+ (?:out of|from) (\d{1,6})(?: [a-z]+)?(?: without (?:replacement|repetition))?,? (?:if|when|where) order (does not matter|doesn't matter|matters|is important|is irrelevant)$/);
+    if(selection)return selections(+selection[2],+selection[1],['matters','is important'].includes(selection[3]));
+    const roles=q.match(/^from (\d{1,6}) (?:[a-z]+ ){1,2}(?:we|i|you) (?:choose|select|pick|appoint) (?:1|a|an) ([a-z]+) and (?:a|1) different ([a-z]+)\. how many (?:distinct |different )?assignments are possible$/);
+    if(roles&&roles[2]!==roles[3])return selections(+roles[1],2,true);
+    // Affine interpolation through two distinct points. Return only an exact integer.
+    const rule=q.match(/^if (-?\d{1,9}) (?:maps to|becomes) (-?\d{1,9}) and (-?\d{1,9}) (?:maps to|becomes) (-?\d{1,9})[,.]? what does (-?\d{1,9}) (?:map to|become) (?:using|under) (?:this|the same|the) linear (?:function|rule|mapping)$/);
+    if(rule){
+      const [x,y,u,v,z]=rule.slice(1).map(BigInt);
+      if(u===x||(z-x)*(v-y)%(u-x))return;
+      return String(y+(z-x)*(v-y)/(u-x));
+    }
+    return revisedAllocation(q)??deduplication(q)??restMotion(q)??scaledBalance(q);
+  }
+
+  // A constant *net* force on a fixed mass initially at rest. No direction,
+  // changing acceleration, or other forces can be inferred from this model.
+  function restMotion(q){
+    const a=q.match(/^(?:a |an )?(\d{1,6}(?:\.\d{1,4})?)\s*(kg|kilograms?|g|grams?)(?: [a-z]+)? (?:starts|begins|is initially) at rest[.,] (?:a |the )?(?:constant )?net force of (\d{1,6}(?:\.\d{1,4})?)\s*(?:n|newton(?:['’]?s)?) (?:acts|is applied) for (\d{1,6}(?:\.\d{1,4})?)\s*(s|seconds?|minutes?|min)[.,] (?:what is|calculate|find) (?:its|the) (?:final )?(speed|acceleration|distance traveled) in (meters per second squared|metres per second squared|m\/s²|m\/s\^2|meters per second|metres per second|m\/s|meters|metres|m)$/);
+    if(!a||+a[1]===0)return;
+    const mass=+a[1]*(a[2].startsWith('g') ? 0.001 : 1);
+    const t=+a[4]*(a[5].startsWith('m')?60:1),acc=+a[3]/mass;
+    const metric=/squared|²|\^2/.test(a[7])?'acceleration':/second|\/s/.test(a[7])?'speed':'distance traveled';
+    if(metric!==a[6])return;
+    const value=metric==='acceleration'?acc:metric==='speed'?acc*t:acc*t*t/2;
+    if(Number.isFinite(value)&&value<1e12)return String(Number(value.toPrecision(12)));
+  }
+
+  function scaledBalance(q){
+    // Handle dictated values such as "$23,000" and "23 thousand dollars".
+    // Only an explicit replacement and a single spend define this balance.
+    const text=q.replace(/\b(\d{1,3}(?:,\d{3}){1,3})\b/g,n=>n.replaceAll(',',''));
+    const parts=text.match(/^(?:the |a )?(?:draft|tentative|proposed|preliminary) (?:budget|allocation) (?:was|is) (.+?)[.,] (?:[a-z]+ )?(?:approved|authorized|confirmed) (.+?)[.,] after (?:spending|using|paying) (.+?)[.,] how many (thousand|million|dollars) (?:are left|remain|are available)$/);
+    if(!parts)return;
+    const scale={thousand:1000,million:1000000,dollars:1};
+    const amounts=parts.slice(1,4).map(s=>s.match(/^(?:\$)?(\d{1,10})(?: (thousand|million))?(?: dollars?)?$/));
+    if(amounts.some(m=>!m)||!/\$|\bdollars?\b/.test(q))return;
+    const values=amounts.map(m=>BigInt(m[1])*BigInt(scale[m[2]]||1));
+    // Reject a mixture of scaled phrases with a bare number, whose unit is unclear.
+    if(amounts.some(m=>m[2])&&amounts.some(m=>/^\d+$/.test(m[0])))return;
+    const remaining=values[1]-values[2],unit=BigInt(scale[parts[4]]);
+    if(remaining>=0n&&remaining%unit===0n)return String(remaining/unit);
+  }
+
+  // Calculator only. A quantity question can quote a superseded request.
+  // Require the same unit in the replacement and the question. No booking,
+  // tool call, or state change is implied by the result.
+  function revisedAllocation(q){
+    const unit=/^(?:chairs?|tables?|tickets?|seats?|box(?:es)?|bottles?|desks?|cop(?:y|ies)|rooms?|badges?|pass(?:es)?|kits?|meals?|towels?|shirts?|books?|bags?|units?|places?|portions?|cards?)$/;
+    const sentence=q.match(/^(.+?)[.!] (?:correction|actually|sorry|instead)[,:.]? (.+?)[.!] how many ([a-z]+) (?:should (?:be |we )?(?:reserved|ordered|requested|booked|reserve|order|book|request)|(?:do we|do i) need|are needed|in total)(?: in total)?$/);
+    if(!sentence)return;
+    const [,old,change,kind]=sentence;
+    if(!unit.test(kind))return;
+    const start=old.match(/^(?:book|order|reserve|request|we need|i need|allocate) \d{1,7} ([a-z]+)$/);
+    const replacement=change.match(/^(?:make (?:that|it)|reserve|book|order|request|allocate|we need|i need) (\d{1,7}) ([a-z]+) (?:in |for )?each of (\d{1,7}) [a-z]+(?: (?:and|plus) (\d{1,7}) (?:additional |extra )?([a-z]+)(?: for the (?!group|team|class|room|hall|rest|other)[a-z]+)?)?$/);
+    if(!start||!replacement)return;
+    const [,per,units,count,extra='0',extraUnit=kind]=replacement;
+    const singular=w=>w.replace(/ies$/,'y').replace(/(box|pass)es$/,'$1').replace(/([a-rt-z])s$/,'$1');
+    if([start[1],units,extraUnit].some(w=>singular(w)!==singular(kind)))return;
+    return String(BigInt(per)*BigInt(count)+BigInt(extra));
+  }
+  function deduplication(q){
+    // Merge a group of equivalent records, or remove a known number of
+    // surplus copies for each distinct record. Only count like units.
+    const parts=q.match(/^(?:a |an |the )?[a-z]+ (?:has|contains) (\d{1,8}) (rows|entries|lines|records|files|items)[.,;] (.+?)[.?,;] (?:after (?:removing|deleting) (?:just )?(?:the )?duplicates,? )?how many (rows|entries|lines|records|files|items) (?:are (?:left|retained)|remain)$/);
+    if(!parts)return;
+    const [,n,unit,body,out]=parts;
+    const same=word=>word===unit||(/^(entries|lines)$/.test(unit)&&/^(entries|lines)$/.test(word));
+    if(!same(out))return;
+    let count=+n,merged=false,missing=false;
+    for(const step of body.split(/,? (?:and )?then /)){
+      const drop=step.match(/^(?:remove|delete|discard) (\d{1,8}) (?:[a-z]+ )?([a-z]+)$/);
+      // A label that contains digits is not a quantity. Never silently
+      // turn a category code into a count or assume how many records match.
+      const unspecified=step.match(/^(?:remove|delete|discard) (?:some|(?:all |the )?(?:\d+[a-z][a-z0-9]*|[a-z]+\d+[a-z0-9]*|archived|flagged|expired|invalid|rejected|blank|inactive)(?: [a-z]+){0,2}) ([a-z]+)$/);
+      const merge=step.match(/^(?:collapse|merge|combine) (\d{1,8}) (?:remaining )?(?:identical|equivalent) ([a-z]+) (?:in)?to (\d{1,8})$/);
+      const copies=step.match(/^each of (\d{1,8}) (?:different|distinct) ([a-z]+) has (\d{1,8}) (?:additional|extra) (?:identical )?(?:copy|copies) (?:among those|in the) ([a-z]+)$/);
+      if(unspecified&&same(unspecified[1]))missing=true;
+      else if(drop&&same(drop[2])&&+drop[1]<=count)count-=+drop[1];
+      else if(merge&&same(merge[2])&&+merge[1]<=count&&+merge[3]>=1&&+merge[3]<=+merge[1]){
+        count-=merge[1]-merge[3];merged=true;
+      }else if(copies&&same(copies[2])&&same(copies[4])&&copies[1]*(+copies[3]+1)<=count&&q.includes('duplicates,')){
+        count-=copies[1]*copies[3];merged=true;
+      }else return;
+    }
+    if(missing)return 'How many '+out+' should be removed? I need that count to calculate how many remain.';
+    if(merged)return String(count);
+  }
+
+  function quantitativeRequest(text){
+    if(text.length>900 || /[\r\n]/.test(text))return;
+    const q=text.toLowerCase().replace(/[?.!]$/,'').replace(/^(?:what(?: is|'s)|calculate|compute|find|give me|determine) (?:the )?/,'');
+    const stats=q.match(/^(average|arithmetic mean|mean|median|range|sum) (?:of|for) (.+)$/);
+    if(stats){
+      const raw=stats[2].replace(/,? and /g,', ').split(/,\s+|;\s*/);
+      if(raw.length>=2 && raw.every(v=>/^-?\d{1,9}(?:\.\d{1,6})?$/.test(v)))
+        return statistic(stats[1],raw.map(Number));
+    }
+    const change=q.match(/^(?:percent(?:age)?|relative) change from (\$?)(\d{1,9}(?:\.\d{1,4})?) to (\$?)(\d{1,9}(?:\.\d{1,4})?)$/);
+    if(change && change[1]===change[3]){
+      const start=Math.round(Number(change[2])*10000),end=Math.round(Number(change[4])*10000);
+      if(start>0)return Number(((end-start)*100/start).toPrecision(12))+'%';
+    }
+    const units=q.match(/^break[ -]?even (?:quantity|volume|point in units) (?:with|given) \$(\d{1,9}(?:\.\d{1,2})?) (?:in )?fixed costs, (?:a )?(?:unit|selling) price of \$(\d{1,9}(?:\.\d{1,2})?) (?:and|with) (?:a )?variable cost of \$(\d{1,9}(?:\.\d{1,2})?) per unit$/);
+    if(units){
+      const [fixed,price,cost]=units.slice(1).map(v=>Math.round(Number(v)*100));
+      if(price>cost){
+        const count=Math.ceil(fixed/(price-cost));
+        return count+(count===1?' unit':' units');
+      }
+    }
+    const power=q.match(/^(?:average )?power in watts (?:if|when) (\d{1,10}(?:\.\d{1,4})?) (?:j|joules?) (?:are|is) transferred in (\d{1,8}(?:\.\d{1,4})?) (?:s|seconds?)$/);
+    if(power && +power[2])return String(Number((+power[1]/+power[2]).toPrecision(12)));
+    const travel=q.match(/^how far (?:does|will|did) (?:a |an |the )?(?:car|train|person|runner|bus|vehicle|cyclist|plane|boat|it) (?:travel|go|move|drive|fly|run) at (\d{1,6}(?:\.\d{1,4})?) (km\/h|mph|m\/s) for (\d{1,6}(?:\.\d{1,4})?) (hours?|minutes?|seconds?)$/);
+    if(travel){
+      const seconds=Number(travel[3])*({h:3600,m:60,s:1})[travel[4][0]];
+      const distance=Number(travel[1])*seconds/(travel[2]==='m/s'?1:3600);
+      return Number(distance.toPrecision(12))+' '+({'km/h':'km','mph':'miles','m/s':'m'})[travel[2]];
+    }
+  }
+
   function solve(prompt){
     const inspection=inspect(prompt);
     if(inspection)return inspection;
     if(prompt.length>4000)return;
     const text=prompt.trim().replace(/^(?:please|(?:could|can|would) you)\s+/i,'');
+    const attribution=documentRole(text);
+    if(attribution!==undefined)return attribution;
+    const discrete=discreteQuantity(text);
+    if(discrete!==undefined)return discrete;
+    const quantitative=quantitativeRequest(text);
+    if(quantitative!==undefined)return quantitative;
     const computed=arrayQuantity(text);
     if(computed)return String(computed.n);
     const sort=text.match(/^(?:alphabeti[sz]e|sort(?: (?:the |these )?(?:following )?(?:words|names|items|list))? (?:alphabetically|in alphabetical order|a to z))\s*:\s*(?:list\s*:\s*)?(.+)$/is);
@@ -2341,6 +2591,8 @@ const scoutUtilities=(()=>{
   // Keep this pure so a call or a queued prompt cannot inherit the composer's files.
   function scoutNeedsReasoning(prompt,count=0) {
     if(prompt.length>1800 || count>=3)return true;
+    if(/\b(?:reconcil\w+|discrepanc\w+|contradict\w+|conflict\w+|verify|triangulate|corroborate|source[- ]check)\b[\s\S]*\b(?:claims?|reports?|figures?|documents?|sources?|citations?|records?|balances?|totals?|numbers?|accounts?)\b/i.test(prompt) ||
+       /\b(?:break[ -]?even|weighted (?:mean|average)|standard deviation|confidence interval|variance|cash flows?|net present value|compounding|percent(?:age)? change)\b/i.test(prompt))return true;
     const quantitative=/\b(?:how (?:many|much|long|old|fast|far)|what (?:date|percent|fraction)|calculate|total|average|probability|ratio|perimeter|discount|remainder|velocity|distance|acceleration|increase|decrease|per (?:hour|second|minute))\b/i.test(prompt);
     if(quantitative && (prompt.match(/\d+(?:[.,]\d+)*|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|half|quarter|twice|dozen)\b/gi)||[]).length>=2)return true;
     return /\b(?:trace|predict|find|what|fix|test|optimi[sz]e|review|explain|rewrite|port|why)\b[\s\S]*\b(?:output|return value|exception|code|runtime|stack trace|unit tests?|race condition|python|javascript|typescript|sql|[a-z]+ function|regression|compile|returns?|prints?|throws?)\b/i.test(prompt) ||
@@ -2355,7 +2607,10 @@ const scoutUtilities=(()=>{
   function turnRoute(prompt,attachmentCount=0,prior){
     const continuation=prior && prompt.length<=320 &&
       /^(?:(?:please|actually|wait|okay|ok|so|no)[,. ]+)*(?:(?:do|run|try|calculate|use|check|revise|verify|recalculate|explain|compare|test) (?:it|this|that|those|them|the same|again|instead)|(?:and |now )?(?:what (?:if|about)|how about)|(?:now )?(?:redo|recalculate|recompute|recheck|rerun)|why (?:is that|did that)|same (?:thing|calculation)|(?:now |but )?(?:use|with|assuming|change)\b.*\binstead)\b/i.test(prompt);
-    const complex=scoutNeedsReasoning(prompt,attachmentCount) || Boolean(continuation && scoutNeedsReasoning(prior));
+    // Escalate explicit error reports in a continuous conversation. A
+    // correction never grants permissions or implies consent to retry a write.
+    const correction=Boolean(prior && /^\s*(?:(?:wait|no|sorry|actually|please)[,!.\s]+)*(?:(?:that|this|it|your (?:last )?(?:answer|calculation|result))(?:['’]s| (?:is|was)) (?:wrong|incorrect|inaccurate|not (?:right|correct))|you (?:missed|miscalculated|forgot|misheard|misunderstood)|i (?:meant|said)|check your (?:answer|work|math)|try again)\b/i.test(prompt));
+    const complex=correction || scoutNeedsReasoning(prompt,attachmentCount) || Boolean(continuation && scoutNeedsReasoning(prior));
     let index;
     if(complex)index=2;
     else if(!prompt.trim() || prompt.length>200 || attachmentCount || /\b(analy[sz]e|compare|research|plan|review|create|schedule|build|edit|convert|summari[sz]e)\b/i.test(prompt))index=1;

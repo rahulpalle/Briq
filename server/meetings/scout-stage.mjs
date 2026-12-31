@@ -43,6 +43,27 @@ function snapshot(data,title){
     throw Error('Choose a nonempty selection under 48 KB.');
   return result;
 }
+// Copy only fields shown in the review. In particular never copy speaker
+// notes, HTML, media, attachment links, animations or the source file ID.
+function slideDetails(raw,i){
+  const layout=raw?.layout??(i?'standard':'cover');
+  if(!['cover','standard','columns'].includes(layout))throw Error('Choose a slide layout.');
+  const right=layout==='columns'&&raw?.right?field(raw.right,1200):'';
+  const style={},source=raw?.style;
+  for(const k of ['background','color','accent']){
+    if(source?.[k]===undefined)continue;
+    if(typeof source[k]!=='string'||!/^[0-9a-f]{6}$/i.test(source[k]))throw Error('Choose a slide color.');
+    style[k]=source[k].toUpperCase();
+  }
+  for(const k of ['font','headingFont']){
+    if(source?.[k]===undefined)continue;
+    if(typeof source[k]!=='string'||!/^[A-Za-z][A-Za-z0-9 -]{0,47}$/.test(source[k]))throw Error('Choose a supported typeface.');
+    style[k]=source[k];
+  }
+  if(['Left','Center','Right'].includes(source?.align))style.align=source.align;
+  if(source?.bold===true)style.bold=true;
+  return {layout,right,style};
+}
 function content(data){
   const title=field(data?.title,120);
   if(['sheet','document'].includes(data.kind))return snapshot(data,title);
@@ -59,6 +80,14 @@ function content(data){
       if(!Number.isFinite(pair[1])||Math.abs(pair[1])>1e12)throw Error('Enter a valid number in every row.');
       return [label,pair[1]];
     })};
+  if(deck && data.slides!==undefined){
+    if(!Array.isArray(data.slides)||data.slides.length!==rows.length)throw Error('Check the slide layouts.');
+    result.slides=data.slides.map(slideDetails);
+    if(data.index!==undefined){
+      if(!Number.isInteger(data.index)||data.index<0||data.index>=rows.length)throw Error('Choose a starting slide.');
+      result.index=data.index;
+    }
+  }
   if(!deck){
     if(!styles.includes(data.style))throw Error('Choose a graph type.');
     result.style=data.style;
@@ -93,7 +122,7 @@ export function describeStage(stage){
     if(/^Sources$/i.test(heading)&&/https?:\/\//i.test(body))spoken='The source links are on screen.';
     else if(/^Category\tValue(?:\tSource)?\n/.test(body))
       spoken=body.split('\n').slice(1).map(line=>line.split('\t').slice(0,2).join(', ')).join('. ');
-    return 'Slide '+(index+1)+' of '+rows.length+'. '+[heading,spoken].filter(Boolean).join('. ')
+    return 'Slide '+(index+1)+' of '+rows.length+'. '+[heading,spoken,stage.slides?.[index]?.right].filter(Boolean).join('. ')
       .replace(/https?:\/\/\S+/gi,'link').replace(/\t/g,', ');
   }
   if(index!==null)return metric+' for '+rows[index][0]+': '+format(rows[index][1])+'.';
@@ -114,6 +143,18 @@ export function stageInsight(stage,question){
   const q=question.trim().toLowerCase().replace(/[?.!]+$/,'');
   if(/^(?:explain|summari[sz]e|describe|read)(?: (?:this|the|current|shared|this shared))? (?:slide|page|document|sheet|row|dashboard|graph|chart|presentation|data)$/.test(q))
     return {text:describeStage(stage)};
+  if(stage.kind==='slides'){
+    if(/^(?:how many slides(?: are there| are in (?:this|the) (?:presentation|deck))?|what is the slide count)$/.test(q))
+      return {text:stage.rows.length+' slide'+(stage.rows.length===1?'':'s')+'.'};
+    if(/^(?:what slide (?:is this|are we on)|what is the current slide)$/.test(q))
+      return {text:'Slide '+(stage.index+1)+' of '+stage.rows.length+'. '+stage.rows[stage.index][0]};
+    const read=q.match(/^(?:read|describe|what(?: is|'s) on) slide (\d{1,3})$/);
+    if(read){
+      const index=Number(read[1])-1;
+      return {text:stage.rows[index]?describeStage({...stage,index}):'There is no slide '+read[1]+' in this presentation.'};
+    }
+    return;
+  }
   if(stage.kind==='sheet'){
     const cell=q.match(/^(?:what(?:'s| is) (?:in )?|read |show )(?:cell )?([a-z]{1,2})(\d{1,3})$/);
     if(cell){
@@ -128,7 +169,7 @@ export function stageInsight(stage,question){
   const prefix="^(?:what(?:'s| is| was| are| were)|show(?: me| us)?|give me|calculate) (?:the )?";
   const measure='(?:'+escaped+'|values?)';
   const scope='(?: (?:on|in|of|for) (?:this|the) (?:dashboard|chart|graph|table|data))?$';
-  const summary=new RegExp(prefix+'(total|average|mean|highest|lowest|maximum|minimum)(?: '+measure+')?'+scope).exec(q);
+  const summary=new RegExp(prefix+'(total|average|mean|median|range|highest|lowest|maximum|minimum)(?: '+measure+')?'+scope).exec(q);
   const specific=new RegExp(prefix+measure+' (?:for|in) (.+)$').exec(q);
   if(specific){
     const matches=rows.flatMap(([label],i)=>label.toLowerCase()===specific[1]?[i]:[]);
@@ -139,6 +180,12 @@ export function stageInsight(stage,question){
   const extreme=new RegExp('^which (?:month|day|category|point|speaker) (?:was|is|has|had) (?:the )?(highest|lowest|largest|smallest|most|least)(?: '+measure+')?$').exec(q);
   if(!summary&&!extreme)return;
   const requested=(summary||extreme)[1];
+  if(requested==='median'||requested==='range'){
+    const sorted=rows.map(([,value])=>value).sort((a,b)=>a-b),m=Math.floor(sorted.length/2);
+    const value=requested==='range'?sorted.at(-1)-sorted[0]:
+      sorted.length%2?sorted[m]:(sorted[m-1]+sorted[m])/2;
+    return {text:(requested==='range'?'Range ':'Median ')+metric+': '+format(value)+'.'};
+  }
   if(/^(total|average|mean)$/.test(requested)){
     const total=requested==='total';
     const value=rows.reduce((a,r)=>a+r[1],0)/(total?1:rows.length);
@@ -156,6 +203,18 @@ export function stageCommand(stage,question){
   const q=question.trim().toLowerCase().replace(/^(?:(?:can|could|would) you )?(?:please )?/,'').replace(/[?.!]+$/,'');
   let m;
   if(/^(?:stop presenting|end (?:the )?presentation|hide (?:the )?(?:dashboard|slides|chart))$/.test(q))return {action:'stop'};
+  if(stage.kind==='slides'){
+    if((m=/^(?:go to (?:the )?)?(next|previous|prior|last|first)(?: slide)?$/.exec(q)))
+      return {action:'select',index:({first:0,last:stage.rows.length-1,next:stage.index+1})[m[1]]??stage.index-1};
+    if((m=/^(?:show |go to |jump to |move to )?(?:the )?slide (?:number )?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$/.exec(q))){
+      const words='one two three four five six seven eight nine ten'.split(' ');
+      return {action:'select',index:/^\d+$/.test(m[1])?Number(m[1])-1:words.indexOf(m[1])};
+    }
+    if((m=/^(?:show|go to|jump to) (?:the )?slide (?:called |titled |named )(.+)$/.exec(q))){
+      const ids=stage.rows.flatMap(([title],i)=>title.toLowerCase()===m[1]?[i]:[]);
+      return {action:'select',index:ids.length===1?ids[0]:-1};
+    }
+  }
   if(stage.kind!=='dashboard'){
     const item=stage.kind==='slides'?'slide':stage.kind==='sheet'?'row':'page';
     if((m=/^(?:go to |show |highlight |select |read )?(?:the )?(first|last|next|previous|back|prior|\d+)(?: (slide|page|row))?$/.exec(q))&&(!m[2]||m[2]===item)){

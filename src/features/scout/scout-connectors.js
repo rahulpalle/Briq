@@ -10,11 +10,13 @@ function scoutCallPreview(request,title,items,note,workspace=false){
 // A folder, selection or restricted run still needs explicitly attached apps.
 async function scoutDiscoverApps(sources,request,automatic){
   const apps=new Map(),names={...cloudApps,onenote:'OneNote',notion:'Notion'};
+  const calendars=new Set();
   for(const source of sources){
     const key=source.plugin && (pluginAccountKeys.get(source.name) || fileConnectors.get(source.name)?.account);
-    if(Object.hasOwn(names,key))apps.set(key,source);
+    if(key==='google'||key==='microsoft')calendars.add(key);
+    else if(Object.hasOwn(names,key))apps.set(key,source);
   }
-  if(automatic || apps.size){
+  if(automatic || apps.size || calendars.size){
     const accounts=await refreshPluginAccounts(request.signal);
     request.signal.throwIfAborted();
     if(!accounts || !Object.values(accounts).some(account=>typeof account?.connected==='boolean'))request.discoveryFailed=true;
@@ -24,7 +26,7 @@ async function scoutDiscoverApps(sources,request,automatic){
       if(accounts?.[key]?.connected!==true)apps.delete(key);
       else if(automatic && !apps.has(key))apps.set(key,{name,plugin:true,automatic:true});
     }
-    if(automatic)request.calendars=['google','microsoft'].filter(key=>accounts?.[key]?.connected===true);
+    request.calendars=['google','microsoft'].filter(key=>(automatic||calendars.has(key))&&accounts?.[key]?.connected===true);
   }
   request.mailProviders=new Set([...apps.keys()].filter(key=>mailProviders.includes(key)));
   request.fileProviders=new Set([...apps.keys()].filter(key=>!mailProviders.includes(key)));
@@ -80,11 +82,22 @@ async function scoutAccountAnswer(prompt,scope,request){
   const count=/^(?:how many (?:total |workspace )?files(?: do i have| are there| are in (?:my |this )?(?:workspace|space))?|count (?:all )?(?:my |the )?files|(?:my |total )?file count)(?: in (?:my |this |the )?(?:workspace|space)| in total)?$/;
   const usage=/^(?:how much (?:scout |weekly |ai |workspace )?(?:usage|storage|space|quota|credit|allowance)(?: do i have| have i got| is)?(?: left| remaining| available)?|how many credits do i have(?: left)?|(?:check |show |show me )?(?:my )?(?:remaining )?(?:scout |weekly |ai |workspace )?(?:usage|quota|storage|credits)(?: left| remaining)?|what(?:'s| is) my (?:remaining )?(?:usage|quota|storage|allowance|credit balance))$/;
   const connections=/^(?:what|which) (?:apps|accounts|services|plugins|integrations)(?: do i have connected| (?:can you (?:see|access|use)|are (?:currently )?connected))$|^(?:list|show|check)(?: me)? (?:all )?(?:my )?connected (?:apps|accounts|services|plugins|integrations)$/;
-  if(!count.test(text) && !usage.test(text) && !connections.test(text))return;
+  const shortcuts=/^(?:list|show|check)(?: me)? (?:all )?(?:my )?(?:added (?:plugins|apps|shortcuts)|plugin shortcuts)(?: page (\d{1,4}))?$/.exec(text);
+  if(!count.test(text) && !usage.test(text) && !connections.test(text) && !shortcuts)return;
   if(scope?.mode!=='workspace' || request.thread.agentRun){
     if(count.test(text) && scope?.items && !/\bworkspace\b/.test(text))
       return 'I found '+scoutWorkspaceCount(scope.items)+' files in '+scope.label+'. This count is limited to the selected context.';
     return 'This chat has limited access. Choose Entire workspace and current page in Settings → Chat to check across your workspace.';
+  }
+  if(shortcuts){
+    const apps=pluginApps.filter(app=>addedPlugins.has(app.name));
+    if(!apps.length)return 'There are no added shortcuts in this workspace.';
+    const page=Number(shortcuts[1])||1;
+    const result=scoutCatalog.search(apps,'',page);
+    if(!result.items.length)return 'Choose an earlier page of added plugins.';
+    return ['Added shortcuts · '+result.total+' · Page '+page+' of '+result.pages,
+      ...result.items.map(r=>'• '+r.name+' — '+r.capability),
+      'An added shortcut does not grant account access.'].join('\n');
   }
   if(count.test(text)){
     const total=scoutWorkspaceCount(scope.items);
@@ -93,12 +106,16 @@ async function scoutAccountAnswer(prompt,scope,request){
   if(connections.test(text)){
     const [apps,extra]=await Promise.all([scoutDiscoverApps([],request,true),scoutReadSources(request,Object.keys(scoutDataApps))]);
     scoutCheckReading(request);
-    if(request.discoveryFailed&&!extra.length)throw Error('I couldn’t verify account connections. Try again.');
-    const names=[...scoutConnectionNames(apps,request),...extra.map(app=>scoutSourceText(app.name)+(app.name===app.service?'':' ('+app.service+')'))];
+    const destinations=(request.deliveryServices||[]).join(', ');
+    if(request.discoveryFailed&&!extra.length&&!destinations)throw Error('I couldn’t verify account connections. Try again.');
+    const names=[...scoutConnectionNames(apps,request),...extra.map(app=>scoutSourceText(app.name)+(app.name===app.service?'':' ('+scoutSourceText(app.service)+')'))];
     scoutCallPreview(request,'Connected accounts',names.map(name=>({name})),
       request.discoveryFailed||request.dataDiscoveryFailed?'Some connections could not be verified.':undefined);
-    if(request.discoveryFailed||request.dataDiscoveryFailed)return (names.length?'I can check '+names.join(', ')+'. ':'')+'I couldn’t verify all account connections.';
-    return names.length?'Connected accounts I can check here include **'+names.join('**, **')+'**.':'I found no connected mail, calendar, file or note accounts.';
+    const partial=request.discoveryFailed||request.dataDiscoveryFailed;
+    return [names.length?'Connected accounts I can check here include **'+names.join('**, **')+'**.':
+      partial?'':'I found no readable connected accounts.',
+      destinations?'Delivery only · '+destinations+'. These connections do not allow message history access.':'',
+      partial?'I couldn’t verify all account connections.':''].filter(Boolean).join('\n');
   }
   setAssistantProgress(request,'Checking usage');
   const storageOnly=/\b(?:storage|space)\b/.test(text);
@@ -279,15 +296,19 @@ async function scoutFileConnector(action,request){
   if(!result || result.app!==provider || !pluginAccounts[provider]?.connected || result.account!==pluginAccounts[provider]?.email || result.item.folder)
     throw Error('Choose a file from the current connected search results.');
   const {item}=result,importing=operation==='import_cloud_file';
+  const verify=()=>{
+    if(importing)scoutCheckRequest(request);
+    else scoutCheckReading(request);
+    if(!pluginAccounts[provider]?.connected||result.account!==pluginAccounts[provider]?.email)
+      throw Error('The connected account changed. Search again.');
+  };
   const name=item.name || item.title;
   await scoutApprove(request,(importing?'Save a new copy of “'+name+'” in Briq':'Read “'+name+'” with Scout')+' from '+(result.account || provider)+'?',importing?'Import copy':'Read file',{allowAuto:true});
-  if(importing)scoutCheckRequest(request);
-  else scoutCheckReading(request);
-  if(!pluginAccounts[provider]?.connected || pluginAccounts[provider].email!==result.account)
-    throw Error('The account changed. Search again before opening the file.');
+  verify();
   if(provider==='notion'){
     const table=item.kind==='database';
     const data=await notionRequest((table?'table':'content')+'?id='+encodeURIComponent(item.id),undefined,request.signal);
+    verify();
     const text=table?JSON.stringify(data.rows):[data.content,...(data.items || []).map(i=>(i.done?'[x] ':'[ ] ')+i.text)].join('\n');
     if(!importing)return {name,text:text.slice(0,11000),truncated:text.length>11000};
     if(table || text.length>12000)throw Error('Use the Notion importer for databases or long pages.');
@@ -296,6 +317,7 @@ async function scoutFileConnector(action,request){
   }
   if(provider==='onenote'){
     const {html}=await oneNoteRequest('content?id='+encodeURIComponent(item.id),undefined,request.signal);
+    verify();
     const template=document.createElement('template');
     template.innerHTML=html;
     const content=template.content.textContent.trim(),text=content.slice(0,12000);
@@ -304,6 +326,7 @@ async function scoutFileConnector(action,request){
     return {message:plan.text,file:scoutStoredFile(plan.links[0].id)};
   }
   const response=await fetch(cloudEndpoint(provider,'content?id='+encodeURIComponent(item.id)),{cache:'no-store',signal:request.signal});
+  verify();
   if(!response.ok)throw Error('The connected drive could not open this file.');
   const ext=response.headers.get('X-Workspace-Extension');
   if(!Object.hasOwn(officeExtensions,ext))throw Error('Choose an Office document supported by this drive.');
@@ -311,17 +334,19 @@ async function scoutFileConnector(action,request){
   if(!importing){
     const inCall=!!request.submission?.voice?.live;
     const text=type==='Sheet'?await scoutWorkbookExcerpt(bytes,inCall):(await officeContext(bytes,type)).officeExcerpt;
+    verify();
     if(!text)throw Error('No readable text was found in the file.');
     return {name,text:text.slice(0,12000),truncated:text.length>12000,
       previewBook:inCall && type==='Sheet' && bytes.size<=24*1024*1024?bytes:undefined};
   }
+  verify();
   const parent=request.destination;
   if(parent && !files.some(f=>f.id===parent && !f.trash && isContainer(f)))throw Error('Choose a current destination folder.');
   const title=name.toLowerCase().endsWith('.'+ext)?name.slice(0,-ext.length-1):name;
   const file={...create(type,title),parent,officeExtension:ext,cloudOriginal:item.web};
   scoutCheckRequest(request);
   request.committing=true;
-  const imported=await commitOfficeBlob(file,undefined,bytes,{background:true,checkBeforeSave:()=>scoutCheckRequest(request)});
+  const imported=await commitOfficeBlob(file,undefined,bytes,{background:true,checkBeforeSave:verify});
   request.applied=true;
   const message='Imported a copy of “'+name+'”.';
   if(!writeAssistantMessage(assistantConversation(request.thread.id),'assistant',message,{links:[{id:imported.id,name:imported.name}],edits:[{after:imported}]}))
@@ -339,9 +364,7 @@ async function scoutPluginDirectory({operation,query},request){
     const results=exact.length?exact:pluginApps.filter(app=>[app.name,app.group,app.description].some(v=>v?.toLowerCase().includes(term)));
     if(request.submission?.voice?.live)
       scoutCallPreview(request,'Plugin directory',results.map(app=>({name:app.name,text:app.description+' · '+pluginStatus(app)})));
-    return results.slice(0,20).map(app=>({name:app.name,description:app.description,
-      connector:fileConnectors.get(app.name)?.account || pluginAccountKeys.get(app.name) ||
-        (pluginServers.isServer(app)?'self-hosted server in Briq':pluginTransferLabel(app) || 'shortcut only')}));
+    return scoutCatalog.search(pluginApps,term).items;
   }
   scoutCheckRequest(request);
   if(exact.length!==1)throw Error('Use the exact name of a single plugin.');
@@ -386,6 +409,20 @@ function scoutNamedApps(prompt=''){
   const all=/\b(?:every|all)(?: my)? connected (?:accounts|apps|tools|services)\b/i.test(text);
   return Object.keys(scoutDataApps).filter(type=>all||scoutDataApps[type].test(text));
 }
+// An attachment never grants access. Allow a named read only if every
+// attached item is a matching data plugin and the prompt names no others.
+function scoutRequestedData(prompt,sources){
+  const types=scoutNamedApps(prompt);
+  if(!sources.length)return types;
+  if(!types.length||/\b(?:every|all)(?: my)? connected\b/i.test(prompt))return [];
+  const attached=new Set();
+  for(const source of sources){
+    const service=source.plugin&&!source.file&&!source.original&&scoutCatalog.lookup(source.name);
+    if(service?.kind!=='data'||!types.includes(service.provider))return [];
+    attached.add(service.provider);
+  }
+  return types.every(type=>attached.has(type))?types:[];
+}
 // A short account request can survive transcription with a missing verb or
 // metric. Suggest a complete, supported read without looking up any account.
 function scoutVoiceReadHint(text){
@@ -403,6 +440,9 @@ async function scoutReadSources(request,types){
   const info=await agentConnect.load(true).catch(()=>null);
   scoutCheckReading(request);
   if(!info){request.dataDiscoveryFailed=true;return [];}
+  // Public service labels only, never destination addresses, channel names or keys.
+  request.deliveryServices=[...new Set(info.apps.filter(app=>app.kind==='destination'&&!app.builtin)
+    .map(app=>scoutSourceText(app.service)).filter(Boolean))];
   return info.apps.filter(app=>app.kind==='data'&&!app.builtin&&types.includes(app.type));
 }
 const scoutSourceText=value=>String(value??'').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,' ')

@@ -24,25 +24,48 @@ const scoutKnowledge=(()=>{
     const family=group.split(' ');
     for(const word of family)concepts.set(word,family);
   }
+  // Matching an invoice, product identifier or year inside another
+  // identifier is misleading. Keep substring matching for ordinary prose.
+  const contains=(text,word,getTokens)=>/\p{N}/u.test(word)?getTokens().has(word):text.includes(word);
   const related=(word,set)=>concepts.get(word)?.some(t=>set.has(t));
-  // Do not parse binary data or execute formulas to build a search index.
+  // Index visible fields only. Do not flatten arbitrary objects (form answers,
+  // sharing tokens, connector settings, comments or cached binary attachments).
+  const list=value=>Array.isArray(value)?value:[];
+  const scalar=value=>['number','boolean','string'].includes(typeof value)?String(value):'';
+  const cell=value=>Array.isArray(value)?value.map(scalar).filter(Boolean).join(', '):scalar(value);
+  const line=values=>values.map(cell).filter(Boolean).join(' · ');
   function preview(file){
-    if(file.officeBlob || file.officeExcerpt)return file.officeExcerpt || '';
-    if(file.type==='Folder')return (file.tasks||[]).map(t=>[t.title,t.assignee,t.due,t.status,t.description].join(' ')).join('\n');
-    if(file.type==='Note')return [file.content,...(file.note?.items||[]).map(t=>t.text)].join('\n');
-    if(file.type==='Snippet')return typeof file.content==='string'?file.content:'';
+    if(file.type==='PDF')return [scalar(file.officeExcerpt),...list(file.content?.annotations).map(m=>scalar(m?.text))].join('\n');
+    if(file.officeBlob||file.officeExcerpt)return scalar(file.officeExcerpt);
     const value=file.content;
+    if(file.type==='Folder'||file.type==='Space')
+      return list(file.tasks).filter(t=>t&&!t.trash).map(t=>line([t.title,t.assignee,t.due,t.status,t.description])).join('\n');
+    if(file.type==='Note')return [scalar(value),...list(file.note?.items).map(t=>scalar(t?.text))].join('\n');
     if(typeof value==='string')return value;
+    if(file.type==='Chat')return list(value).map(m=>typeof m==='string'?m:
+      line([m?.author,m?.text,...list(m?.links).map(l=>l?.name)])).join('\n');
     if(file.type==='Doc'&&typeof value?.html==='string')
-      return value.html.replace(/<[^>]{1,2048}>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&');
-    const table=rows=>rows.slice(0,1000).map(row=>Array.isArray(row)?row.filter(v=>['number','string'].includes(typeof v)).join(' '):typeof row==='string'?row:'').join('\n');
-    if(file.type==='Sheet'&&Array.isArray(value?.worksheets))
-      return value.worksheets.slice(0,24).map(s=>[s.name,table(s.rows)].join('\n')).join('\n');
-    if(file.type==='Database'&&Array.isArray(value?.records))
-      return table(value.records.slice(0,1000).map(r=>Object.values(r.values||{})));
-    if(file.type==='Form')return [value?.description,...(value?.fields||[]).map(f=>f.label),...(value?.questions||[])].join('\n');
-    if(file.type==='Chart'&&Array.isArray(value?.rows))return table(value.rows);
-    if(['Sheet','Slide','Database'].includes(file.type)&&Array.isArray(value))return table(value);
+      return value.html.replace(/<(script|style|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ')
+        .replace(/<[^>]{1,2048}>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&');
+    const table=rows=>list(rows).map(row=>Array.isArray(row)?line(row):scalar(row)).join('\n');
+    if(file.type==='Sheet')return Array.isArray(value)?table(value):list(value?.worksheets)
+      .filter(s=>s&&!s.hidden).map(s=>[scalar(s.name),table(s.rows)].join('\n')).join('\n');
+    if(file.type==='Slide')return list(value).map(slide=>Array.isArray(slide)?
+      line([slide[0],slide[1],slide[3],slide[4]?.speakerNotes]):scalar(slide)).join('\n');
+    if(file.type==='Database'){
+      if(Array.isArray(value))return table(value);
+      const fields=list(value?.fields).filter(f=>f&&typeof f.id==='string');
+      const records=list(value?.records).filter(r=>r&&!r.trash).map(r=>{
+        const values=r.values||{};
+        return fields.length?line(fields.filter(f=>f.type!=='relation').map(f=>values[f.id])):line(Object.values(values));
+      });
+      return [line(fields.map(f=>f.name)),...records].join('\n');
+    }
+    if(file.type==='Form')return [scalar(value?.description),...list(value?.fields).map(f=>
+      line([f?.label,f?.description,f?.options,f?.rows])),...list(value?.questions).map(q=>scalar(q)||scalar(q?.label))].join('\n');
+    if(file.type==='Chart')return [scalar(value?.title),...list(value?.pages).map(p=>
+      line([p?.name,...list(p?.visuals).map(v=>v?.title)])),table(value?.rows)].join('\n');
+    if(file.type==='Drawing'&&Array.isArray(value))return 'Drawing with '+value.length+' strokes.';
     return '';
   }
   function rank(files,query,{contents=true}={}){
@@ -57,11 +80,11 @@ const scoutKnowledge=(()=>{
         else if(related(word,title))hits.set(word,1.4);
       }
       if(contents && words.some(w=>hits.get(w)!==5)){
-        const text=normalize(preview(file).slice(0,96000));
+        const text=normalize(preview(file));
         let body;
         for(const word of words){
           if(hits.get(word)===5)continue;
-          if(text.includes(word))hits.set(word,Math.max(hits.get(word)||0,1));
+          if(contains(text,word,()=>body??=new Set(tokens(text))))hits.set(word,Math.max(hits.get(word)||0,1));
           else if(!hits.has(word)&&concepts.has(word)&&related(word,body??=new Set(tokens(text))))hits.set(word,0.35);
         }
       }
@@ -73,6 +96,20 @@ const scoutKnowledge=(()=>{
       if(row.hits.size && row.hits.size===words.length)row.score+=[...row.hits.values()].every(w=>w===1||w===5)?12:2;
     }
     return matches.sort((a,b)=>b.score-a.score || (b.score && (Number(b.file.updated)||0)-(Number(a.file.updated)||0)));
+  }
+  function compareSources(files,queries){
+    if(!Array.isArray(queries)||queries.length<2||queries.length>4)throw Error('Use two to four source queries.');
+    const results=[],seen=new Set();
+    const missing=[];
+    for(const query of queries){
+      const found=search(files,query);
+      if(!found.total)missing.push(query);
+      for(const item of found.items.slice(0,3)){
+        const key=JSON.stringify([item.id,item.excerpt]);
+        if(!seen.has(key)){seen.add(key);results.push(item);}
+      }
+    }
+    return {items:results,missing};
   }
   function search(files,query,offset=0){
     if(typeof query!=='string'||!query.trim()||query.length>240||!Number.isSafeInteger(offset)||offset<0)
@@ -96,7 +133,7 @@ const scoutKnowledge=(()=>{
     for(let at=header;at<text.length;at+=stride){
       const part=normalize(text.slice(at,at+width));
       let body;
-      const score=words.reduce((n,w)=>n+(part.includes(w)?1:concepts.has(w)&&related(w,body??=new Set(tokens(part)))?0.35:0),0);
+      const score=words.reduce((n,w)=>n+(contains(part,w,()=>body??=new Set(tokens(part)))?1:concepts.has(w)&&related(w,body??=new Set(tokens(part)))?0.35:0),0);
       if(score)rows.push({at,score});
     }
     if(!rows.length)return text.slice(0,limit-gap.length)+gap;
@@ -121,7 +158,7 @@ const scoutKnowledge=(()=>{
     const upcoming=/\bupcoming\b/i.test(query);
     const owner=/\bassigned to ([^?.!]+?)(?: today)?[?.!]?$/i.exec(query)?.[1].trim();
     const entries=projects.flatMap(p=>(p.tasks||[]).filter(t=>{
-      if(t.status==='Done')return false;
+      if(t.trash||t.status==='Done')return false;
       if(owner && normalize(t.assignee)!==normalize(owner))return false;
       const due=date(t.due);
       if(overdue||dueToday||upcoming)return due&&((overdue&&due<today)||(dueToday&&due===today)||(upcoming&&due>today));
@@ -149,6 +186,6 @@ const scoutKnowledge=(()=>{
     if(![result].flat().every(Number.isFinite))throw Error('Calculation overflow.');
     return {operation,values,result};
   }
-  return {terms,rank,search,excerpt,taskReport,calculate};
+  return {terms,rank,search,compareSources,excerpt,taskReport,calculate,preview};
 })();
 if(typeof module!=='undefined' && module.exports)module.exports=scoutKnowledge;

@@ -40,14 +40,31 @@ function question(i){
 async function openRecognizer(){
   const {scoutVoice}=await import('../server/scout/scout-voice.mjs');
   const home=path.resolve(process.env.SCOUT_ASR_HOME);
-  const {pipeline,env}=createRequire(path.join(home,'package.json'))('@huggingface/transformers');
+  const {pipeline,env,Tensor}=createRequire(path.join(home,'package.json'))('@huggingface/transformers');
   env.allowRemoteModels=false;env.localModelPath=home+'/';
-  const asr=await pipeline('automatic-speech-recognition','whisper',{dtype:'q8',session_options:{intraOpNumThreads:1}});
+  const asr=await pipeline('automatic-speech-recognition',process.env.SCOUT_ASR_MODEL==='base'?'base/whisper':'whisper',{dtype:'q8',session_options:{intraOpNumThreads:1}});
+  // The local Transformers.js Whisper adapter otherwise forces English.
+  // Infer the prefix from audio only. Never use the prompt, speaker, or key.
+  const config=asr.model.generation_config;
+  const detect=process.env.SCOUT_ASR_LANGUAGE==='detect';
+  const languageIds=Object.entries(config?.lang_to_id||{});
+  if(detect&&(!config?.is_multilingual||!languageIds.length)){
+    await asr.dispose();throw Error('A multilingual Whisper checkpoint is required.');
+  }
+  async function language(pcm){
+    const {input_features}=await asr.processor(pcm);
+    const decoder_input_ids=new Tensor('int64',BigInt64Array.of(BigInt(config.decoder_start_token_id)),[1,1]);
+    const outputs=await asr.model({input_features,decoder_input_ids});
+    const {data}=outputs.logits;
+    const [token,id]=languageIds.reduce((best,pair)=>data[pair[1]]>data[best[1]]?pair:best);
+    if(!Number.isFinite(data[id])||!/^<\\|[a-z]{2,3}\\|>$/.test(token))throw Error('No language token');
+    return token.slice(2,-2);
+  }
   async function recognize(_,opts){
     const wav=Buffer.from(await opts.body.get('file').arrayBuffer());
     const pcm=new Float32Array((wav.length-44)/2);
     for(let i=0;i<pcm.length;i++)pcm[i]=wav.readInt16LE(44+i*2)/32768;
-    return Response.json({text:(await asr(pcm,{max_new_tokens:70})).text});
+    return Response.json({text:(await asr(pcm,{max_new_tokens:70,...(detect?{language:await language(pcm),task:'transcribe'}:{})})).text});
   }
   return {close:()=>asr.dispose(),async read(pcm){
     const audio=Buffer.from(pcm.buffer,pcm.byteOffset,pcm.byteLength).toString('base64');
@@ -65,8 +82,8 @@ async function transcribe(file,count,question){
         if(known.get(i).prompt!==question(i)[0])throw Error('Mismatched speech input');
         continue;
       }
-      const [prompt,target]=question(i),speaker=i%3===0?'Daniel':'Samantha',rate=[152,178,210][Math.floor(i/5)%3];
-      const wav=path.join(dir,i+'.wav'),playback=i%8>=4;
+      const [prompt,target,speaker=i%3===0?'Daniel':'Samantha',slot=i]=question(i),rate=[152,178,210][Math.floor(slot/5)%3];
+      const wav=path.join(dir,i+'.wav'),playback=slot%8>=4;
       execFileSync('/usr/bin/say',['-v',speaker,'-r',String(rate),'-o',wav,'--data-format=LEI16@16000','--',prompt],{timeout:90000});
       const events=capture(wav,playback),parts=[];
       for(const event of events)if(event.audio){

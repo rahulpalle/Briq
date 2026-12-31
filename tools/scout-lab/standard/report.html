@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scout evaluation · Briq</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f7;color:#1b3031;font:16px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{max-width:1080px;padding:28px 28px;margin:auto}header{background:#102f32;color:white;padding:16px 0}
+small,nav{font-size:12px;letter-spacing:1.5px;font-weight:650;text-transform:uppercase}header small{color:#92d6c5}h1{font-size:clamp(31px,4vw,52px);line-height:1.14;letter-spacing:-.04em;max-width:880px;margin:18px 0}
+header p{color:#d2e4e0}p{max-width:81ch}nav{display:flex;gap:20px;flex-wrap:wrap;margin-top:24px}nav a{color:#b7efe6}
+section{margin:0 0 22px;padding:26px 30px;border:1px solid #dce5e4;background:white;border-radius:14px}
+h2{font-size:24px;letter-spacing:-.03em;line-height:1.2;margin:4px 0 14px}h3{font-size:17px;margin:24px 0 8px}a{color:#06675f;text-underline-offset:3px}
+.strip{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:24px}.stat{background:#e1eee9;padding:20px;border-radius:12px}
+b{font-weight:680}.stat b{display:block;font-size:30px;line-height:1.3}.wrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px;text-align:left}td,th{border-bottom:1px solid #e1eae7;padding:10px 12px 10px 0;vertical-align:top}
+th{font-weight:600;color:#455e60}tr:last-child td{border:0}td:first-child{min-width:118px}summary{color:#126257;cursor:pointer;font-weight:590}
+.tag{display:inline-block;background:#edf1f3;color:#44535b;border-radius:6px;padding:3px 7px;font-size:12px;font-weight:620}.Public,.Component{background:#e0f2ed;color:#195647}.Access,.Missing{background:#fff1de;color:#754919}
+.fine{font-size:14px;color:#516568}.bar{background:#dcece8;height:6px;margin:6px 0;min-width:70px;border-radius:3px}.bar i{display:block;background:#198473;height:100%;border-radius:3px}
+@media(max-width:690px){main,header>div{padding:15px}.strip{grid-template-columns:1fr;gap:7px}.stat{padding:12px 16px}.stat b{font-size:25px}section{padding:18px}td,th{font-size:13px}nav{gap:11px}}@media print{section{break-inside:avoid}nav{display:none}.wrap{overflow:visible}}
+</style></head><body>
+<header><div><small>Briq &nbsp; / &nbsp; Scout &nbsp; · &nbsp; December 31, 2026</small>
+<h1>Scout found more of the right conversations. Factual gaps remain.</h1>
+<p>Local evaluation of Chat, Call and Meetings. No verified lead over the four hosted models. No release or production change in this run.</p>
+<nav><a href="#memory">Recall</a><a href="#meet">Meetings</a><a href="#facts">Knowledge</a><a href="#compare">Comparison</a><a href="#scope">All 19</a></nav></div></header>
+<main>
+<div class="strip" id="summary"></div>
+<section id="memory"><h2>Finding earlier conversations</h2>
+<p>Scout retrieved every required session within five results for 361 of 419 scored LongMemEval-S questions, up from 335. It recovered 31 and lost five. Three of those losses involved time.</p>
+<div id="retrieval"></div>
+<p class="fine">All 500 cleaned S questions were ranked. The <a href="https://github.com/xiaowu0162/LongMemEval">published retrieval method</a> excludes 30 abstentions and 51 cases without a qualifying user-turn target. These scores test search over eligible text. They do not test whether Scout gave the final answer.</p>
+<details><summary>Results by question type</summary><div id="kinds"></div></details></section>
+<section id="meet"><h2>Summarizing meetings</h2>
+<p>All 281 <a href="https://github.com/Yale-LILY/QMSum">QMSum</a> test queries produced attributed excerpts. A 64-tree selector learned from 391,213 candidate passages across 162 training meetings. Validation covered 272 queries. Only the passage selector was trained. The language model weights stayed fixed.</p>
+<div id="rouge"></div>
+<p class="fine">ROUGE measures wording overlap out of 100. The baseline is an untrained selection rule. Intervals use 5,000 paired bootstrap samples by meeting for QMSum and by question for retrieval. Small mean gains on ROUGE-2 and ROUGE-L still include zero in their intervals. Three test excerpts appeared in earlier exploratory work.</p>
+<p>On the 37 general summaries, Scout scored 22.59 on ROUGE-1. A <a href="https://aclanthology.org/2023.emnlp-industry.33.pdf#page=5">published GPT-4 run</a> reported 33.41 on the filtered set. That historical result used its own processing and generation settings. It is context for the gap, separate from the live comparison below.</p></section>
+<section id="facts"><h2>Closed-book knowledge</h2><p>All 300 <a href="https://huggingface.co/datasets/ArtificialAnalysis/AA-Omniscience-Public-v1.1">AA-Omniscience public v1.1 questions</a> were evaluated through the shared local handler. One input was rerun after correcting CSV line breaks, using the same initial settings. The first pass used a 40-token cap per generation. Follow-ups used the updated answer instructions and the normal local limits. The two changes prevent attributing a gain to the instructions alone.</p>
+<div id="knowledge"></div><p class="fine">A key match ignores case, Unicode presentation, trailing periods and surrounding spaces. Other replies can include paraphrases, omissions and wrong answers. An abstention cue is a text heuristic. The required independent grading model and 2,700 private questions were unavailable. These counts cannot establish the official index.</p>
+<details><summary>First pass by domain</summary><div id="domains"></div></details></section>
+<section><h2>Exploring interactive tasks</h2>
+<p>Each row covers all 25 public <a href="https://arcprize.org/arc-agi/3">ARC-AGI-3</a> practice environments. The experimental explorer learns from visible changes during a game. It uses rendered frames, available actions and the game status, with no access to hidden game logic. It is separate from Scout's language model.</p>
+<div id="arc"></div><p class="fine">The score is the local SDK output. Budgets include reset steps. No official submission was made.</p></section>
+<section id="compare"><h2>How the modes compared</h2>
+<p>The same 19 new generated questions went to each local mode and four direct hosted models. All four hosted models answered every question correctly. This small set cannot distinguish them. The local product includes deterministic tools. The direct models had no tools.</p>
+<div id="comp"></div><p id="money" class="fine"></p>
+<h3>Follow-up tests</h3>
+<div id="follow"></div>
+<p class="fine">The second set uses alternate templates. The replay contains eight previously missed prompts. Audio uses synthesized speech and local Whisper Base followed by Call, with no human microphones. Chat and Call exercise browser turns. Meetings uses the server handler. Each mode runs the same local Qwen3.5 9B Q6 profile.</p><h3>After further fixes</h3>
+<div id="improvements"></div>
+<p id="attribution"></p><div id="final-audio"></div><p id="paired-audio" class="fine"></p>
+<p class="fine">Replayed misses measure regression fixes. The 12 new examples test transfer to different wording, updated quantities, shuffled names and disqualifications. The language diagnostic reruns the first clip from each synthetic speaker, including Spanish, using audio-only language detection. Production transcription was not exercised.</p><h3>What still failed</h3>
+<p>Three audio questions still missed. A name and ownership phrase changed, “seat” became the letter C, and “debug” became “3D bug”. The last one triggered failed turns in the browser run. A follow-up guard returned a clarification in all three modes on the same transcript. It receives no accuracy credit.</p>
+<details><summary>All misses by round</summary><div id="misses"></div></details></section>
+<section id="scope"><h2>Coverage of the 19 requested benchmarks</h2>
+<p>None of the 19 has a verified end-to-end three-mode lead. Public components and samples below have different denominators and cannot be combined into one accuracy score.</p>
+<div id="tracker"></div></section>
+<section><h2>Software checks</h2><div id="checks"></div>
+<p class="fine">These are implementation checks covering permissions, calculations, workflows and shared presentation. They are excluded from all standardized benchmark scores.</p></section>
+</main>
+<script>
+const d=/*RESULTS*/{};
+const el=id=>document.getElementById(id),set=(id,s)=>el(id).innerHTML=s;
+const table=(id,h,rows)=>set(id,'<div class="wrap"><table><thead><tr>'+h.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>');
+const pc=(value,factor=1)=>(value*factor).toFixed(2);
+const result=r=>r.passed+' / '+r.n;
+set('summary',[['86.16%','All required sessions in the top five'],['26.33','ROUGE-1 across 281 queries'],[result((d.compare.automatic||d.compare.speech)['call-transcript']),'Synthetic audio questions correct after retest']].map(([n,label])=>'<div class="stat"><b>'+n+'</b>'+label+'</div>').join(''));
+const metrics=(id,rows,factor)=>table(id,['Metric','Before','After','Change','95% interval','Improved / worse'],rows.map(([name,m])=>[name,pc(m.before,factor),pc(m.after,factor),pc(m.delta,factor),m.interval.map(v=>pc(v,factor)).join(' to '),m.improved+' / '+m.worse]));
+const p=d.paired,t=p.retrieval.metrics,u=p['test-all'].metrics;
+metrics('retrieval',[['Any in first result (%)',t.any1],['All in top five (%)',t.all5],['All in top ten (%)',t.all10]],100);
+metrics('rouge',[['ROUGE-1',u.rouge1],['ROUGE-2',u.rouge2],['ROUGE-L',u.rougeL]],1);
+table('kinds',['Question type','Scored','Before (%)','After (%)'],Object.entries(p.byKind).map(([k,v])=>[k,v.scored,pc(v.metrics.all5.before,100),pc(v.metrics.all5.after,100)]));
+function facts(id,rows){table(id,['Set','Key match','Abstention cue','Other','Incomplete'],rows.map(([name,r])=>[name,r.matched||0,r['abstention cue']||0,r.other||0,r.incomplete||0]));}
+facts('knowledge',[['Initial pass',d.facts.initial],['Incomplete items retried',d.facts.recovery],['20 fresh v1.0 questions with v1.1 directions',d.facts.transfer]]);
+facts('domains',Object.entries(d.facts.domains));
+table('arc',['Policy','Seed','Steps allowed','Levels','Games solved','SDK score','Errors'],d.arc.map(r=>[r.policy,r.seed,r.budget,r.levels,r.solved+' / '+r.games,r.score.toFixed(4),r.errors]));
+const name=k=>({chat:'Scout Chat','call-transcript':'Scout Call transcript',meeting:'Scout Meetings'})[k]||k;
+const bar=r=>result(r)+'<div class="bar"><i style="width:'+(100*r.passed/r.n)+'%"></i></div>';
+table('comp',['System','Correct','Errors or incomplete'],Object.entries(d.compare.fresh).map(([k,v])=>[name(k),bar(v),v.errors]));
+el('money').textContent='Reported cost of this 76-response comparison was $'+d.peerCost.toFixed(6)+'. Seeds were '+d.seeds.fresh+' and '+d.seeds.reworded+'.';
+table('follow',['Mode','Alternate wording','Old misses','Synthetic audio'],Object.entries(d.compare.reworded).map(([k,v])=>[name(k),result(v),result(d.compare.replay[k]),k==='call-transcript'?result(d.compare.speech[k]):'—']));
+table('improvements',['Mode','3 alternate misses','12 new variations','8 audio misses','Language probes'],Object.entries(d.compare.fixes).map(([k,v])=>[name(k),result(v),result(d.compare.transferchecks[k]),k==='call-transcript'?result(d.compare.soundreplay[k]):'—',k==='call-transcript'?result(d.compare.languages[k]):'—']));
+const roles=Object.values(d.compare.roles);
+el('attribution').textContent='After the first retry, each mode still misattributed one submission. A later byline check recovered the original item in '+roles.filter(t=>t.repeated).length+' of 3 modes. It also passed '+roles.reduce((n,r)=>n+r.passed,0)+' of 36 turns on 12 new questions.';
+if(d.compare.automatic){
+  const a=d.compare.speech['call-transcript'],b=d.compare.automatic['call-transcript'];
+  table('final-audio',['Call evaluation','Correct','Empty or failed turns'],[['First capture',bar(a),a.errors],['Updated recognition and reasoning',bar(b),b.errors]]);
+  const gain=a.scores.filter((t,i)=>!t&&b.scores[i]).length;
+  const loss=a.scores.filter((t,i)=>t&&!b.scores[i]).length;
+  el('paired-audio').textContent='Across the same 19 prompts, '+gain+' previously missed questions passed and '+loss+' previously correct answers failed. Only the Spanish transcript changed on recapture. The other gains came with unchanged transcripts and updated answer logic.';
+}
+const problems=[];
+for(const [setName,rows] of Object.entries(d.compare))for(const [mode,r] of Object.entries(rows))if(r.missed.length&&(!['speech','soundreplay','languages','automatic'].includes(setName)||mode==='call-transcript'))problems.push([name(mode),setName,r.missed.join(', ')]);
+if(problems.length)table('misses',['Mode','Set','Missed skill'],problems);
+table('tracker',['Benchmark','Coverage','Evidence or outstanding requirement'],d.tracker.map(r=>['<a href="'+r.url+'">'+r.name+'</a>','<span class="tag '+r.status+'">'+r.status+'</span>',r.detail]));
+el('checks').textContent=d.checks.automated.toLocaleString('en-US')+' automated tests passed. '+result(d.checks.generated)+' generated component checks passed. Browser tests included a host and a guest in separate profiles.';
+</script></body></html>

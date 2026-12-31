@@ -203,6 +203,16 @@ async function main(){
     await cards.first().locator('.scout-file-open').click();
     await viewer.getByText('Design',{exact:true}).waitFor();
     await close();
+    await cards.first().locator('.scout-file-open').click();
+    await viewer.getByText('Design',{exact:true}).waitFor();
+    // Loading or replacing preview controls can move focus to the document.
+    await viewer.evaluate(dialog=>{
+      if(!dialog.contains(document.activeElement))throw Error('Preview did not receive focus.');
+      document.activeElement.blur();
+    });
+    await close();
+    await cards.first().waitFor({state:'visible'});
+    console.log('PASS Escape closes a preview after focus loss and leaves the Scout drawer open.');
     await page.evaluate(imageThread=>openAssistantThread(imageThread),imageThread);
     await cards.locator('img').waitFor();
     await page.evaluate(id=>save(files.filter(file=>file.id!==id)),id);

@@ -541,6 +541,7 @@ function pluginTransferLabel(app){
   if(app.name==='Loom')return 'Watch a Loom recording';
   return pluginImports.has(app.name) && !pluginReaders.has(app.name)?'Import from '+app.name:'';
 }
+scoutCatalog.registerDirectory({readers:pluginReaders,files:fileConnectors,selfHosted:pluginServers.isServer,transfer:pluginTransferLabel});
 function readEvernoteExport(xml){
   if(/<!ENTITY/i.test(xml))throw Error('Unsupported ENEX declaration.');
   const parse=value=>new DOMParser().parseFromString(value.replace(/<!DOCTYPE[^>]*>/gi,''),'application/xml');
@@ -889,9 +890,10 @@ function openPluginDetail(app) {
 
 function attachScoutPlugin(app) {
   const connector = fileConnectors.get(app.name);
-  const text = connector
+  const info=scoutCatalog.entry(app);
+  const text = connector&&!connector.browseOnly
     ? app.name+' files are available through the connected '+connector.account+' app. Search that app for '+app.description.toLowerCase()+'.'
-    : app.name+' · '+app.description+'. App reference only. Private account data is available only through an authorized tool or material the user supplies.';
+    : app.name+' · '+app.description+'. '+info.capability+'. Use private data only through an authorized tool or material the user supplies.';
   addAssistantAttachment(app.name,text,{plugin:true});
 }
 

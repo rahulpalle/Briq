@@ -1,5 +1,7 @@
 # Scout tuning lab
 
+See the [10,000-case evaluation lab](../../docs/SCOUT-ARENA.md) for the application checks, comparison protocol and measured results.
+
 This is an offline experiment for an Apple silicon Mac with Python 3.12. The app does not load any adapter from this directory. [MLX LM](https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/LORA.md) trains small low-rank updates to a quantized [Qwen3 4B Instruct 2507 model](https://huggingface.co/mlx-community/Qwen3-4B-Instruct-2507-4bit/tree/50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b). Checkpoints and generated examples stay outside the repository. No provider key, personal messages, workspace exports, recordings, or eval prompts are training inputs.
 
 See the [48-question audit](../../docs/SCOUT-SCREEN48.md) for measured model and app results.

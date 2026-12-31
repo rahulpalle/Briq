@@ -3,6 +3,8 @@ import {automaticVisual,conversationalCue,acknowledgement} from './visual-direct
 import {sourceRequest,fetchVisual,sourceFormat,publicSlideRequest} from './web-visual.mjs';
 import {questions,interpretBoard,visualPhrase} from './conversation-visual.mjs';
 import {statuses,examples} from './visual-board.mjs';
+import scoutCatalog from '../../src/features/scout/scout-catalog.js';
+import scoutEvidence from '../../src/features/scout/scout-evidence.js';
 import {randomUUID} from 'node:crypto';
 import {answerMeetingQuestion,meetingCalculation} from './meeting-ask.mjs';
 import {changeStage,describeStage,stageCommand,stageInsight} from './scout-stage.mjs';
@@ -260,6 +262,11 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   function fallback(question,entries){
     const r=recap(entries);
     if(/^(?:hi|hello|hey|are you there)[!? .]*$/i.test(question))return 'I’m here. Ask me about the discussion or the next steps.';
+    if(entries.length>5&&/\b(?:recap|summari[sz]e|summary|catch me up|highlights)\b/i.test(question)&&
+       !/\b(?:action|task|decision|next step|follow.up)\b/i.test(question)){
+      const lines=scoutEvidence.highlights(entries,question);
+      if(lines)return 'From the shared discussion\n'+clip(lines,850);
+    }
     const words=question.toLowerCase().match(/[a-z]{4,}/g)||[];
     const relevant=entries.filter(e=>words.some(w=>e.text.toLowerCase().includes(w)));
     const selected=/action|task|next step|follow.up/i.test(question)?r.tasks:
@@ -390,7 +397,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         if(s.visual)entries.push({name:'Shared meeting visual',text:JSON.stringify(s.visual).slice(0,4000)});
         if(s.stage){
           const {title,kind,index,rows,metric}=s.stage;
-          entries.push({name:'Shared presentation',text:JSON.stringify({title,metric,rows:kind==='slides'||kind==='document'?[rows[index]]:kind==='sheet'?[rows[0],rows[index]]:rows})});
+          entries.push({name:'Shared presentation',text:JSON.stringify({title,metric,rows:kind==='slides'?[[...rows[index],s.stage.slides?.[index]?.right].filter(Boolean)]:kind==='document'?[rows[index]]:kind==='sheet'?[rows[0],rows[index]]:rows})});
         }
         if(askShared){
           try{
@@ -513,6 +520,10 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   function propose(peer,s,question,spoken){
     delete peer.scoutReview;
     delete peer.scoutLookup;
+    const intent=roomIntent(question);
+    // Only private requests preempt the public research and stage paths.
+    if(intent?.kind==='chat'&&(scoutCatalog.privateRequest(intent.prompt)||/\bprivately\b/i.test(question)))
+      return offer(peer,s,intent,spoken);
     const update=stageCommand(s?.stage,question);
     if(update){
       const result=present(peer,s,{...update,revision:s.stageRevision});
@@ -608,7 +619,6 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       if(!spoken)shareEntry(peer.room,'chat',100,{type:'chat',id:peer.id,name:peer.name,text:'@Scout '+question,at:Date.now(),scoutPrompt:true});
       return true;
     }
-    const intent=roomIntent(question);
     if(!intent)return false;
     return offer(peer,s,intent,spoken);
   }

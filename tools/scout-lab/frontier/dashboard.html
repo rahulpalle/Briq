@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scout · Evaluation notebook</title>
+<style>
+:root{color-scheme:light;--ink:#152d36;--line:#dbe2e1;--green:#006750;--amber:#964323}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;color:var(--ink);background:#f6f7f4}main,header>div{max-width:1190px;margin:auto;padding:28px}header{background:#12363a;color:#fff}header>div{padding-block:38px}
+.eyebrow{font-size:12px;font-weight:700;letter-spacing:.15em;text-transform:uppercase}
+header .eyebrow{color:#9fe3ce}h1{letter-spacing:-.04em;font-size:clamp(35px,5vw,53px);margin:16px 0 0;line-height:1.13}header p{max-width:780px;font-size:17px;color:#d7e6e3;margin:14px 0 0}
+summary{font-weight:650;cursor:pointer}h2{font-size:24px;letter-spacing:-.03em;line-height:1.25;margin:0}h3{font-size:17px;margin:25px 0 6px}
+article{border:1px solid var(--line);background:white;padding:24px;border-radius:15px;margin-bottom:20px}
+p{margin:8px 0 15px;max-width:92ch}a{color:var(--green);text-decoration-thickness:1px;text-underline-offset:3px}small,.note{font-size:13px;color:#4e666a}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin:0 0 20px}.grid article{margin:0}.big{font-size:34px;letter-spacing:-.04em;font-weight:680;display:block;margin:4px 0}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin:14px 0}select,button{font:inherit;color:inherit;padding:8px;border-radius:7px;background:white;border:1px solid #b5c4c2;max-width:100%}
+button{cursor:pointer}button:hover{background:#eff4f3}input{accent-color:var(--green)}.scroll{overflow:auto;max-width:100%;margin:12px 0}
+table{border-spacing:0;border-collapse:separate;width:100%;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+td,th{text-align:right;padding:10px;border-bottom:1px solid #e3e8e7}th{color:#415e62;font-size:12px;background:#f1f5f4}
+td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:white;z-index:1;font-weight:600}th:first-child{background:#f1f5f4}
+td.left{text-align:left}tr:hover td{background-color:#f6f8f7}td span{border-radius:5px;display:inline-block;padding:2px 7px}
+.pass{color:#00614b;background:#e0f5eb}.miss,.error{background:#fbe9e2;color:#8e341a}.missing,.review{color:#53676b;background:#e8eeef}
+#coverage td{text-align:left}nav{display:flex;gap:20px;flex-wrap:wrap;margin-bottom:20px}nav a{font-weight:600}.tools label{font-size:14px}
+@media(max-width:720px){main,header>div{padding:16px}.grid{grid-template-columns:1fr;gap:8px}.grid article{padding:11px 14px}.big{font-size:23px;float:right;margin:0 0 0 8px}.eyebrow{font-size:10px}article{padding:14px}td,th{font-size:12px;padding:8px}td:first-child,th:first-child{white-space:normal;min-width:104px;max-width:134px}nav{gap:12px}h2{font-size:21px}}
+@media print{header{color:black;background:white}header p,header .eyebrow{color:#234}nav,.tools{display:none}.scroll{overflow:visible}td,th{font-size:9px;padding:3px;white-space:normal}article{break-inside:avoid}main{padding:0}}
+</style>
+<header><div><div class="eyebrow">Briq &nbsp; / &nbsp; Scout &nbsp; · &nbsp; Evaluation notebook</div>
+<h1>How Scout handled the tests</h1>
+<p>Hosted Scout tied the strongest results on short generated questions. Speech recognition, harder public questions and interactive problem solving exposed gaps. No full standardized evaluation was completed.</p></div></header>
+<main>
+<nav><a href="#published">Public samples</a><a href="#matched">Matched questions</a><a href="#local">Local retests</a><a href="#learning">Training</a><a href="#coverage">19 benchmarks</a></nav>
+<div class="grid" id="summary"></div>
+<article id="published"><h2>Published tasks and practice environments</h2>
+<p>Small, selected samples with local grading. An exact match can miss valid aliases or formats. Timeouts, empty replies and truncated answers receive no credit. An unattempted item stays visible.</p>
+<h3>AA-Omniscience Public · Eight history questions</h3>
+<p class="note">Strict short answers. No web search. Each hosted response had a 384-token cap. The “unknown” column counts only the requested word with standard capitalization and optional final period. Other nonmatches include alternative wording, longer abstentions and factual mistakes. This is not the official knowledge or hallucination metric.</p>
+<div id="facts"></div>
+<h3>Other public samples · Local Scout</h3><div id="samples"></div>
+<p class="note">LongMemEval used the relevant conversation. τ-Bench used only the first lookup choice. QMSum used selected excerpts. A GDPval text response cannot substitute for the requested office deliverable. Ungraded outputs receive no pass credit. The physics retry checks a labeled final number against the four published answers.</p>
+<h3>ARC-AGI-3 · LS20 practice game</h3><div id="arc"></div>
+<p class="note">One offline environment. Identical start, a lossy 21 × 21 grid and at most six groups of three moves. An incomplete move ends that attempt. No submission to the ARC leaderboard.</p></article>
+<article id="matched"><h2>One generated question per skill</h2><p>The same 19 prompts were used for all four direct models and the three hosted Scout routes. The audio replay uses speech recognition on the same prompts. There is no agent tool access or live call in this comparison.</p>
+<div id="scores"></div><p class="note" id="cost"></p>
+<div class="tools"><label>Question set <select id="which"><option value="matched">Hosted and direct models</option><option value="repeat">Local development repeats · Chat</option><option value="fresh">Local random sets · Chat</option><option value="voice">Speech replays</option></select></label>
+<label><input type="checkbox" id="errors"> Only rows with a miss or error</label></div>
+<div id="matrix"></div>
+<p class="note">Rows describe small skill checks. A correct reply here gives no credit toward a published benchmark. The fresh and reworded columns use different questions, so their rows compare skills only.</p></article>
+<article id="local"><h2>Offline Scout · Qwen3.5 9B</h2><p>Same development prompts over successive changes, followed by randomly parameterized checks and a second set of wordings. The earlier draws became diagnostic data after their first runs. The previous misses row repeats the union of unique failed prompts from the revised development set, first draw and new draw. Its pool is smaller by design.</p>
+<div id="repeats"></div><h3>Where local Scout still missed</h3>
+<p class="note">Misses include timeouts. Each cell counts how many of the three routes answered correctly.</p><div id="gaps"></div>
+<p id="seeds"  class="note"></p>
+<h3>Voice and meetings</h3><p>Local chat and call transcripts went through browser sessions. Meetings used the room answer handler. The hosted comparison used server handlers with Claude Opus 5.6. The speech test used macOS synthesized voices, Scout capture and local Whisper. Only the call path received credit for speech. No live microphone, meeting audio or network conditions were assessed.</p></article>
+<article id="learning"><h2>Training and transfer</h2>
+<p>Separate Qwen3 4B experiments. Only error counts informed the 52 synthetic practice examples. None of the public tasks or evaluation answers were used for training. Each row compares the same 50 held-out prompts before and after the indicated training run.</p>
+<div id="lora"></div><p class="note">Numeric decoding restricts output to digits and the stop token. Both numeric runs reused the first 50 cases. The second adapter used 50 new cases with no overlap. Neither adapter is enabled in Scout.</p></article>
+<article id="application" hidden><h2>Application checks</h2>
+<p>Independent generated fixtures exercise Briq’s shared software functions. These checks do not measure general model reasoning or spoken conversation.</p><div id="app-scores"></div></article>
+<article id="coverage"><h2>Coverage of the 19 requested benchmarks</h2>
+<p>Seven sources were sampled or adapted. Twelve received only generated skill checks. The links describe the original evaluations.</p><div id="registry"></div></article>
+<p class="note">Briq · Local test snapshot. A pass counts only a complete response that met the stated scoring rule. This report excludes prompt text, generated replies, meeting contents and credentials.</p>
+</main>
+<script>
+const d=/* SCORES */null;
+const $=id=>document.getElementById(id);
+const names={chat:'Chat',call:'Call text',meeting:'Meetings','call-transcript':'Call text',audio:'Call audio'};
+['GPT-6.3 Astra','Claude Opus 5.6','Gemini 4 Neon','Grok 4.7'].forEach((name,i)=>names[d.models[i]]=name);
+function table(id,cols,rows){
+  const container=$(id);container.className='scroll';
+  container.innerHTML='<table><thead><tr>'+cols.map(c=>'<th scope="col">'+c+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+}
+const run=k=>d.runs[k]?.entries||[], score=r=>r?r.pass+' / '+r.n:'Pending';
+const hosted=run('hosted'),direct=run('peers');
+$('summary').innerHTML=[['Hosted chat',score(hosted[0]),'Clean generated prompts'],['Hosted voice',score(run('hosted-base')[0]),'Whisper Base speech replay'],['Full benchmark runs','0 / 19','Seven sources sampled']].map(([a,b,c])=>'<article><b class="big">'+b+'</b><div class="eyebrow">'+a+'</div><small>'+c+'</small></article>').join('');
+function line(r,label){return [label,score(r),r.miss,r.error,r.missing];}
+const headings=['System','Matched / planned','Other replies','Errors','Unattempted'];
+const f=d.samples.find(s=>s.log==='public-peer'),loc=d.samples.find(s=>s.i===7&&s.log==='public');
+const factLine=(r,label)=>[label,score(r),r.abstained,r.miss-r.abstained,r.error,r.missing];
+table('facts',['System','Matched / planned','Exact “unknown”','Other nonmatches','Errors','Unattempted'],[...f.entries.map((r,i)=>factLine(r,(i<3?'Scout · ':'')+names[r.mode])),...loc.entries.map(r=>factLine(r,'Local · '+names[r.mode]))]);
+function sampleCell(r,manual){
+  if(r.missing===r.n)return 'Pending';
+  return (manual?r.review+' / '+r.n+' ungraded':score(r))+(r.error?' · '+r.error+(r.error===1?' error':' errors'):'');
+}
+table('samples',['Sample','Chat','Call text','Meetings'],d.samples.filter(s=>s.i!==7).map(s=>[d.areas[s.i][0]+(['excerpts','physics'].includes(s.log)?' · retry':''),...s.entries.map(r=>sampleCell(r,s.manual))]));
+table('arc',['System','Valid move groups','Levels','Ending'],d.arc.map((r,i)=>[(i<3?'Scout · ':'')+names[r.mode],r.steps,r.levels,r.incomplete?'Incomplete':r.turns?'Turn limit':'Unattempted']));
+table('scores',headings,[...hosted.map(r=>line(r,'Scout · '+names[r.mode])),...run('hosted-base').map(r=>line(r,'Scout · Call audio (Base)')),...direct.map(r=>line(r,names[r.mode]))]);
+if(d.credits){
+  const {opening,closing,cap,used}=d.credits;
+  $('cost').textContent='Gateway balance fell by $'+(opening-closing).toFixed(2)+' during this experiment. Total team usage was $'+used.toFixed(2)+' against the $'+cap.toFixed(2)+' allowance, leaving $'+closing.toFixed(2)+'. The balance includes earlier team activity.';
+}
+function update(){
+  const sel=$('which').value;
+  const groups={matched:[...hosted,...direct].map(r=>[names[r.mode],r]),
+    repeat:[['Baseline',run('dev')[0]],['Deliberation',run('retest')[0]],['Formula',run('final')[0]],['Revised',run('recheck')[0]]],
+    fresh:[['First draw',run('blind')[0]],['New draw',run('transfer')[0]],['Reworded',run('varied')[0]],['Validation',run('validation')[0]]],
+    voice:[['Hosted · clean',hosted[1]],['Hosted · Tiny',hosted[3]],['Hosted · Base',run('hosted-base')[0]],['Local · Tiny',run('spoken')[1]],['Local · Base',run('base-replay')[1]]]};
+  const cols=groups[sel],rows=[];
+  d.areas.forEach(([,skill],i)=>{
+    const results=cols.map(([,r])=>r?.status[i]||'missing');
+    if($('errors').checked&&results.every(x=>x==='pass'))return;
+    rows.push([skill,...results.map(x=>'<span class="'+x+'">'+x+'</span>')]);
+  });
+  table('matrix',['Skill',...cols.map(([h])=>h)],rows);
+}
+$('which').onchange=$('errors').onchange=update;update();
+const phases={dev:'Baseline',retest:'Deliberation',final:'Formula',blind:'Formula · first draw',recheck:'Revised · repeat',transfer:'Revised · new draw',varied:'Balance check · reworded',replay:'Balance check · previous misses',validation:'Balance check · new draw'};
+table('repeats',['Run','Chat','Call text','Meetings','Errors across modes'],Object.entries(phases).map(([k,label])=>[label,...run(k).map(score),run(k).reduce((n,r)=>n+r.error,0)]));
+const gaps=[];
+for(const name of ['varied','replay','validation']){
+  const tests=run(name);
+  tests[0].status.forEach((status,i)=>{
+    const area=name==='replay'?d.replaySkills[i]:i;
+    const values=tests.map(r=>r.status[i]),sum=values.filter(v=>v==='pass').length;
+    if(sum<3)gaps.push([name+' · '+(i+1),d.areas[area][1],sum+' / 3',values.join(' · ')]);
+  });
+}
+table('gaps',['Set and item','Skill','Correct','Chat · Call · Meeting'],gaps);
+$('seeds').textContent='Reproduction seeds · '+Object.entries(d.seeds).map(([k,v])=>k+' '+v).join('   /   ');
+table('lora',['Trial','Base','Adapter','Gained','Lost'],d.training.map((r,i)=>[['26 steps · free output','26 steps · numbers only','52 steps · new cases'][i],...(r.complete?[...r.scores.map(v=>v+' / 50'),r.changes[1],r.changes[0]]:['Pending','Pending','—','—'])]));
+if(d.application){
+  $('application').hidden=false;
+  const total=d.application.reduce((s,t)=>({pass:s.pass+t.pass,n:s.n+t.n}),{pass:0,n:0});
+  table('app-scores',['Local function','Passed / checked'],[...d.application.map(t=>[t.mode,score(t)]),['Total',score(total)]]);
+}
+const sampleNotes={1:'LS20 · one practice game',3:'Four public physics tasks',7:'Eight public history questions',8:'One brief · no graded file',13:'Two first lookups',14:'Six supplied histories',17:'Three excerpt summaries'};
+table('registry',['Benchmark','Skill check','Source coverage'],d.areas.map(([title,skill,url,need],i)=>['<a href="'+url+'" target="_blank" rel="noreferrer">'+title+'</a>',skill,sampleNotes[i]||'Probe only · '+need]));
+</script></html>

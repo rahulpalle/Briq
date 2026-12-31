@@ -1,3 +1,4 @@
+import scoutEvidence from '../../src/features/scout/scout-evidence.js';
 import scoutUtilities from '../../src/features/scout/scout-utilities.js';
 import {reviewIssue, specialistChecks} from '../scout/scout-checks.mjs';
 
@@ -15,7 +16,7 @@ function clip(text, limit) {
   return value.length > limit ? value.slice(0, limit) : value;
 }
 
-export function meetingAskContext({transcript = [], notes = '', chat = []} = {}) {
+export function meetingAskContext({transcript = [], notes = '', chat = [], question = '', limit = contextLimit} = {}) {
   const lines = transcript
     .filter(entry => entry && entry.type !== 'caption-interim' && entry.text)
     .map(entry => (entry.name || 'Speaker') + ': ' + String(entry.text).trim());
@@ -27,7 +28,14 @@ export function meetingAskContext({transcript = [], notes = '', chat = []} = {})
   if (String(notes || '').trim()) parts.push('Notes:\n' + String(notes).trim());
   if (messages.length) parts.push('Chat:\n' + messages.join('\n'));
   const text = parts.join('\n\n');
-  return text.length > contextLimit ? text.slice(text.length - contextLimit) : text;
+  const bound=Number.isInteger(limit)?Math.max(0,Math.min(contextLimit,limit)):contextLimit;
+  if(text.length<=bound)return text;
+  if(!bound)return '';
+  // Preserve recent discussion while making room for earlier relevant evidence.
+  const extracts=question&&bound>=600?scoutEvidence.highlights(transcript,question):'';
+  const prefix=extracts?'Earlier transcript excerpts (may overlap recent lines)\n'+
+    extracts.slice(0,Math.floor(bound*.4))+'\nRecent evidence\n':'';
+  return prefix+text.slice(-(bound-prefix.length));
 }
 
 export function meetingAskHistory(history) {
@@ -63,7 +71,7 @@ export async function answerMeetingQuestion({
   const computed = meetingCalculation(asked, prior);
   if (computed !== undefined) return computed;
   if (!apiKey) throw Object.assign(Error('Meeting questions are unavailable.'), {status: 503});
-  const context = meetingAskContext({transcript, notes, chat});
+  const context = meetingAskContext({transcript, notes, chat, question:asked});
   if (!context) throw Object.assign(Error('Nothing has been said or written in this meeting yet.'), {status: 409});
   const instructions = [
     'Answer only from this meeting transcript, notes, and chat. If the meeting does not contain the answer, say that it was not said in the meeting.',
