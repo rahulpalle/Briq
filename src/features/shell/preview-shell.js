@@ -966,6 +966,7 @@ function updateTabNavigation(){
   frame?.alignFileName?.();
   frame?.alignTaskPage?.();
   window.syncMeetingCallStage?.();
+  window.syncScoutCallTab?.();
 }
 function pageNavigation(){
   const frame=activeTabFrame();
@@ -1724,7 +1725,9 @@ function positionChatTabs(){
   // The first real chat replaces the visible New chat placeholder in the strip.
   if(!hadChatTabs && tabs.length && placeholder && !placeholder.hidden && !tabPositions.has(tabs[0].id)){
     tabPositions.set(tabs[0].id,Number(placeholder.style.order));
-    window.replaceMeetingTab?.(placeholder.querySelector('.empty-chat-tab'),tabs[0]);
+    const previous=placeholder.querySelector('.empty-chat-tab');
+    window.replaceMeetingTab?.(previous,tabs[0]);
+    window.replaceScoutCallTab?.(previous,tabs[0]);
   }
   hadChatTabs=tabs.length>0;
   for(const tab of tabs){
@@ -2164,6 +2167,11 @@ function slotOf(tab){
   return tab?.id || tab?.parentElement?.dataset.fileTab || tab;
 }
 function afterTabClose(tab){
+  const endCall=scoutCallTab?.closeHandler(tab);
+  const finish=afterTabRemoval(tab);
+  return ()=>{endCall?.();finish();};
+}
+function afterTabRemoval(tab){
   if(tab.parentElement?.hasAttribute('data-in-split')){
     pageTabs.delete(slotOf(tab));
     // A dirty editor, meeting, or unsent chat can postpone (or cancel) close.
@@ -2677,6 +2685,7 @@ function displaySplit(selected){
   });
   resizePanes(splitRatio);
   window.syncMeetingCallStage?.();
+  window.syncScoutCallTab?.();
 }
 function paneAt({x,y}){
   const bounds=splitHeaders.map(header=>header.getBoundingClientRect());
@@ -2711,6 +2720,7 @@ function activateSplitTab(tab){
   refreshScoutPane();
   renderContext(syncRailSelection());
   window.syncMeetingCallStage?.();
+  window.syncScoutCallTab?.();
 }
 function showSplitPicker(menu,active) {
   const tabs = orderedTabs();
@@ -2898,9 +2908,56 @@ new MutationObserver(()=>{
   else if(!primaryBody && !secondaryBody){
     renderPageTabLabels(orderedTabs());
     window.syncMeetingCallStage?.();
+    window.syncScoutCallTab?.();
   }
 }).observe(chatTabs,{childList:true});
 sync();
+// A call belongs to the logical workspace tab, including its split header
+// and any replacement button created by the chat/file renderers.
+let scoutCallTab;
+window.replaceScoutCallTab=(before,after)=>scoutCallTab?.replace(before,after);
+window.bindScoutCallTab=(signal,visibility,ended)=>{
+  let owner=window.activeMeetingWorkspaceTab();
+  if(!owner)return;
+  let outside=false,marker;
+  function sync(){
+    if(signal.aborted)return;
+    const tab=window.meetingTabButton(owner);
+    const button=window.meetingIndicatorButton(owner);
+    if(marker!==button){
+      marker?.removeAttribute('data-live-scout-tab');
+      marker=button;
+      marker?.setAttribute('data-live-scout-tab','');
+    }
+    const active=window.activeMeetingWorkspaceTab();
+    const next=active!==owner && (!tab || tab!==window.meetingTabButton(active));
+    if(next!==outside){outside=next;visibility(!outside);}
+  }
+  const binding=scoutCallTab={
+    sync,
+    replace(before,after){if(before && owner===before)owner=after;},
+    closeHandler(tab){return window.meetingTabButton(owner)===tab?ended:null;},
+    adopt(){owner=window.activeMeetingWorkspaceTab() || owner;sync();},
+    restore(){
+      if(!outside)return;
+      const tab=window.meetingTabButton(owner);
+      const side=tab?paneFor(tab):-1;
+      if(!tab)return;
+      if(document.body.classList.contains('tab-body-split') && side>=0)placeInPane(tab,side);
+      else window.restoreMeetingWorkspaceTab(owner);
+      sync();
+    }
+  };
+  signal.addEventListener('abort',()=>{
+    marker?.removeAttribute('data-live-scout-tab');
+    if(scoutCallTab===binding)scoutCallTab=null;
+  },{once:true});
+  sync();
+  return binding;
+};
+
+// Wait for split header replacement and focus to settle in this turn.
+window.syncScoutCallTab=()=>{if(scoutCallTab)queueMicrotask(scoutCallTab.sync);};
 window.activeMeetingWorkspaceTab=()=>{
   if(window!==top)return window.frameElement;
   return activeTabFrame() || nativeWorkspaceTab();

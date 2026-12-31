@@ -425,7 +425,9 @@ async function warmInbox(account,first,background=false) {
       await mailBodyRead(account,item.id);
     }
   }
-  void warmBodies().catch(()=>{});
+  // The main workspace already preloads its inbox. A call shares the cache
+  // and should spend provider requests only on messages the caller opens.
+  if(!window.frameElement?.hasAttribute('data-scout-mail'))void warmBodies().catch(()=>{});
   try {
     // Page sequentially, retaining the cursor at a complete page boundary.
     while (background && next && items.length<100 && current()) {
@@ -974,7 +976,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     if (offset && stepThread(offset)) event.preventDefault();
   });
 
-  let currentMail=null;
+  let currentMail=null,limited=false;
   function resetReader() {
     currentMail=null;
     selected = null;
@@ -991,6 +993,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     if (!split.classList.contains('drill')) inboxScrollTop = split.scrollTop;
     selected = item;
     currentMail=null;
+    limited=false;
     selectedMailMessage = {provider:item.provider,id:item.id,connectionId:item.connectionId};
     workspaceNavigation.changed();
     for (const row of list.querySelectorAll('[data-id]')) {
@@ -1018,6 +1021,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
       // Never mark a message read automatically inside a call.
       preview:preview || !!root.scoutMailbox,
       onLoaded:root.scoutMailbox?data=>{if(selected===item)currentMail=data;}:null,
+      onLimited:root.scoutMailbox?()=>{if(selected===item)limited=true;}:null,
       connectionId:item.connectionId || sources.find(source=>source.provider===item.provider)?.connectionId, folder,
       toolbar:head,account,
       onPin(pinned){
@@ -1624,6 +1628,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
       get messages(){return visibleThreads;},
       get selected(){return selected;},
       get current(){return currentMail;},
+      get limited(){return limited;},
       get busy(){return loading || !root.hasAttribute('data-mail-ready');},
       get filtered(){return !!(readFilter || sortOrder || term);},
       get failed(){return listErrors.size>0 || accounts.some(a=>a.error);},
@@ -2573,6 +2578,7 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
     options.onLoaded?.({text,subject,from:message.from});
     if(options.preview)return {text,subject,from:message.from};
   } catch(error) {
+    if(error.status===429 && body.isConnected)options.onLimited?.();
     status.textContent=[401,403].includes(error.status) ? 'Check your mail connection in Accounts.' : 'This message is currently unavailable.';
     if (item.preview) status.before(element('p',item.preview,'mail-text'));
   }

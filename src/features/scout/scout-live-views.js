@@ -349,7 +349,7 @@ const scoutLiveViews=(()=>{
       if(active.length===limit)return capacity;
       return apply({views:initial?.kind==='folder'?['Mail']:['Mail',...active]},initial);
     }
-    // A minimized call keeps its existing documents and editors. No hidden
+    // When another tab is selected, keep documents and editors. No hidden
     // pane is eligible for automation, nor can it receive user input.
     function suspend(){
       if(!active.length || suspended)return;
@@ -370,7 +370,7 @@ const scoutLiveViews=(()=>{
       if(!displayed.includes(name)){promoted=name;resize();}
       return displayed.includes(name);
     }
-    return {clear,apply,ensureMail,suspend,resume,reveal,
+    return {clear,apply,ensureMail,suspend,resume,reveal,resize,
       get active(){return active.slice();},get displayed(){return suspended?[]:displayed.slice();},
       get suspended(){return suspended;},frame:name=>frames.get(name),get mail(){return frames.get('Mail');},
       visible:name=>!suspended && displayed.includes(name),get open(){return active.length>0;},

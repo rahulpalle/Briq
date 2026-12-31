@@ -111,15 +111,27 @@ function scoutListControls(request,scope,targets=[scoutControlTarget(scope)]){
 async function scoutControl(action,request,scope){
   const live=request.submission?.voice?.live;
   const all=()=>{
-    if(!live?.panes)return [scoutControlTarget(scope)];
+    if(!live)return request.submission?.voice?[]:[scoutControlTarget(scope)];
+    if(!live.panes)return [];
     const targets=scope?.mode==='workspace' && assistantActionsEnabled() && live.targets();
-    if(!targets?.length)throw Error('Return to the original fullscreen call and select a visible pane.');
+    if(!targets?.length)throw Error('Return to the Scout call and select a visible pane.');
     return targets;
   };
   const same=(a,b)=>a && b && a.root===b.root && a.url===b.url && a.editor===b.editor && a.frame===b.frame;
   const unchanged=(a,b)=>a?.length===b.length && b.every((t,i)=>same(t,a[i]));
   scoutCheckRequest(request);
+  if(live?.panes && action.operation==='list' && scope?.mode==='workspace' && assistantActionsEnabled()){
+    // Allow the native app to mount on a first-turn request from a blank tab.
+    for(let attempt=0;attempt<40 && !live.targets().length;attempt++){
+      await new Promise(resolve=>setTimeout(resolve,75));
+      scoutCheckRequest(request);
+    }
+  }
   const targets=all();
+  if(!targets.length){
+    if(action.operation!=='list')throw Error('Select a current control and use its listed action.');
+    return {controls:[],notice:'No call screen is selected yet. Use the connected app or workspace tools directly. Ask which Briq screen to show only if the request is ambiguous.'};
+  }
   let observation;
   if(action.operation==='list'){
     if(!unchanged(request.approvedTargets,targets)){

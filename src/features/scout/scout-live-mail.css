@@ -1,13 +1,13 @@
 /* The existing voice-glow layers keep driving both themes and audio amplitude. */
-#scout-voice[data-view=Fullscreen] .voice-glow{
+#scout-voice:is([data-view=Window],[data-view=Fullscreen]) .voice-glow{
   transition:top .42s ease,left .42s ease,height .42s ease;
 }
-#scout-voice[data-view=Fullscreen][data-live-mail] .voice-glow{
+#scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] .voice-glow{
   height:min(25dvh,22vw);top:89%;left:90%;z-index:1;
 }
 /* Only the viewport determines the Mail rectangle. Text, approvals and
    the keyboard share a bounded footer and never resize the native frame. */
-#scout-voice[open][data-live-mail]{
+#scout-voice:is([data-view=Window],[data-view=Fullscreen])[open][data-live-mail]{
   --call-header:68px;
   --call-bottom:max(20px,env(safe-area-inset-bottom));
   --call-footer:164px;
@@ -15,18 +15,18 @@
   grid-template-rows:var(--call-header) minmax(0,1fr) calc(var(--call-footer) + var(--call-bottom));
   overflow:clip;
 }
-#scout-voice[data-live-mail] > footer{
+#scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] > footer{
   min-height:0;justify-content:flex-end;gap:6px;padding:0 12px var(--call-bottom);
 }
-#scout-voice[data-live-mail] > footer > :not(.voice-caption){flex:none}
-#scout-voice[data-live-mail] output{line-height:18px}
-#scout-voice[data-live-mail] .voice-caption{
+#scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] > footer > :not(.voice-caption){flex:none}
+#scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] output{line-height:18px}
+#scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] .voice-caption{
   width:min(720px,70vw);min-height:0;max-height:none;flex:1 1 0;
   align-content:safe center;line-height:1.4;overscroll-behavior:contain;
 }
-#scout-voice[data-live-mail] .voice-queue{order:-1}
+#scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] .voice-queue{order:-1}
 @media (min-width:761px){
-  #scout-voice[data-live-mail] form{
+  #scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] form{
     position:absolute;left:5%;bottom:calc(var(--call-bottom) + 2px);width:min(430px,45% - 118px);
   }
 }
@@ -55,24 +55,56 @@
 body.scout-mail-surface .mail-list-item:has(.scout-pointed){background:var(--selected);border-radius:22px}
 body.scout-mail-surface .scout-pointed:not(.mailbox-row){outline:1px solid var(--faint);outline-offset:-1px}
 @media (max-width:760px),(max-height:550px){
-  #scout-voice[data-live-mail][open]{--call-header:46px;--call-footer:154px;--call-bottom:max(10px,env(safe-area-inset-bottom))}
+  #scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail][open]{--call-header:46px;--call-footer:154px;--call-bottom:max(10px,env(safe-area-inset-bottom))}
   #scout-voice .scout-live{width:calc(100% - 16px);height:calc(100% - 10px);border-radius:14px}
-  #scout-voice[data-live-mail] > footer{padding-inline:8px;gap:4px}
-  #scout-voice[data-live-mail] .voice-caption{font-size:14px;width:min(90vw,600px)}
-  #scout-voice[data-view=Fullscreen][data-live-mail] .voice-glow{top:calc(100% - 38px);left:89%;height:min(18vw,78px)}
+  #scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] > footer{padding-inline:8px;gap:4px}
+  #scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] .voice-caption{font-size:14px;width:min(90vw,600px)}
+  #scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] .voice-glow{top:calc(100% - 38px);left:89%;height:min(18vw,78px)}
   #scout-voice .live-confirm{gap:6px;max-width:100%;font-size:13px}
   #scout-voice .live-confirm button{padding-inline:10px}
 }
 @media (max-width:760px){
-  #scout-voice[data-live-mail] form{height:40px;box-sizing:border-box}
-  #scout-voice[data-live-mail] footer:has(form:not([hidden])):has(:is(.live-confirm,.voice-queue):not([hidden])) output{display:none}
+  #scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] form{height:40px;box-sizing:border-box}
+  #scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] footer:has(form:not([hidden])):has(:is(.live-confirm,.voice-queue):not([hidden])) output{display:none}
 }
 @media (max-height:550px) and (min-width:600px){
-  #scout-voice[open][data-live-mail]{--call-footer:118px}
-  #scout-voice[data-live-mail] form{position:absolute;left:2%;bottom:calc(var(--call-bottom) + 2px);width:calc(48% - 112px)}
-  #scout-voice[data-live-mail] footer:has(:is(.live-confirm,.voice-queue):not([hidden])) output{display:none}
+  #scout-voice:is([data-view=Window],[data-view=Fullscreen])[open][data-live-mail]{--call-footer:118px}
+  #scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] form{position:absolute;left:2%;bottom:calc(var(--call-bottom) + 2px);width:calc(48% - 112px)}
+  #scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] footer:has(:is(.live-confirm,.voice-queue):not([hidden])) output{display:none}
 }
 @media(prefers-reduced-motion:reduce){
-  #scout-voice[data-view=Fullscreen] .voice-glow,#scout-voice .scout-pointer{transition:none}
+  #scout-voice:is([data-view=Window],[data-view=Fullscreen]) .voice-glow,#scout-voice .scout-pointer{transition:none}
   #scout-voice .scout-live{animation:none}
+}
+
+/* Keep spoken results available in chat without covering the active panes. */
+#scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] .voice-panel.voice-receipt{
+  position:absolute;top:calc(var(--call-header)/2 - 16px);left:50%;transform:translateX(-50%);
+  width:auto;padding:0;background:transparent;box-shadow:none;
+}
+#scout-voice[data-live-mail] .voice-receipt .voice-content{display:none}
+#scout-voice[data-live-mail] .voice-receipt .voice-actions{margin:0}
+#scout-voice[data-live-mail] .voice-receipt .voice-actions button{padding:0 8px}
+
+/* The compact player uses the same responsive pane and view picker. */
+#scout-voice[open][data-view=Miniplayer][data-live-mail]{
+  --frame-width:clamp(360px,32vw,460px);--frame-height:clamp(254px,40dvh,368px);
+  grid-template-columns:minmax(0,1fr);
+}
+#scout-voice[data-view=Miniplayer] .voice-key{display:flex;left:38px;width:28px;height:28px}
+#scout-voice[data-view=Miniplayer][open]:has(form:not([hidden])){
+  grid-template-rows:38px minmax(0,1fr) 84px;
+}
+#scout-voice[data-view=Miniplayer] footer{gap:4px}
+#scout-voice[data-view=Miniplayer] form:not([hidden]){
+  display:flex;box-sizing:border-box;width:calc(100% - 16px);height:40px;
+}
+#scout-voice[data-view=Miniplayer][data-live-mail] .scout-live{width:calc(100% - 16px);height:100%;border-radius:8px}
+#scout-voice[data-view=Miniplayer][data-live-mail] .voice-glow,
+#scout-voice[data-view=Minimize] :is(.live-close,.live-confirm,.voice-glow){display:none}
+#scout-voice[data-view=Miniplayer] button.live-close{right:60px;width:26px;height:26px;font-size:18px}
+/* Retain the layout and scroll state behind the inert 40px bar. */
+#scout-voice[data-view=Minimize][data-live-mail] .voice-stage{
+  display:grid;position:absolute;bottom:100%;right:0;width:min(700px,90vw);
+  height:min(420px,65dvh);visibility:hidden;pointer-events:none;
 }

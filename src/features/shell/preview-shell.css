@@ -2497,6 +2497,11 @@ html:not([data-theme=light]):not(.custom-palette) body.workspace-shell #rail-fly
 }
 
 /* Keep the normal icon slot so the tab label stays aligned. */
+:is(.global-tab-bar,.split-pane-nav) [data-live-scout-tab] > .workspace-tab-icon{
+  background:#22c55e;
+  clip-path:circle(4px at center);
+}
+:is(.global-tab-bar,.split-pane-nav) [data-live-scout-tab] > .workspace-tab-icon > *{display:none!important}
 :is(.global-tab-bar,.split-pane-nav) [data-live-meeting-tab] > .workspace-tab-icon{
   background:#ef4444;
   clip-path:circle(4px at center);

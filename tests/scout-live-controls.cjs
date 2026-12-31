@@ -91,6 +91,13 @@ async function test(){
       await approve('Show controls');
       await call.locator('.voice-detail').filter({hasText:'In Tasks, choose'}).waitFor();
     };
+    await type('Use the visible controls to tell me what is available');
+    await done();
+    assert.match(modelInputs.at(-1),/No call screen is selected yet/);
+    assert.doesNotMatch(modelInputs.at(-1),/Open a workspace app or file first/);
+    assert.deepEqual(await visible(),[]);
+    assert.equal(await page.locator('[data-live-scout-tab]').count(),1);
+    console.log('PASS first-turn control discovery from a blank chat without a workspace app');
     await type('Show CRM and Tasks and Bots');
     const filter=pane('Tasks').locator('.pane-location select');
     await filter.waitFor();
@@ -124,7 +131,7 @@ async function test(){
     await call.locator('.voice-restore').waitFor();
     resume();
     await page.waitForFunction(()=>document.querySelector('.voice-caption').textContent==='Finished.');
-    assert.deepEqual(await visible(),[]);
+    assert.deepEqual(await visible(),['Calendar']);
     await call.locator('.voice-restore').click();
     await call.locator('.voice-full').click();
     await pane('Calendar').locator('.calendar-controls').waitFor();
