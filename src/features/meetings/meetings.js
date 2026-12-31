@@ -2809,7 +2809,7 @@ function commitMeetingDraft(kind,data,room,previous){
 function meetingStageSources(mode){
   const types=mode==='document'?['Doc']:mode==='sheet'?['Sheet']:
     mode==='slides'||mode===true?['Slide','Doc','Sheet','Chart']:['Chart','Sheet'];
-  return files.filter(f=>!f.trash&&!f.officeBlob&&types.includes(f.type)).map(({id,type,name,scoutArtifact,updated})=>
+  return files.filter(f=>!f.trash&&!f.archived&&!f.officeBlob&&types.includes(f.type)).map(({id,type,name,scoutArtifact,updated})=>
     ({id,type,name,artifact:!!scoutArtifact,updated}));
 }
 function meetingStageData(id,tab){
@@ -2848,7 +2848,7 @@ function meetingStageData(id,tab){
 // posts to chat, creates a calendar entry or schedules a task.
 function saveScoutArtifact(room,kind,data,state,previous,targetId,sourceId){
   if(sourceId&&files.some(f=>f.scoutArtifact?.room===room&&f.scoutArtifact.sourceId===sourceId))return;
-  const labels={email:'Email',message:'Message',task:'Task',event:'Event',doc:'Document',note:'Note',sheet:'Sheet',slide:'Presentation',chart:'Chart'};
+  const labels={drawing:'Drawing',email:'Email',message:'Message',task:'Task',event:'Event',doc:'Document',note:'Note',sheet:'Sheet',slide:'Presentation',chart:'Chart'};
   const label=labels[kind];
   if(!room||!Object.hasOwn(labels,kind))throw Error('Unknown meeting artifact.');
   const record=workspaceRecords.find(r=>r.type==='meeting'&&!r.provider&&meetingRoomId(r.url)===room);
@@ -2867,6 +2867,8 @@ function saveScoutArtifact(room,kind,data,state,previous,targetId,sourceId){
         Repeat:data.repeat||'Never',Reminder:data.reminder===''?'Off':data.reminder==='0'?'At start':data.reminder+' min before'};
     const lines=Object.entries(fields).filter(([,value])=>value).map(([k,v])=>k+': '+v);
     file=create('Doc',name,[state+' · '+label,...lines,'',data.body].join('\n'));
+  }else if(kind==='drawing'&&data.presentation?.drawing){
+    file=create('Drawing',name,structuredClone(data.presentation.drawing));
   }else if(data.presentation?.kind==='sheet'&&kind==='sheet'){
     // Preserve blank rows and literal values without activating spreadsheet formulas.
     file=create('Sheet',name,data.presentation.rows.map(row=>row.map(cell=>/^\s*=/.test(cell)?"'"+cell:cell)));

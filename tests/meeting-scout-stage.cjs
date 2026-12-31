@@ -12,7 +12,7 @@ const assert=require('node:assert/strict');
   const realVoice=process.env.STAGE_VOICE==='1';
   const dir=await mkdtemp(tmpdir()+'/scout-stage-');
   const errors=[],voice=[],pages=[];
-  const research=process.env.BRIEFING?require('./meeting-briefing.cjs')():process.env.WEB_RESEARCH?require('./meeting-web-browser.cjs')():null;
+  const research=process.env.SOURCE_PICKER?require('./meeting-source-browser.cjs')():process.env.BRIEFING?require('./meeting-briefing.cjs')():process.env.WEB_RESEARCH?require('./meeting-web-browser.cjs')():null;
   const server=createLocalMeeting({...research?.provider,voice:async(text,signal)=>{
     voice.push(text);
     if(!realVoice)return null;

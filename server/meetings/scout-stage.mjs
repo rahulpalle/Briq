@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 
-// Only reviewed, plain-text projections cross the meeting boundary. Never
+// Only reviewed display values and validated drawing coordinates cross the room boundary. Never
 // forward a workspace file, its links, speaker notes, or a client-chosen ID.
 function field(value,max){
   if(typeof value!=='string'||!value.trim()||value.length>max||/[\u0000-\u0008\u000b-\u001f]/.test(value))
@@ -10,6 +10,20 @@ function field(value,max){
 const styles=['bar','line','table'];
 // Validate a plain-text snapshot independently of the host picker. Never
 // spread the original object or accept file identifiers, markup or formulas.
+function strokes(input){
+  const invalid=()=>{throw Error('Choose a valid drawing under 48 KB.');};
+  if(!Array.isArray(input)||!input.length||input.length>512)invalid();
+  let count=0;
+  return input.map(s=>{
+    const points=Array.isArray(s)?s:s?.points,width=s?.width??2,color=s?.color??'#ffffff';
+    if(!Array.isArray(points)||!points.length||(count+=points.length)>5000||
+        typeof color!=='string'||!/^#[a-f\d]{6}$/i.test(color)||!Number.isFinite(width)||width<=0||width>100)invalid();
+    return {points:points.map(pair=>{
+      if(!Array.isArray(pair)||pair.length!==2||!pair.every(n=>Number.isFinite(n)&&Math.abs(n)<=10000))invalid();
+      return [pair[0],pair[1]];
+    }),width,color};
+  });
+}
 function snapshot(data,title){
   const sheet=data.kind==='sheet',rows=data.rows;
   if(!Array.isArray(rows)||!rows.length||rows.length>(sheet?500:80))throw Error('Select a smaller range or fewer pages.');
@@ -21,6 +35,10 @@ function snapshot(data,title){
       if(!sheet)return [field(row[0],140),field(row[1],2400)];
       return row.map(c=>c===''?'':field(c,1000));
     })};
+  if(!sheet&&data.drawing){
+    if(rows.length!==1)throw Error('Choose a single drawing.');
+    result.drawing=strokes(data.drawing);
+  }
   if(!result.rows.some(r=>r.some(Boolean))||Buffer.byteLength(JSON.stringify(result))>48000)
     throw Error('Choose a nonempty selection under 48 KB.');
   return result;
@@ -80,6 +98,10 @@ export function describeStage(stage){
   }
   if(index!==null)return metric+' for '+rows[index][0]+': '+format(rows[index][1])+'.';
   if(rows.length===1)return title+'. '+metric+' for '+rows[0][0]+': '+format(rows[0][1])+'.';
+  if(rows.length===2&&rows[0][0]==='Previous'&&rows[1][0]==='Current'){
+    const [a,b]=rows.map(r=>r[1]);
+    return title+'. '+metric+'. Current '+format(b)+'. Previous '+format(a)+'. Change '+format(b-a)+'.';
+  }
   const max=Math.max(...rows.map(r=>r[1]));
   const leaders=rows.filter(r=>r[1]===max);
   const peak=leaders.length===1?leaders[0][0]+' leads with ':leaders.length+' entries tie at ';

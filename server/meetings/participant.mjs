@@ -542,6 +542,8 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       }
       return true;
     }
+    const projection=presentationIntent(question);
+    if(projection?.sourceTag)return offer(peer,s,projection,spoken);
     const design=s&&!s.stage&&designRequest(question,s.visual);
     if(design&&askShared&&s.model!=='local'){
       const room=peer.room,now=Date.now();
@@ -583,7 +585,6 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       const token=peer.scoutLookup=randomUUID();
       return requestSource(peer,s,deckPlan,false,peer.room.host===peer.id?{peer,token,spoken}:undefined);
     }
-    const projection=presentationIntent(question);
     if(projection){
       if(projection.useVisual&&s?.visual)projection.visualRevision=s.visual.revision;
       return offer(peer,s,projection,spoken);

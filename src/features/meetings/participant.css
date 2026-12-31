@@ -412,3 +412,32 @@ iframe.rb-media{height:clamp(150px,55cqw,55dvh);background:white}
   .rv-summary .rv-metric strong{font-size:12px}
   .rv-summary .rv-metric span{grid-row:2;grid-column:1/-1}
 }
+
+.ms-stage-editor [hidden]{display:none!important}
+.ms-source-picker .ms-stage-fields{align-items:end}
+.ms-stage-editor .ms-load-source{margin:8px 0;min-height:38px;border-radius:10px;background:var(--control);border:1px solid var(--line);color:var(--text);font-size:13px;grid-column:2}
+.ms-source-picker :is(.ms-hint,details){font-size:12px;color:var(--muted);margin:4px 0;overflow-wrap:anywhere}
+.ms-source-picker summary{cursor:pointer}
+.ms-stage-editor .ms-source-picker{border-block:1px solid var(--line);padding:4px 0 8px;margin:4px 0}
+.ms-stage-editor :is(select,input){min-width:0;text-overflow:ellipsis}
+.ms-stage-editor .ms-drawing svg,.ms-stage-content svg.ms-strokes{display:block;width:100%;max-height:100%;background:#000;border-radius:10px}
+.ms-stage-editor .ms-drawing svg{max-height:190px}
+.ms-stage-editor .ms-load-wide{display:block}
+.ms-stage-editor .ms-load-wide button{width:100%}
+.ms-stage-editor .ms-source-change{float:right;padding:5px 10px;background:var(--control);border-radius:8px;color:var(--text);border:1px solid var(--line);font-size:12px}
+.ms-stage-editor .ms-source-picker{display:flow-root}
+.ms-stage-editor.ms-await-source .ms-source-picker ~ :is(label,.ms-stage-fields,.ms-format-hint),.ms-stage-editor.ms-await-source .ms-primary{display:none}
+.ms-stage-editor.ms-await-source .ms-stage-error:not(:empty){margin:10px 0}
+.ms-stage-editor:has(.ms-source-picker:not([hidden])) .ms-stage-actions{display:flex;flex-direction:row-reverse;align-items:baseline;gap:12px}
+.ms-stage-editor:has(.ms-source-picker:not([hidden])) .ms-wide{width:auto}
+.ms-stage-editor:has(.ms-source-picker:not([hidden])) .ms-format-hint{font-size:12px;margin:6px 0;padding:0}
+.ms-stage-editor:has(.ms-source-picker:not([hidden])) label{margin:5px 0}
+.ms-stage-editor .ms-source-picker:has(.ms-source-options[hidden]):has(.ms-source-change[hidden]):has(.ms-hint:empty){display:none}
+@media(min-width:700px){
+  .ms-stage-editor:has(.ms-source-picker:not([hidden])){width:min(670px,calc(100% - 24px))}
+  .ms-stage-editor:has(.ms-source-picker:not([hidden])) textarea{height:94px}
+  .ms-stage-editor:has(.ms-source-picker:not([hidden])) :is(select,input){padding:7px 9px}
+  .ms-stage-editor:has(.ms-source-picker:not([hidden]))>.ms-hint:first-of-type{margin:5px 0 10px;padding:0}
+  .ms-stage-editor:has(.ms-source-picker:not([hidden])) .ms-stage-actions .ms-primary{width:auto}
+  .ms-stage-editor:has(.ms-source-picker:not([hidden])) .ms-stage-speak{float:left;margin-top:15px}
+}

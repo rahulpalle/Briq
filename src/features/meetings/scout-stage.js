@@ -116,6 +116,192 @@ function stageVisualSlides(v){
   return list;
 }
 
+function stageDrawing(strokes){
+  const ns='http://www.w3.org/2000/svg';
+  if(!Array.isArray(strokes)||!strokes.length)throw Error('Choose a nonempty drawing.');
+  const svg=document.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox','0 0 720 420');svg.setAttribute('class','ms-strokes');
+  svg.setAttribute('role','img');svg.setAttribute('aria-label','Shared drawing');
+  const bg=document.createElementNS(ns,'rect');
+  bg.setAttribute('width','720');bg.setAttribute('height','420');bg.setAttribute('fill','#000');svg.append(bg);
+  for(const stroke of strokes){
+    const line=document.createElementNS(ns,'polyline');
+    const points=Array.isArray(stroke)?stroke:stroke.points;
+    line.setAttribute('points',points.map(([x,y])=>Number(x)+','+Number(y)).join(' '));
+    line.setAttribute('stroke',/^#[\da-f]{6}$/i.test(stroke.color)?stroke.color:'#ffffff');
+    line.setAttribute('stroke-width',Number(stroke.width??2));line.setAttribute('stroke-linecap','round');
+    line.setAttribute('fill','none');svg.append(line);
+  }
+  return svg;
+}
+
+// Changing a source filter invalidates the snapshot, including in-flight reads.
+function stageSourcePicker({d,node,field,button,source,mode,valid,clear,accept,error,command}){
+  const box=node('div','ms-source-picker');box.hidden=true;
+  source.closest('.ms-stage-fields').after(box);
+  const details=node('div','ms-stage-fields'),fields=node('div','ms-stage-fields'),dates=node('div','ms-stage-fields');
+  const account=field('Connected app','select',box);
+  box.append(details,fields,dates);
+  const topic=field('Report','select',details),period=field('Period','select',details);
+  const term=field('Search','input',fields);term.maxLength=80;
+  const from=field('Start date','input',dates),to=field('End date','input',dates);
+  from.type=to.type='date';
+  const action=button('Load preview',()=>read(),'ms-load-source');
+  fields.append(action);
+  const choice=field('Select result','select',box);
+  const notice=node('p','ms-hint');notice.setAttribute('role','status');
+  const availability=node('details','ms-unavailable');
+  const summary=node('summary','','Other connections'),explanation=node('p','ms-hint');
+  availability.append(summary,explanation);box.append(availability);
+  const setup=node('div','ms-source-options');
+  setup.append(...box.children);
+  const change=button('Change source settings',()=>{setup.hidden=false;change.hidden=true;account.focus();},'ms-source-change');
+  change.hidden=true;
+  box.append(setup,change,notice);
+  const options=new Map();
+  let bridge,active,abort,checked,snapshot,stamp;
+  const isCurrent=signal=>!signal.aborted&&valid();
+  function reset(){
+    d.classList.toggle('ms-await-source',!box.hidden);
+    abort?.abort();abort=new AbortController();
+    clear();checked=snapshot=null;
+    setup.hidden=false;change.hidden=true;
+    notice.textContent='';choice.parentElement.hidden=true;
+    action.disabled=false;action.textContent='Load preview';
+    return abort.signal;
+  }
+  d.disposeSource=()=>abort?.abort();
+  const datestr=day=>[day.getFullYear(),String(day.getMonth()+1).padStart(2,'0'),String(day.getDate()).padStart(2,'0')].join('-');
+  function configure(item){
+    reset();active=item;
+    const latest=new Date(),end=new Date();end.setDate(end.getDate()+6);
+    from.value=datestr(latest);to.value=datestr(end);
+    dates.hidden=!item?.calendar;
+    fields.hidden=!item||item.tag==='file';
+    fields.classList.toggle('ms-load-wide',!item?.filter);
+    term.parentElement.hidden=!item?.filter;
+    term.value='';term.placeholder=item?.filter||'';
+    const topics=item?.topics||[];
+    details.hidden=!topics.length;
+    topic.replaceChildren(...topics.map(k=>new Option(k.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase()),k)));
+    for(const k of topics)if(command.toLowerCase().includes(k.replaceAll('_',' ')))topic.value=k;
+    const spans=['Last 7 days','Last 30 days','Today','Yesterday','Last 24 hours','This month'];
+    period.replaceChildren(...spans.map(t=>new Option(t,t.toLowerCase().replaceAll(' ','_'))));
+    for(const t of spans)if(command.toLowerCase().includes(t.toLowerCase()))period.value=t.toLowerCase().replaceAll(' ','_');
+    function scope(){
+      period.parentElement.hidden=!['revenue','customers','sales','top_products','new_deals','closed_deals','contacts','tickets','commits','pull_requests','issues','posts'].includes(topic.value);
+    }
+    scope();topic.onchange=()=>{reset();scope();};
+    if(item?.calendar){
+      if(/\btoday\b/i.test(command))to.value=from.value;
+      else if(/\btomorrow\b/i.test(command)){
+        latest.setDate(latest.getDate()+1);from.value=to.value=datestr(latest);
+      }
+    }
+    if(item?.filter==='Ticker')term.value=command.match(/\b[A-Z]{2,5}\b/)?.[0]||'';
+  }
+  for(const el of [from,to,term,period])el.oninput=reset;
+  term.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();void read();}};
+  async function read(selected){
+    if(!active)return;
+    const signal=reset(),entry=selected||active;
+    notice.textContent='Loading private preview…';action.disabled=true;
+    const params={topic:topic.value,period:period.value,term:term.value.trim(),start:from.value,end:to.value};
+    try{
+      const data=await bridge.read(entry.key,params,signal);
+      if(!isCurrent(signal))return;
+      if(data.choose){
+        choice.replaceChildren(new Option('Choose '+data.choose.toLowerCase()+'…',''),...data.items.map(row=>new Option(row.name,row.key)));
+        choice.parentElement.hidden=false;
+        choice.onchange=()=>{const pick=data.items.find(i=>i.key===choice.value);if(pick)void read(pick);};
+        notice.textContent=data.warning||'Choose a result to review privately.';
+        return;
+      }
+      const span=active.topics&&!period.parentElement.hidden?' · '+period.selectedOptions[0].text:'';
+      const name=[data.qualifier,entry.name+(active.topics?' · '+topic.selectedOptions[0].text:'')+span]
+        .filter(Boolean).join(' · ').replace(/[\r\n\t]+/g,' ').slice(0,120);
+      accept(data,name);
+      d.classList.remove('ms-await-source');
+      snapshot=data;action.textContent='Reload preview';
+      if(source.value==='connected'){
+        change.textContent='Change source settings';
+        setup.hidden=true;change.hidden=false;
+      }
+      checked=signal;
+      stamp=new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+      notice.textContent=[data.warning,active.tag!=='file'?'Snapshot at '+stamp:''].filter(Boolean).join(' · ');
+    }catch(e){
+      if(isCurrent(signal)){
+        notice.textContent='';
+        error(/No matching|No rows|account changed|Choose Document|No readable|Choose a smaller|Use a smaller|Choose a date|This source contains/i.test(e.message)||active.tag==='file'?e:Error('Unable to load this source. Check access and the selection.'));
+      }
+    }finally{if(isCurrent(signal))action.disabled=false;}
+  }
+  function groups(session){
+    bridge=session;options.clear();
+    const byName=new Map();
+    for(const item of bridge.list(mode.value)){
+      if(!byName.has(item.group)){
+        const group=node('optgroup','');group.label=item.group;
+        source.append(group);byName.set(item.group,group);
+      }
+      const option=new Option((item.type?item.type+' · ':'')+item.name,item.key);
+      if(item.type)option.dataset.name=item.name;
+      byName.get(item.group).append(option);options.set(item.key,item);
+    }
+  }
+  function find(tag){
+    return [...options.values()].find(i=>i.tag===tag)?.key;
+  }
+  async function connect(tag){
+    configure(null);
+    account.replaceChildren(new Option('Checking connections…',''));account.disabled=true;
+    const signal=abort.signal;
+    try{
+      const data=await bridge.discover(signal);
+      if(!isCurrent(signal))return;
+      const matches=data.entries.filter(i=>i.tag===tag);
+      account.replaceChildren(new Option(data.entries.length?'Choose an app…':'No readable apps connected',''),
+        ...data.entries.map(item=>new Option(item.name,item.key)));
+      account.disabled=!data.entries.length;
+      availability.hidden=!data.unreadable.length;
+      explanation.textContent='Shortcuts or send-only connections cannot supply data here. '+data.unreadable.join(', ');
+      account.onchange=()=>configure(data.entries.find(item=>item.key===account.value));
+      if(matches.length===1){
+        account.value=matches[0].key;account.onchange();
+      }else if(matches.length>1)notice.textContent='Choose which account to use.';
+      else if(tag&&tag!=='plugins')notice.textContent='This app is unavailable. Check its connection in Briq.';
+      else if(data.incomplete)notice.textContent='Some account connections could not be verified.';
+    }catch(e){
+      if(isCurrent(signal)){account.replaceChildren(new Option('Unavailable',''));error(e);}
+    }
+  }
+  function select(tag){
+    active=null;
+    const item=options.get(source.value);
+    const connected=source.value==='connected';
+    box.hidden=!connected&&!item;reset();
+    account.parentElement.hidden=!connected;
+    availability.hidden=true;
+    if(connected){void connect(tag);return true;}
+    if(!item)return false;
+    configure(item);
+    if(item.tag==='file')void read();
+    return true;
+  }
+  async function verify(){
+    if(!valid())throw Error('Meeting permissions changed.');
+    if(box.hidden)return;
+    if(!checked||!snapshot)throw Error('Load and review a preview before presenting.');
+    const signal=checked;
+    bridge.check(signal);
+    if(snapshot.verify)await snapshot.verify(signal);
+    bridge.check(signal);
+    if(!isCurrent(signal)||checked!==signal)throw Error('The selection changed. Review it again.');
+  }
+  return {groups,select,find,verify};
+}
+
 function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,speaking}){
   const container=document.querySelector('.meeting-video');
   const stage=node('section','ms-stage'),compact=button('Show presentation',()=>minimize(false),'ms-restore');
@@ -142,7 +328,7 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
     autoTimer=setTimeout(next,Math.max(8000,Math.min(45000,s.rows[s.index].join(' ').length*65)));
   }
   function closeEditor(){
-    editor?.close();editor?.remove();editor=null;
+    editor?.disposeSource?.();editor?.close();editor?.remove();editor=null;
   }
   function minimize(hide){
     if(hide||!displayed){
@@ -175,7 +361,7 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
     expandLabel();
   }
   function review({deck=false,command='',body='',title='',metric='',spoken=false,existing,
-    format,useVisual=false,visualRevision,meeting=false}={}){
+    format,sourceTag,connected,useVisual=false,visualRevision,meeting=false}={}){
     pause();
     if(sharing)return notify('Stop sharing your screen before reviewing workspace files.');
     const visual=current()?.visual;
@@ -199,7 +385,7 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
     mode.add(new Option('Dashboard','dashboard'));mode.add(new Option('Slides','slides'));
     mode.add(new Option('Sheet','sheet'));mode.add(new Option('Document','document'));
     mode.value=existing?.kind||format||(deck?'slides':'dashboard');
-    const selection=node('div','ms-stage-fields');selection.hidden=true;d.append(selection);
+    const selection=node('div','ms-stage-fields ms-selection');selection.hidden=true;d.append(selection);
     const worksheet=field('Worksheet','select',selection),range=field('Range','input',selection);
     range.placeholder='All visible cells';
     const initialRange=command.match(/\b[A-Z]{1,3}\d+:[A-Z]{1,3}\d+\b/i)?.[0]||'';
@@ -211,7 +397,7 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
     unit.maxLength=64;
     for(const k of ['bar','line','table'])style.add(new Option(k[0].toUpperCase()+k.slice(1),k));
     style.value=existing?.style||(/\bline\b/i.test(command)?'line':'bar');
-    const hint=node('p','ms-hint');d.append(hint);
+    const hint=node('p','ms-hint ms-format-hint');d.append(hint);
     const input=field('Content','textarea');input.rows=7;input.spellcheck=false;
     const speak=field('Explain aloud to everyone');speak.type='checkbox';speak.checked=existing?.narrate??true;
     speak.parentElement.className='ms-stage-speak';
@@ -221,16 +407,59 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
     const valid=()=>editor===d&&!sharing&&host()&&current()?.id===sessionId&&
       (!spoken||current().sharing.includes(session.id)&&state().audio);
     d.canPresent=valid;
-    let w,table;
+    let w,table,extra,bridge,drawing;
+    const fileVersions=new Map();
     const serialize=rows=>mode.value==='sheet'?rows.map(r=>r.join('\t')).join('\n'):
       deck||mode.value==='document'?rows.map(([t,b])=>[t,b].filter(Boolean).join('\n')).join('\n---\n'):
       rows.map(([t,v])=>String(t??'').replace(/[\r\n\t]/g,' ')+'\t'+v).join('\n');
     function error(e){status.textContent=e.message;}
+    const preview=node('div','ms-drawing');preview.hidden=true;
+    input.parentElement.after(preview);
+    const picker=stageSourcePicker({d,node,field,button,source,mode,valid,command,error,
+      clear(){
+        extra=table=drawing=null;
+        axes.hidden=selection.hidden=preview.hidden=true;
+        input.value=status.textContent='';
+        preview.replaceChildren();
+      },
+      accept(data,label){
+        name.value=label;
+        if(data.tables){
+          extra=data.tables;selection.hidden=false;
+          worksheet.replaceChildren(...extra.map((t,i)=>new Option(t.name,String(i))));
+          updateSelection();
+        }else if(data.drawing){
+          showDrawing(data.drawing);
+        }else if(data.text||data.slides){
+          if(mode.value==='dashboard')throw Error('Choose Document or Slides for this source.');
+          const pages=data.slides||stagePages(data.text,label,deck?500:1500);
+          input.value=mode.value==='sheet'?serialize([['Title','Text'],...pages.map(r=>r.map(v=>v.replace(/[\r\n\t]+/g,' ')))]):serialize(pages);
+        }else throw Error('No readable content in this source.');
+      }
+    });
+    function showDrawing(strokes){
+      preview.replaceChildren(stageDrawing(strokes));
+      drawing=strokes;preview.hidden=false;
+      input.value='Drawing\n'+name.value;
+    }
     function importTable(){
       input.value='';status.textContent='';
       try{
         if(category.value===measure.value)throw Error('Choose two different columns.');
         const x=+category.value,y=+measure.value;
+        if(measure.value==='count'){
+          const counts=new Map();
+          for(const row of table.rows){
+            const key=row[x]||'(Blank)';
+            counts.set(key,(counts.get(key)||0)+1);
+          }
+          if(!counts.size||counts.size>100)throw Error('Choose a column with 1–100 groups or filter the selection.');
+          unit.value='Count by '+table.columns[x];
+          input.value=serialize([...counts]);return;
+        }
+        const currency=table.columns.findIndex(c=>/^currency$/i.test(c));
+        if(currency>=0&&new Set(table.rows.map(r=>r[currency]).filter(Boolean)).size>1)
+          throw Error('Select a single currency or present a sheet.');
         unit.value=table.columns[y];
         const rows=quarter?stageQuarter(table.rows,x,y):table.rows.map(r=>[r[x],stageNumber(r[y])]);
         if(!rows.length||rows.length>100)throw Error('Select or paste 1–100 rows for the dashboard.');
@@ -247,7 +476,10 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
       axes.hidden=true;
       input.value=status.textContent='';
       try{
-        table=w.meetingStageData(source.value,worksheet.value);
+        if(extra){
+          const cells=extra[+worksheet.value].cells.map(r=>r.map(v=>String(v??'').replace(/[\r\n\t]+/g,' ').trim()));
+          table={cells,columns:cells[0],rows:cells.slice(1)};
+        }else table=w.meetingStageData(source.value,worksheet.value);
         if(mode.value==='dashboard'){
           if(range.value){
             const [columns,...rows]=stageSelection(table.cells,range.value);
@@ -268,15 +500,29 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
       const amount=table.columns.findIndex(c=>/\b(sales|revenue|amount)\b/i.test(c));
       category.selectedIndex=quarter&&date>=0?date:0;
       measure.selectedIndex=sales&&amount>=0?amount:1;
+      if(extra){
+        measure.add(new Option('Count rows by label','count'));
+        const group=table.columns.findIndex(c=>c&&command.toLowerCase().includes('by '+c.toLowerCase()));
+        if(group>=0)category.selectedIndex=group;
+        const numeric=table.columns.map((_,i)=>i).filter(i=>i!==category.selectedIndex&&table.rows.every(row=>{
+          try{stageNumber(row[i]);return true;}catch{return false;}
+        }));
+        const preferred=numeric.find(i=>command.toLowerCase().includes(table.columns[i].toLowerCase().split(' · ')[0]));
+        const net=numeric.find(i=>/^net\b/i.test(table.columns[i]));
+        if(!numeric.length||/\b(?:count|how many|number of)\b/i.test(command)){
+          const status=table.columns.findIndex(c=>/^(?:status|stage|type|kind|project|assignee|author)$/i.test(c));
+          if(group<0&&status>=0)category.selectedIndex=status;
+          measure.value='count';
+        }else measure.selectedIndex=preferred??(sales?net:undefined)??numeric[0];
+      }
       axes.hidden=false;importTable();
     }
-    function load(){
-      axes.hidden=selection.hidden=true;input.value='';status.textContent='';
+    function load(autoTag){
       range.value=initialRange;
       name.value=title||(sales?(quarter?'This quarter’s sales':'Sales'):deck?'Meeting slides':'Meeting dashboard');
       unit.value=metric||(sales?'Sales':'Value');
       if(mode.value==='document'||mode.value==='sheet')name.value=title||(mode.value==='sheet'?'Shared sheet':'Shared document');
-      if(source.value==='manual')return;
+      if(picker.select(autoTag)||source.value==='manual')return;
       if(source.value==='visual'){
         try{
           name.value=visual.title;
@@ -285,6 +531,7 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
         return;
       }
       if(source.value==='draft'){
+        if(existing?.drawing)showDrawing(existing.drawing);
         input.value=existing?serialize(existing.rows):deck?serialize([[name.value,''],
           ...body.split('\n').filter(Boolean).map((line,i)=>['Point '+(i+1),line])]):body;
         return;
@@ -343,11 +590,13 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
       if(deck&&visual&&!visual.example&&visual.style!=='board')source.add(new Option('Shared visual','visual'));
       if(first&&(body||existing)){source.add(new Option('Current draft','draft'));source.value='draft';}
       else if(first&&deck&&useVisual&&source.querySelector('[value=visual]'))source.value='visual';
-      else if(first&&(deck||!config.hidden)&&(meeting||/\b(decisions?|action items?|meeting recap)\b/i.test(command)))source.value='meeting';
-      if(w)addFiles();
+      else if(first&&!sourceTag&&(deck||!config.hidden)&&(meeting||/\b(decisions?|action items?|meeting recap)\b/i.test(command)))source.value='meeting';
+      if(w){
+        try{addFiles();}catch(e){picker.select();error(e);return;}
+      }
       load();
     }
-    source.onchange=load;mode.onchange=()=>sources();
+    source.onchange=()=>load();mode.onchange=()=>sources();
     function parse(){
       if(!name.value.trim()||!input.value.trim())throw Error('Choose a source or enter the title and content first.');
       if(mode.value==='sheet'){
@@ -371,16 +620,31 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
         if(source.value==='visual'&&visual.revision!==current()?.visual?.revision)throw Error('The shared visual changed. Review the newest result before presenting.');
         if(!e.isTrusted||!valid())throw Error('Meeting permissions changed. Review again.');
         const content={kind:mode.value,title:name.value.trim(),rows:parse(),metric:unit.value.trim(),style:style.value,narrate:speak.checked};
+        if(drawing)content.drawing=drawing;
+        const signature=()=>JSON.stringify([...d.querySelectorAll('input,textarea,select')].map(el=>[el.value,el.checked]));
+        const reviewed=signature();
+        send.disabled=true;await picker.verify();
+        if(fileVersions.has(source.value)){
+          bridge?.check();
+          const file=w.meetingStageSources(mode.value).find(item=>item.id===source.value);
+          if(!file||file.updated!==fileVersions.get(file.id))throw Error('The file changed. Reopen the preview.');
+        }
+        if(!valid()||signature()!==reviewed)throw Error('The preview changed. Review it again.');
         await cmd('stage',{action:'start',content,revision:expected});
         if(editor===d)closeEditor();
-      }catch(err){error(err);}
+      }catch(err){error(err);}finally{send.disabled=false;}
     },'ms-primary');
-    d.append(send,button('Cancel',closeEditor,'ms-wide'));
+    const actions=node('div','ms-stage-actions');
+    actions.append(send,button('Cancel',closeEditor,'ms-wide'));
+    d.append(actions);
     document.body.append(d);sources(true);d.showModal();
     function addFiles(){
+      fileVersions.clear();
+      if(bridge?.full)source.add(new Option('Connected apps…','connected'));
       const files=w.meetingStageSources(mode.value);
       const names=new Set(),duplicates=new Set();
       for(const f of files){
+        fileVersions.set(f.id,f.updated);
         const key=f.type+' · '+f.name;
         if(names.has(key))duplicates.add(key);
         names.add(key);
@@ -391,11 +655,17 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
           (f.updated?' · '+new Date(f.updated).toLocaleString():''):'';
         const opt=new Option(key+detail,f.id);opt.dataset.name=f.name;source.add(opt);
       }
+      if(bridge)picker.groups(bridge);
     }
     workspace().then(win=>{
       if(!valid())return;
-      w=win;addFiles();
+      w=win;bridge=w.meetingSourceSession?.();addFiles();
       if(source.value==='manual'&&!input.value&&!existing){
+        if(sourceTag&&sourceTag!=='file'){
+          const key=connected?'connected':picker.find(sourceTag);
+          if(!bridge?.full||!key)return error(Error('Enable Entire workspace in Scout settings to use this source.'));
+          source.value=key;load(sourceTag);return;
+        }
         const words=s=>' '+s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
         const key=words(command);
         const matches=[...source.options].filter(o=>o.dataset.name&&words(o.dataset.name).length>=5&&key.includes(words(o.dataset.name)));
@@ -410,7 +680,10 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
     const text=deck||doc?s.rows.map(r=>r.join('\n')).join('\n---\n'):
       (sheet?s.rows:[['Label',s.metric],...s.rows]).map(r=>r.map(quote).join(',')).join('\r\n');
     let file=new Blob([text],{type:deck||doc?'text/plain':'text/csv'}),extension=deck||doc?'.txt':'.csv';
-    if(deck){
+    if(s.drawing){
+      file=new Blob([new XMLSerializer().serializeToString(stageDrawing(s.drawing))],{type:'image/svg+xml'});
+      extension='.svg';
+    }else if(deck){
       try{
         const w=await workspace();
         file=w.powerpointPackage({content:s.rows.map(([t,b],i)=>[t,b,i?'standard':'cover'])});
@@ -433,9 +706,13 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
       host()?'Select a point to highlight it for everyone.':'Select a point to inspect its value.';
     info.textContent=hint();info.setAttribute('aria-live','polite');
     const stats=node('div','ms-stats');
-    for(const [label,value] of [['Total '+metric,format(values.reduce((a,b)=>a+b,0))],
+    const comparison=rows.length===2&&rows[0][0]==='Previous'&&rows[1][0]==='Current';
+    const delta=values[1]-values[0];
+    const statsData=comparison?[['Current · '+metric,format(values[1])],['Previous · '+metric,format(values[0])],
+      ['Change',(delta>0?'+':'')+format(delta)]]:[['Total '+metric,format(values.reduce((a,b)=>a+b,0))],
       ['High · '+rows[values.indexOf(Math.max(...values))][0],format(Math.max(...values))],
-      [metric+' · '+rows.length+(rows.length===1?' point':' points'),format(Math.min(...values))+' – '+format(Math.max(...values))]]){
+      [metric+' · '+rows.length+(rows.length===1?' point':' points'),format(Math.min(...values))+' – '+format(Math.max(...values))]];
+    for(const [label,value] of statsData){
       const stat=node('div','');stat.append(node('small','',label),node('strong','',value));stats.append(stat);
     }
     const scroll=node('div','ms-plot-scroll'),grid=node('div','ms-plot-grid');
@@ -481,13 +758,14 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
     if(autoId)advance(s,expected);
     const update=(action,extra)=>cmd('stage',{action,revision:expected,...extra});
     const head=node('div','ms-stage-top'),foot=node('div','ms-stage-bottom');
-    const brand=node('span','ms-stage-brand','Scout · '+(deck?'Slides':sheet?'Sheet':doc?'Document':'Live dashboard'));
+    const brand=node('span','ms-stage-brand','Scout · '+(s.drawing?'Drawing':deck?'Slides':sheet?'Sheet':doc?'Document':'Live dashboard'));
     brand.prepend(node('i','ms-orb'));
     head.append(brand,button('Full screen',expand,'ms-expand'),button('Minimize',()=>minimize(true)));
     const content=node('div','ms-stage-content');
     const title=node('h2','',s.title);
     content.append(title);
-    if(sheet){
+    if(s.drawing)content.append(stageDrawing(s.drawing),node('p','',s.rows[0][1]));
+    else if(sheet){
       const wrap=node('div','ms-cells'),tbl=node('table','');
       tbl.setAttribute('aria-label',s.title);
       const header=tbl.createTHead().insertRow();
@@ -523,7 +801,7 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
       content.append(slide);
     }else content.append(graph(s,update));
     if(host()){
-      if(deck||doc||sheet){
+      if((deck||doc||sheet)&&!s.drawing){
         const part=deck?'slide':doc?'page':'row';
         for(const [label,offset] of [['Previous '+part,-1],['Next '+part,1]]){
           const index=s.index+offset;
@@ -545,7 +823,7 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
           },'ms-auto');
           foot.append(toggle);
         }
-      }else{
+      }else if(s.kind==='dashboard'){
         for(const style of ['bar','line','table']){
           const b=button(style[0].toUpperCase()+style.slice(1),()=>update('style',{style}));
           b.setAttribute('aria-pressed',String(style===s.style));foot.append(b);
@@ -560,10 +838,10 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
       if(displayed?.id!==s.id)throw Error('The presentation has changed.');
       const body=sheet?s.rows.map(r=>r.join('\t')).join('\n'):
         doc?s.rows.map(([heading,text])=>heading+'\n'+text).join('\n\n'):undefined;
-      w.saveScoutArtifact(room,deck?'slide':sheet?'sheet':doc?'doc':'chart',{title:s.title,presentation:s,body},'Created',null,null,s.id);
+      w.saveScoutArtifact(room,s.drawing?'drawing':deck?'slide':sheet?'sheet':doc?'doc':'chart',{title:s.title,presentation:s,body},'Created',null,null,s.id);
       saved.add(s.id);save.textContent='Saved to Artifacts';
     });
-    foot.append(button(deck?'Download slides':doc?'Download text':'Download CSV',()=>download(s)),save);
+    foot.append(button(s.drawing?'Download drawing':deck?'Download slides':doc?'Download text':'Download CSV',()=>download(s)),save);
     if(host())foot.append(button('Stop presenting',()=>update('stop'),'ms-stop-stage'));
     const focus=document.activeElement;
     const restore=stage.contains(focus)?focus:null;
