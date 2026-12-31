@@ -5,9 +5,12 @@ from statistics import mean
 
 root=Path(sys.argv[1])
 def load(name): return json.loads((root/name).read_text())
+variants=('trained','candidate') if sys.argv[2:]==['candidate'] else ('baseline','trained')
 for key in ('rouge1','rouge2','rougeL'):
-    before,after=(load('rouge-val-'+p+'.json') for p in ('baseline','trained'))
+    before,after=(load('rouge-val-'+p+'.json') for p in variants)
     assert len(before)==len(after)==272
+    assert [(t['i'],t['j']) for t in before]==[(t['i'],t['j']) for t in after]
+    assert not any(t['blank'] for t in after)
     assert mean(t[key] for t in after)>mean(t[key] for t in before)
 model=load('model.json')
 assert math.isfinite(model['base']) and len(model['trees'])==64

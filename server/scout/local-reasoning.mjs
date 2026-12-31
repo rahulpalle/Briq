@@ -458,7 +458,17 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
           .map(r=>r.goal).join(' ') : '';
       const evidenceHint=knownProfile && !labels.length && !numeric && !transcript && !representation
         ?evidenceChecks(prompt).join(' '):'';
-      const system=factOnly ? instruction+'Give only the requested fact, without a preamble. Verify the entity, time period, and units. If you cannot recall the complete answer confidently or need a source, say you do not know. Do not invent a plausible answer.' : worked ? instruction+'Give a concise worked solution with the essential equations in at most 60 words. Preserve the requested final answer line and units. Do not restate the question.' : shortCalculation && wordProblem ? instruction+'Check the quantities and return only the final answer as requested. If ambiguous ask for clarification.' : tokenChoice?'Choose the single best answer. Return only its letter.':compactMath?
+      // The short factual path needs the same attribution and eligibility checks
+      // as other concise answers. A version or amount can be correct for a
+      // different release, jurisdiction or reporting period.
+      const factChecks=factOnly?[
+        ...evidenceChecks(prompt),
+        /\b(?:version|release|introduced|deprecated|effective date|as of|first available)\b/i.test(prompt)
+          ? 'Distinguish the first applicable release or effective date from a later revision, announcement or current default.' : '',
+        /\b(?:budget|fiscal|million|billion|percentage|rounded|reported)\b/i.test(prompt)
+          ? 'Check the requested scope, reporting period, denominator and scale. Distinguish proposals from actuals. Round only the final figure.' : '',
+      ].filter(Boolean).join(' '):'';
+      const system=factOnly ? instruction+(factChecks?factChecks+' ':'')+'Give only the requested fact, without a preamble. Verify the entity, time period, and units. If you cannot recall the complete answer confidently or need a source, say you do not know. Do not invent a plausible answer.' : worked ? instruction+'Give a concise worked solution with the essential equations in at most 60 words. Preserve the requested final answer line and units. Do not restate the question.' : shortCalculation && wordProblem ? instruction+'Check the quantities and return only the final answer as requested. If ambiguous ask for clarification.' : tokenChoice?'Choose the single best answer. Return only its letter.':compactMath?
         'You are Scout. Solve the quantitative question with short plain-text equations. Track units, counts and time periods. Distinguish one-time and recurring amounts, totals and per-unit amounts. Check the requested quantity. For a determined answer, end on its own line with Answer: followed by only a number, without units or separators. Do not repeat the question or use markup. If essential information is missing, ask for it. You have no tools and cannot perform actions.':
         wordProblem?
         'You are Scout. Solve the word problem. First identify the quantity asked for and units. Write only the necessary short equations, one per line. Check the arithmetic, count each item exactly once, then put the answer on the last line as a single number without units or commas. Use at most 90 words. You have no tools. Never claim to perform an action. If information is missing, ask.':
@@ -548,8 +558,10 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
       const incompleteExplanation=reply=>reply?.finish_reason==='length' ||
         !reply?.message?.content?.trim() || /^(?:answer:\s*)?(?:\([a-z]\)|[a-z])[.:]?\s*$/i.test(reply.message.content.trim());
       if(factOnly && !signal.aborted && performance.now()-started<55000 &&
-         (result?.finish_reason==='length'||!result?.message?.content?.trim())){
-        result=await infer(system+' Answer briefly. If unsure, state that directly.',undefined,128);
+         (result?.finish_reason==='length'||!result?.message?.content?.trim()||reviewIssue(result.message.content))){
+        // Never send the rejected text back as context. A second invalid
+        // result still fails verification below.
+        result=await infer(system+' Check the answer independently. Answer briefly. If unsure, state that directly.',undefined,128);
       }
       else if(brief && !previous.length && !representation && !signal.aborted &&
          !/\b(?:send|post|delete|transfer|purchase|schedule|publish|upload)\b/i.test(directions) &&
