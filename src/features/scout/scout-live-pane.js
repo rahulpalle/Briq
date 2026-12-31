@@ -122,6 +122,26 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
     changes.observe(document.querySelector('main')||document.body,{subtree:true,childList:true});
     refresh();
     if(name==='Calendar'){
+      // Use the same FullCalendar instance as Today and the date picker.
+      window.scoutCalendarDate=value=>{
+        const calendar=calendarState.instance;
+        if(!calendar)return;
+        const relative=/^(next|previous|last) (day|week|month|year)$/.exec(value);
+        if(relative){
+          const delta=relative[1]==='next'?1:-1;
+          calendar.incrementDate({[relative[2]+'s']:delta});
+        }else{
+          const date=new Date();
+          if(['today','tomorrow','yesterday'].includes(value)){
+            date.setDate(date.getDate()+(value==='today'?0:value==='tomorrow'?1:-1));
+            value=localDayKey(date);
+          }
+          if(!/^\d{4}-\d\d-\d\d$/.test(value) || localDayKey(new Date(value+'T12:00:00'))!==value)return;
+          calendar.gotoDate(value);
+          if(localDayKey(calendar.getDate())!==value)return;
+        }
+        return localDayKey(calendar.getDate());
+      };
       // FullCalendar measures its own host. Recheck only when a hidden
       // calendar reappears or the split changes size.
       const size=new ResizeObserver(()=>{

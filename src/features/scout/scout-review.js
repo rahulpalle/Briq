@@ -67,9 +67,12 @@ function scoutControlTarget(scope){
   return {root,editor,id,url:owner.location.href,owner};
 }
 function scoutControlInfo(node){
+  // The pane header places its native select over a visible text label.
+  const picker=node.matches('.pane-location > select') && node.ownerDocument.body.classList.contains('scout-pane');
   if(!node.isConnected || node.disabled || node.readOnly || node.matches(':disabled,[aria-disabled=true],[aria-readonly=true]') ||
     node.closest('[hidden],[inert],[aria-hidden=true],[contenteditable],dialog,form:has(input[type=password])') ||
-    !node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))return;
+    !node.checkVisibility({checkOpacity:!picker,checkVisibilityCSS:true}) ||
+    (picker && !node.parentElement.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})))return;
   const rect=node.getBoundingClientRect();
   const hit=node.ownerDocument.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2);
   if(!hit || !node.contains(hit))return;
@@ -81,39 +84,54 @@ function scoutControlInfo(node){
     ...(node.hasAttribute('aria-pressed')?{pressed:node.getAttribute('aria-pressed')}:{}),
     ...(node.matches('input[type=checkbox]')?{checked:node.checked}:{})};
 }
-function scoutListControls(request,scope){
-  const target=scoutControlTarget(scope);
-  const office=target.root.querySelector('iframe.office-frame')?.contentDocument;
-  const roots=office?[target.root,office]:[target.root];
+function scoutListControls(request,scope,targets=[scoutControlTarget(scope)]){
   request.controls=new Map();
-  scan:for(const root of roots){
-    for(const node of root.querySelectorAll('button,summary,select,textarea,input:is([type=text],[type=search],[type=number],[type=date],[type=checkbox])')){
-      if(node.matches('button[type=submit],button:not([type])') && node.form)continue;
-      const info=scoutControlInfo(node);
-      if(!info)continue;
-      const id=crypto.randomUUID();
-      request.controls.set(id,{node,info,target});
-      if(request.controls.size>=90)break scan;
+  const limit=Math.floor(90/targets.length);
+  for(const target of targets){
+    let count=0;
+    const office=target.root.querySelector('iframe.office-frame')?.contentDocument;
+    const roots=office?[target.root,office]:[target.root];
+    scan:for(const root of roots){
+      for(const node of root.querySelectorAll('button,summary,select,textarea,input:is([type=text],[type=search],[type=number],[type=date],[type=checkbox])')){
+        if(node.matches('button[type=submit],button:not([type])') && node.form)continue;
+        const info=scoutControlInfo(node);
+        if(!info)continue;
+        // Keep composers and delivery behind their own typed tools.
+        if(target.frame && (node.closest('.compose-sheet,.messages-compose,.mail-inline-compose,.slack-composer,[role=log]') ||
+          /^(?:run|start|join|connect|install|purchase|pay|upgrade|erase|execute|archive|restore|subscribe|grant|cancel|discard)\b/i.test(info.label) ||
+          (target.name==='Mail' && !/^search mail$/i.test(info.label))))continue;
+        const id=crypto.randomUUID();
+        request.controls.set(id,{node,info,target});
+        if(++count>=limit)break scan;
+      }
     }
   }
-  return [...request.controls].map(([id,{info}])=>({id,...info}));
+  return [...request.controls].map(([id,{info,target}])=>({id,...info,...(target.name?{pane:target.name}:{})}));
 }
 async function scoutControl(action,request,scope){
-  const target=scoutControlTarget(scope);
-  let observation;
+  const live=request.submission?.voice?.live;
+  const all=()=>{
+    if(!live?.panes)return [scoutControlTarget(scope)];
+    const targets=scope?.mode==='workspace' && assistantActionsEnabled() && live.targets();
+    if(!targets?.length)throw Error('Return to the original fullscreen call and select a visible pane.');
+    return targets;
+  };
+  const same=(a,b)=>a && b && a.root===b.root && a.url===b.url && a.editor===b.editor && a.frame===b.frame;
+  const unchanged=(a,b)=>a?.length===b.length && b.every((t,i)=>same(t,a[i]));
   scoutCheckRequest(request);
+  const targets=all();
+  let observation;
   if(action.operation==='list'){
-    if(request.approvedRoot!==target.root || request.approvedEditor!==target.editor || request.approvedUrl!==target.url){
-      await scoutApprove(request,'Let Scout see visible control labels in the current Briq page for this request?', 'Show controls',{allowAuto:true});
+    if(!unchanged(request.approvedTargets,targets)){
+      const where=live?.panes?'the visible call panes ('+targets.map(t=>t.name).join(', ')+')':'the current Briq page';
+      await scoutApprove(request,'Let Scout see visible control labels in '+where+' for this request?', 'Show controls',{allowAuto:true});
       scoutCheckRequest(request);
-      request.approvedRoot=target.root;request.approvedEditor=target.editor;request.approvedUrl=target.url;
+      if(!unchanged(targets,all()))throw Error('The active page changed.');
+      request.approvedTargets=targets;
     }
   }else{
     const item=request.controls?.get(action.id);
-    const sameTarget=()=>{
-      const current=scoutControlTarget(scope);
-      return item && item.target.root===current.root && item.target.url===current.url && item.target.editor===current.editor;
-    };
+    const sameTarget=()=>item && all().some(current=>same(item.target,current));
     if(!sameTarget() || item.info.type!==action.operation || typeof action.value!=='string' || action.value.length>2000)
       throw Error('Select a current control and use its listed action.');
     const {node,info}=item;
@@ -128,8 +146,11 @@ async function scoutControl(action,request,scope){
       if(probe.value!==action.value || !probe.validity.valid || (node.maxLength>=0 && action.value.length>node.maxLength))
         throw Error('The proposed value does not fit this field.');
     }
-    await scoutApprove(request,'In '+(scope?.item?.name || scope?.pageLabel || scope?.label || 'Briq')+', '+info.type+' “'+info.label+'”'+
+    if(item.target.frame)await live.indicate(item.target,node,false);
+    await scoutApprove(request,'In '+(item.target.name || scope?.item?.name || scope?.pageLabel || scope?.label || 'Briq')+', '+info.type+' “'+info.label+'”'+
       (info.type==='click'?'?':' with the following value?\n\n'+action.value),'Apply',{allowAuto:info.type!=='click'});
+    scoutCheckRequest(request);
+    if(item.target.frame)await live.indicate(item.target,node,true);
     scoutCheckRequest(request);
     if(!sameTarget() || !selectable() || node.value!==previous || JSON.stringify(scoutControlInfo(node))!==JSON.stringify(info))
       throw Error('The page changed before Scout could use this control.');
@@ -158,7 +179,6 @@ async function scoutControl(action,request,scope){
     else if(stable && ['true','false'].includes(info.pressed))verified=after.pressed===String(info.pressed==='false');
     observation={dispatched:info.label,verified};
   }
-  const current=scoutControlTarget(scope);
-  if(current.root!==target.root || current.url!==target.url || current.editor!==target.editor)throw Error('The active page changed.');
-  return {...observation,controls:scoutListControls(request,scope),notice:observation?.verified?'Visible state confirmed. Saving has not been checked.':'Verify the actual result. Dispatch alone does not prove the change was saved.'};
+  if(!unchanged(targets,all()))throw Error('The active page changed.');
+  return {...observation,controls:scoutListControls(request,scope,targets),notice:observation?.verified?'Visible state confirmed. Saving has not been checked.':'Verify the actual result. Dispatch alone does not prove the change was saved.'};
 }

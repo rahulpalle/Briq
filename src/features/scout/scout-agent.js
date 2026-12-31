@@ -41,7 +41,8 @@ function scoutCurrentEditor(){
 }
 function scoutEditors(){
   const host=scoutHost();
-  return [host,...Array.from(host.document.querySelectorAll('iframe.live-tab-body'),frame=>frame.contentDocument?.defaultView)]
+  // Include call editors in the existing duplicate and unsaved-edit checks.
+  return [host,...Array.from(host.document.querySelectorAll('iframe.live-tab-body,#scout-voice iframe[data-scout-view]'),frame=>frame.contentDocument?.defaultView)]
     .map(owner=>({owner,editor:owner?.scoutEditorHere?.()})).filter(item=>item.editor);
 }
 function scoutOwner(id){

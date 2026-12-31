@@ -21,7 +21,7 @@ const scoutLiveViews=(()=>{
     plugin:'Plugins',organization:'Organizations',organisations:'Organizations',
     'task list':'Tasks','to dos':'Tasks','to-dos':'Tasks',doc:'Docs',document:'Docs',sheet:'Sheets',
     spreadsheet:'Sheets',presentation:'Slides',file:'Files',folder:'Files',form:'Forms',drawing:'Drawings',
-    database:'Databases',snippet:'Snippets',pdf:'PDFs',recents:'Space','shared files':'Shared',
+    database:'Databases',chart:'Charts',slide:'Slides',snippet:'Snippets',pdf:'PDFs',recents:'Space','shared files':'Shared',
     'starred files':'Starred','chat history':'Chats','c r m':'CRM'};
   const destinations=new Map([...names.map(name=>[name.toLowerCase(),name]),...Object.entries(aliases)]);
   // Only match the names of known sections in questions. Singular nouns
@@ -175,7 +175,7 @@ const scoutLiveViews=(()=>{
 
   function create({dialog,surface,stage,pointer,closeButton,signal,change,interact,discarded}){
     const frames=new Map();
-    let active=[],recent=[],previous=[],displayed=[],promoted;
+    let active=[],recent=[],previous=[],displayed=[],promoted,suspended=false;
     const header=dialog.querySelector('header');
     const options=dialog.querySelector('.voice-options');
     const modes=dialog.querySelector('#voice-views');
@@ -234,7 +234,7 @@ const scoutLiveViews=(()=>{
       if(!panel.hidden && !panel.contains(e.target))toggle(false);
     },{signal});
     function resize(){
-      if(!active.length || surface.hidden)return;
+      if(!active.length || surface.hidden || suspended)return;
       const w=surface.clientWidth,h=surface.clientHeight;
       // Never scale a page down. On narrow displays show a subset, keeping
       // every other page in the picker, with its document still mounted.
@@ -278,7 +278,7 @@ const scoutLiveViews=(()=>{
         const doc=frame.contentDocument,win=frame.contentWindow;
         win.synchronousTheme?.follow(window.synchronousTheme.preference,true);
         for(const type of ['pointerdown','keydown','wheel','touchstart']){
-          doc.addEventListener(type,()=>{toggle(false);interact(name);},{capture:true,passive:true});
+          doc.addEventListener(type,event=>{toggle(false);interact(name,event);},{capture:true,passive:true});
         }
         win.installScoutPane?.(name);
       });
@@ -288,7 +288,9 @@ const scoutLiveViews=(()=>{
     }
     function protectedPage(frame){
       const doc=frame.contentDocument;
-      return doc?.querySelector('dialog[open],.mail-inline-compose:not([hidden]) form,[contenteditable=true]:focus') ||
+      const editor=doc?.defaultView?.scoutEditorHere?.();
+      return editor?.dirty?.() || editor?.busy?.() || editor?.isNew?.() ||
+        doc?.querySelector('dialog[open],.mail-inline-compose:not([hidden]) form,[contenteditable=true]:focus') ||
         doc?.activeElement?.matches('input:not([type=search]),textarea');
     }
     function remove(key){
@@ -298,6 +300,7 @@ const scoutLiveViews=(()=>{
     }
     function clear(discard){
       toggle(false);
+      suspended=false;
       size.disconnect();
       surface.hidden=true;
       closeButton.remove();switcher.remove();panel.remove();
@@ -346,9 +349,32 @@ const scoutLiveViews=(()=>{
       if(active.length===limit)return capacity;
       return apply({views:initial?.kind==='folder'?['Mail']:['Mail',...active]},initial);
     }
-    return {clear,apply,ensureMail,get mail(){return frames.get('Mail');},
-      visible:name=>displayed.includes(name),get open(){return active.length>0;},
+    // A minimized call keeps its existing documents and editors. No hidden
+    // pane is eligible for automation, nor can it receive user input.
+    function suspend(){
+      if(!active.length || suspended)return;
+      suspended=true;
+      toggle(false);
+      size.disconnect();
+      surface.hidden=true;
+      closeButton.remove();switcher.remove();panel.remove();
+      dialog.removeAttribute('data-live-mail');
+    }
+    function resume(){
+      if(!suspended)return;
+      suspended=false;
+      apply({views:active});
+    }
+    function reveal(name){
+      if(!active.includes(name) || suspended)return false;
+      if(!displayed.includes(name)){promoted=name;resize();}
+      return displayed.includes(name);
+    }
+    return {clear,apply,ensureMail,suspend,resume,reveal,
+      get active(){return active.slice();},get displayed(){return suspended?[]:displayed.slice();},
+      get suspended(){return suspended;},frame:name=>frames.get(name),get mail(){return frames.get('Mail');},
+      visible:name=>!suspended && displayed.includes(name),get open(){return active.length>0;},
       parse:text=>plan(text,active,recent,previous)};
   }
-  return {plan,create};
+  return {plan,create,names:names.slice(),identify:word=>destinations.get(word.toLowerCase())};
 })();

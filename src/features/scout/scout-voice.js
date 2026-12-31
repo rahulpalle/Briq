@@ -470,7 +470,6 @@ window.installScoutVoice=function(logo){
       answer(c,c.deferred.shift())
     }
     const prev=c.displayed
-    c.live?.sync(state)
     if(away && !c.away){
       interrupt(c)
       hidePanel()
@@ -482,6 +481,8 @@ window.installScoutVoice=function(logo){
       if(prev)interrupt(c)
       review(c,decision,!!state.parked)
     }
+    // Apply the new review visibility before an approved control is rechecked.
+    c.live?.sync(state)
     const first=entries[0],steering=work?.directions?.has(first)
     const locked=!!(steering || work?.committing || work?.review || work?.run?.review || first?.upload || first?.inputError)
     if(c.queueWork!==work || c.first!==first || c.count!==entries.length || c.locked!==locked || c.steering!==steering){
@@ -510,7 +511,8 @@ window.installScoutVoice=function(logo){
   function renderView(mode){
     dialog.dataset.view=mode
     const fullscreen=mode==='Fullscreen'
-    if(!fullscreen)active?.live?.close()
+    if(fullscreen)active?.live?.resume()
+    else active?.live?.suspend()
     full.title=full.ariaLabel=fullscreen?'Exit fullscreen':'Fullscreen'
     full.innerHTML=icon(fullscreen?'M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6':'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6')
     for(const item of views.children)item.setAttribute('aria-current',String(item.textContent===mode))

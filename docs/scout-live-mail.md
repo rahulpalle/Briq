@@ -31,7 +31,7 @@ Run `node tests/scout-live-mail-preview.mjs` from the repository with dependenci
 
 ## Layout and limits
 
-Open the arrow next to the fullscreen control at the bottom and choose **Manage views**. Select an open page to move it first, use plus to add another page, or remove a page with its close control. A fifth view prompts for a replacement. Each destination has at most one frame. The additional destinations are Meetings, Notes, Messages, Docs, Sheets, Slides and Files.
+Open the arrow next to the fullscreen control at the bottom and choose **Manage views**. Select an open page to move it first, use plus to add another page, or remove a page with its close control. A fifth view prompts for a replacement. Each destination has at most one frame. The 32 destinations are Mail, CRM, Calendar, Tasks, Meetings, Notes, Messages, Docs, Sheets, Slides, Files, Bots, Skills, Automations, Triggers, Code, Simulations, Organizations, Plugins, Forms, Drawings, Charts, Databases, Activity, Snippets, PDFs, Space, Shared, Starred, Chats, Home and Trash.
 
 The workspace shows two columns when at least 760 CSS pixels are available and two rows when at least 460 pixels of content height are available. A smaller screen retains all selected pages in the picker. The picker highlights the visible pages. Returning to a larger window restores the grid. Captions, typing, and confirmation controls use the footer.
 
@@ -39,13 +39,36 @@ An explicitly closed page may need to reload when reopened. Focusing or rearrang
 
 A request for a comparison can show the named pages and pass the question to the existing agent. The local preview has no reasoning model. Page layout alone neither reads every open page into the model nor adds permission to edit it. Mail keeps its existing voice controls. Other pages use their own controls and the existing agent capabilities.
 
+## Working across panes
+
+| Request | Expected behavior |
+| --- | --- |
+| Search CRM for Noah, then open the first result | Use the native search, move the pointer to the result and open its record. |
+| Show next week in Calendar | Move the current Calendar forward a week. Dates such as 2027-01-08 also work. |
+| Show completed tasks | Choose Completed in the Tasks filter. |
+| Search Bots for research | Filter the native list. “Open that one” opens the highlighted result. |
+| Put this on the left | Move the last active pane to the first position. |
+| Read the visible results | Read up to five visible rows in the focused list. |
+| Plan my day | Open Calendar and Tasks together and pass the entire request to Scout. |
+| Turn this email into a task | Keep Mail visible with Tasks and use the selected email as temporary context. |
+| Stop moving | Interrupt the current navigation. You can also click, type or scroll in a pane to take over. |
+| Try again | Retry the most recent failed single navigation step if safe. A retry never repeats an open, save or send. |
+
+The controls available depend on the page, account and current selection. A page without a visible search field can still locate a matching row in a supported list. Scout can request the labels of visible controls and use Briq’s existing review flow for an action. Each approval is bound to the original pane, page, control and value. If the target changes, Scout stops. A successful control change only verifies the visible state. Saved work is tracked using the native tools’ receipts.
+
+Minimizing a call preserves its panes. Work already running through Scout can continue in the open session. Cursor actions pause, and controls in hidden panes are unavailable. Return to fullscreen to continue. Ending the call releases the panes.
+
 ## Connected environment
 
 Scout needs full workspace reading access for live Mail, and workspace actions enabled for edits. Existing Mail accounts, connection IDs and provider limitations apply. Additional requests such as “Summarize this email”, “Draft an email about the release” and “Make it shorter” use the configured Scout model. New messages with multiple possible sending accounts retain the dictated fields while the user chooses a sender in Mail. Sorting preserves the current query and read filter. The user can also operate the native interface directly. Manual clicks, typing and scrolling stop automated navigation. Actions the user performs directly in Mail use its normal controls.
 
-Each pane uses a same-origin workspace document. Navigation replaces the frame location without adding a page to the parent history. User navigation and model search/receipt events are separate. There is no arbitrary model-driven DOM execution. Only the selected message is passed as transient page context for explicit questions about it. Delivery and mailbox changes from the live controls require a current, single-use confirmation. Changes to the draft, selection, conversation or permission invalidate pending approval. Leaving fullscreen hides open drafts for the rest of the call. Normal Mail recovery applies after hangup. Time-delayed sending has the existing Mail requirement that its page must stay open and online.
+Each pane uses a same-origin workspace document. Navigation replaces the frame location without adding a page to the parent history. User navigation and model search/receipt events are separate. There is no arbitrary model-driven DOM execution. Visible pane names and the selected row title can provide temporary context for follow-up questions. Explicit references to an open email can include the selected message. Delivery and mailbox changes from the live controls require a current, single-use confirmation. Changes to the draft, selection, conversation or permission invalidate pending approval. Returning to fullscreen restores any mounted draft. Normal Mail recovery applies after hangup. Time-delayed sending has the existing Mail requirement that its page must stay open and online.
 
 ## Local verification
+
+- `node tests/scout-live-workflow-plan.cjs` checks contextual requests, multi-step navigation, negative cases and all destination names.
+- `node tests/scout-live-workflows.cjs` exercises the 32 destinations, search, selection, dates, manual scrolling, mobile layouts, resuming and interruption in Chrome.
+- `node tests/scout-live-controls.cjs` drives Scout’s control and workspace tools with a fixture model. It checks approval, changed targets, contextual follow-ups, minimized calls and a saved task and event.
 
 - `node tests/scout-live-layout.cjs` checks named and numbered requests, all ordered layouts of the four core pages, additional destinations and non-layout utterances.
 - `node tests/scout-live-views.cjs` uses local sample records, simulated audio turns, and typed commands in Chrome. It checks transitions, menu navigation, small screens, retained state, the layout cap and permission cleanup. Set `SCOUT_PROOF` to an existing folder for screenshots.
@@ -53,4 +76,4 @@ Each pane uses a same-origin workspace document. Navigation replaces the frame l
 - `npm run test:scout:voice`, `node tests/scout-drafts.cjs` and `node tests/mail-draft-rows.cjs` cover existing flows. Set `CHROME_PATH` when using installed Chrome in place of Playwright Chromium.
 - `node tests/mail-reader-actions.cjs` checks the reader at six widths in both themes. The alignment assertion uses the trailing navigation button because the Scout button now follows the menu. This test change does not alter the toolbar.
 
-The local implementation is based on 8e88333. Before combining with other Scout work, reconcile the session, review, playback and fullscreen hooks in scout-voice.js and assistant.js, then run the browser tests on the combined tree. Real microphones, provider credentials and production infrastructure were not used for verification.
+Browser tests run with sample data on loopback. Provider availability, microphone quality and the interpretation of free-form requests depend on the connected environment.

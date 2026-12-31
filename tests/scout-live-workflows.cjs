@@ -1,0 +1,200 @@
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+const {spawn}=require('node:child_process');
+const {join}=require('node:path');
+async function test(){
+  const preview=spawn(process.execPath,['tests/scout-live-mail-preview.mjs'],{
+    stdio:['ignore','pipe','inherit'],env:{...process.env,PREVIEW_PORT:0}
+  });
+  const errors=[],writes=[];
+  let browser,page,utterance;
+  const shot=async name=>{
+    if(process.env.SCOUT_PROOF)await page.screenshot({path:join(process.env.SCOUT_PROOF,'views-'+name+'.png')});
+  };
+  try{
+    const url=await new Promise((ok,fail)=>{
+      preview.stdout.once('data',d=>ok(String(d).trim()));
+      preview.once('exit',()=>fail(Error('Preview stopped')));
+    });
+    browser=await chromium.launch({channel:'chrome',args:['--mute-audio']});
+    page=await browser.newPage({viewport:{width:1440,height:900},colorScheme:'dark',reducedMotion:'reduce'});
+    page.setDefaultTimeout(15000);
+    page.on('pageerror',e=>{console.error(e.stack);errors.push(e.message);});
+    await page.route('**/*',route=>{
+      const req=route.request(),u=new URL(req.url());
+      if(u.origin!==new URL(url).origin)return route.abort();
+      if(u.pathname==='/api/scout-voice'){
+        const payload=req.postDataJSON();
+        if(payload.audio)return route.fulfill({json:{text:utterance}});
+      }
+      if(u.pathname.startsWith('/api/accounts/')&&req.method()==='POST')writes.push(u.pathname);
+      return route.continue();
+    });
+    await page.addInitScript(()=>{
+      if(self!==top)return;
+      window.AudioWorkletNode=class extends AudioWorkletNode{
+        constructor(...args){super(...args);window.clip=type=>this.port.onmessage({data:{type,audio:new Int16Array(4000)}});}
+      };
+      navigator.mediaDevices.getUserMedia=async()=>new AudioContext().createMediaStreamDestination().stream;
+    });
+    await page.goto(url,{waitUntil:'domcontentloaded',timeout:90000});
+    await page.getByText('Preview fullscreen Mail').waitFor();
+    await page.evaluate(()=>{
+      setWorkspacePreference('assistantActions','true');
+      setWorkspacePreference('assistantContext','workspace');
+      synchronousTheme.set('dark');
+      document.querySelector('#scout-voice header button[style]')?.remove();
+    });
+    const call=page.locator('#scout-voice');
+    const pane=name=>call.locator('iframe[data-scout-view="'+name+'"]').contentFrame();
+    await page.click('#scout-voice-launch');
+    await page.locator('#scout-voice[data-state=Listening]').waitFor();
+    await call.locator('.voice-full').click();
+    await page.locator('#scout-voice[data-view=Fullscreen]').waitFor();
+    const parent=page.url();
+    const type=text=>call.evaluate((d,value)=>{
+      const form=d.querySelector('footer form');form.querySelector('input').value=value;form.requestSubmit();
+    },text);
+    const voice=async text=>{
+      utterance=text;
+      await page.evaluate(()=>{clip('start');clip('end');});
+      await page.waitForFunction(()=>document.querySelector('#scout-voice').dataset.state!=='Transcribing');
+    };
+    const frame=name=>call.locator('iframe[data-scout-view="'+name+'"]');
+    const once=async(text,expected,byVoice=false)=>{
+      await (byVoice?voice:type)(text);
+      await call.locator('.voice-caption').filter({hasText:expected}).waitFor();
+    };
+    const shown=()=>call.locator('iframe[data-scout-view]:visible').evaluateAll(nodes=>
+      nodes.sort((a,b)=>a.style.order-b.style.order).map(n=>n.dataset.scoutView));
+    const show=async(names)=>{
+      await type('Show '+names.join(' and '));
+      await Promise.all(names.map(name=>pane(name).locator('body.scout-pane main').waitFor()));
+      assert.deepEqual(await shown(),names);
+    };
+    const names=await page.evaluate(()=>scoutLiveViews.names);
+    assert.equal(names.length,32);
+    for(let i=0;i<names.length;i+=4){
+      await show(names.slice(i,i+4));
+      await page.waitForFunction(()=>[...document.querySelectorAll('.scout-live iframe:not([hidden])')].every(f=>
+        f.contentDocument?.readyState==='complete' && f.contentWindow.tabNavigationController && f.contentDocument.body.innerText.trim()));
+      assert.equal(page.url(),parent);
+    }
+    console.log('PASS all 32 native destinations opened in groups of four');
+    await show(['Mail','CRM','Calendar','Tasks']);
+    await pane('CRM').locator('.crm-entry').first().waitFor();
+    await once('Search CRM for Noah','Search applied in CRM',true);
+    await pane('CRM').locator('.scout-pointed.crm-entry').filter({hasText:'Noah Park'}).waitFor();
+    await call.locator('.scout-pointer:visible').waitFor();
+    await shot('workflow-four');
+    await type('Scroll Mail to the bottom');
+    await page.waitForFunction(()=>{
+      const doc=document.querySelector('iframe[data-scout-view=Mail]').contentDocument;
+      const area=doc.querySelector('.scout-pointed');
+      return area && area.scrollTop>0 && Math.abs(area.scrollHeight-area.scrollTop-area.clientHeight)<2;
+    });
+    await type('Scroll Mail to the top');
+    await page.waitForFunction(()=>document.querySelector('iframe[data-scout-view=Mail]').contentDocument.querySelector('.scout-pointed')?.scrollTop===0);
+    await once('Read the visible results in CRM','Noah Park');
+    await type('Open that one');
+    await pane('CRM').locator('.crm-detail').filter({hasText:'Noah Park'}).waitFor();
+    await once('Show deals in CRM','CRM · Deals');
+    await once('Show people in CRM','CRM · People');
+    await once('Show next week in calendar','Calendar · 20');
+    const week=await frame('Calendar').evaluate(f=>f.contentDocument.URL);
+    await once('Show previous week in calendar','Calendar · 20');
+    assert.notEqual(await frame('Calendar').evaluate(f=>f.contentDocument.URL),week);
+    await once('Show calendar month view','Calendar · Month');
+    await once('Show calendar agenda view','Calendar · Agenda');
+    await once('Go to 2027-02-30 in Calendar','couldn’t verify that date');
+    await once('Go to today in calendar','Calendar · 20');
+    await once('Search calendar for Product','Search applied in Calendar');
+    await type('Open first event');
+    const popup=pane('Calendar').locator('dialog[open]');
+    await popup.waitFor();
+    await once('Show next week in Calendar','Finish the open dialog');
+    assert.equal(await popup.count(),1);
+    await popup.evaluate(d=>d.close());
+    await once('Try again','Calendar · 20');
+    assert.equal(await frame('Calendar').evaluate(f=>f.contentDocument.URL),week);
+    console.log('PASS CRM selection, Calendar dates, blocked navigation and safe retry');
+    await once('Show active tasks','Tasks · Active');
+    await once('Show all tasks','Tasks · All');
+    await once('Highlight the second task','Review the launch checklist');
+    await once('Select the next one','Share notes with Noah');
+    await once('Select the previous one','Review the launch checklist');
+    await once('Highlight the ninth task','can’t find that result');
+    await once('Search tasks for weekly','Search applied in Tasks');
+    await type('Move this to the left');
+    assert.deepEqual(await shown(),['Tasks','Mail','CRM','Calendar']);
+    await call.locator('.voice-back').click();
+    await call.locator('.voice-restore').waitFor();
+    assert.deepEqual(await shown(),[]);
+    await call.locator('.voice-restore').click();
+    await call.locator('.voice-full').click();
+    await frame('Tasks').waitFor();
+    assert.equal(await pane('Tasks').locator('[placeholder="Search tasks"]').inputValue(),'weekly');
+    await type('Open that one');
+    await pane('Tasks').locator('.task-detail-heading-title').filter({hasText:'Prepare weekly update'}).waitFor();
+    console.log('PASS relative navigation, visible filters, pane ordering and resume');
+    await show(['Bots','Skills']);
+    await once('Search bots for research','Search applied in Bots');
+    await type('Open that one');
+    await page.waitForFunction(()=>document.querySelector('iframe[data-scout-view=Bots]').contentDocument.URL.endsWith('/general-research'));
+    await once('Search skills for meeting','Search applied in Skills');
+    await once('Select the first skill','Meeting notes');
+    await show(['Files','Docs']);
+    await once('Search files for product','Found Product launch');
+    await type('Open first folder');
+    await page.waitForFunction(()=>document.querySelector('iframe[data-scout-view=Files]').contentDocument.URL.endsWith('/project'));
+    await show(['Plugins','Tasks']);
+    await once('Search plugins for Gmail','Search applied in Plugins');
+    await once('Open Tasks then search for weekly then highlight the first result','Prepare weekly update');
+    await type('Open CRM then search for Noah then open the first result');
+    await pane('CRM').locator('.crm-detail').filter({hasText:'Noah Park'}).waitFor();
+    await page.evaluate(()=>synchronousTheme.set('light'));
+    await show(['CRM','Tasks','Bots','Calendar']);
+    await pane('Tasks').locator('html[data-theme=light]').waitFor();
+    await page.setViewportSize({width:390,height:844});
+    await page.waitForFunction(()=>document.querySelectorAll('.scout-live iframe:not([hidden])').length<3);
+    await once('Show calendar month view','Calendar · Month');
+    assert.ok((await shown()).includes('Calendar'));
+    await once('Search bots for research','Search applied in Bots');
+    assert.ok((await shown()).includes('Bots'));
+    await shot('workflow-small');
+    console.log('PASS native Bots, Skills, Files, Plugins, chained operations, mobile promotion');
+    await page.setViewportSize({width:1440,height:900});
+    await show(['Tasks','Calendar']);
+    await once('Clear search in Tasks','Cleared search in Tasks');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await type('Search tasks for never-type-this');
+    await pane('Tasks').locator('input.scout-pointed').waitFor();
+    const bounds=await frame('Tasks').boundingBox();
+    await page.mouse.move(bounds.x+70,bounds.y+150);
+    await page.mouse.wheel(0,30);
+    await call.locator('.scout-pointer').waitFor({state:'hidden'});
+    await page.waitForTimeout(750);
+    assert.equal(await pane('Tasks').locator('[placeholder="Search tasks"]').inputValue(),'');
+    await type('Search tasks for launch');
+    await pane('Tasks').locator('input.scout-pointed').waitFor();
+    await type('Stop moving');
+    await page.waitForTimeout(750);
+    assert.equal(await pane('Tasks').locator('[placeholder="Search tasks"]').inputValue(),'');
+    await page.evaluate(()=>setWorkspacePreference('assistantContext','off'));
+    await frame('Tasks').waitFor({state:'detached'});
+    await once('Open calendar','Entire workspace and current page');
+    assert.deepEqual(await shown(),[]);
+    await call.locator('.end-voice').click();
+    assert.equal(page.url(),parent);
+    assert.deepEqual(errors,[]);
+    assert.deepEqual(writes,[]);
+    console.log('PASS user takeover, stop, revoked access, no account writes or page errors');
+  }catch(error){
+    if(page){
+      console.error(await page.evaluate(()=>[document.querySelector('.voice-caption')?.textContent,...[...document.querySelectorAll('.scout-live iframe')].map(f=>[f.dataset.scoutView,f.hidden,f.contentDocument?.body?.innerText.slice(0,72)])]).catch(()=>null));
+      await shot('failure').catch(()=>{});
+    }
+    throw error;
+  }finally{await browser?.close();preview.kill();}
+}
+test().catch(error=>{console.error(error);process.exitCode=1;});

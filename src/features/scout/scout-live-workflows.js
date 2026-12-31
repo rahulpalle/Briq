@@ -1,0 +1,496 @@
+// Fullscreen Scout. Direct navigation is deliberately a small vocabulary of
+// read-only operations. Anything that can edit data stays with the existing
+// agent tools and their approval flow. Never execute page or model text here.
+const scoutLiveWorkflows=(()=>{
+  const unique=list=>[...new Set(list)];
+  const clean=value=>String(value || '').replace(/\s+/g,' ').trim();
+  const identify=word=>scoutLiveViews.identify(clean(word).replace(/^(?:my|the|our) /i,'').replace(/ (?:pane|view|page|screen)$/i,''));
+  const ordinal=['first','second','third','fourth','fifth','sixth','seventh','eighth','ninth','tenth'];
+  const number=s=>s==='last'?-1:ordinal.includes(s)?ordinal.indexOf(s):/^[1-9]\d?$/.test(s)?Number(s)-1:null;
+  const references=/\b(?:it|this|that|those|these|here|selected|highlighted|current|above|same one)\b(?! (?:morning|afternoon|evening|day|week|month|year)\b)/i;
+  const kinds={contact:'CRM',person:'CRM',deal:'CRM',company:'CRM',event:'Calendar',appointment:'Calendar',
+    conversation:'Messages',channel:'Messages',scenario:'Simulations',issue:'Code',presentation:'Slides'};
+  const sources={calendar:'Calendar',google:'Calendar',microsoft:'Calendar',messages:'Messages',meeting_materials:'Meetings',
+    deals:'CRM',people:'CRM',companies:'CRM',calls:'CRM',tasks:'Tasks',issues:'Code',agents:'Bots',simulations:'Simulations'};
+  const filePages={Doc:'Docs',Sheet:'Sheets',Slide:'Slides',Drawing:'Drawings',Chart:'Charts',Database:'Databases',
+    Snippet:'Snippets',Note:'Notes',PDF:'PDFs',Form:'Forms',Folder:'Files',Chat:'Chats'};
+  const rowSelectors={
+    Mail:'.mailbox-row',Tasks:'.preview-task-row',CRM:'.crm-entry',Calendar:'.fc-list-event,.fc-event:not(.fc-list-event)',
+    Bots:'.agents-open',Skills:'.agents-open',Triggers:'.agents-open',Automations:'.agents-open',
+    Messages:'.message-section-row',Organizations:'.tool-open',Plugins:'.plugin-entry',
+    Meetings:'.meeting-entry-title',
+    Code:'.tool-open,.snippet-row',Simulations:'.tool-open,.scenario-row',
+    Activity:'.activity-entry,.activity-row',Home:'.scout-home-title',
+    Trash:'.space-file-name,.tool-open,.trash-row'
+  };
+  // This map is used for visual context only. It never authorizes a write.
+  const nouns=/\b(?:calendar|calender|availability|agenda|events?|appointments?|meetings?|tasks?|to-dos?|crm|contacts?|deals?|sales pipeline|companies|inbox|mail|emails?|gmail|outlook|bots?|agents?|automations?|triggers?|skills?|messages|docs?|documents?|sheets?|spreadsheets?|slides|presentations?|notes?|files?|folders?|forms?|drawings?|charts?|databases?|snippets?|pdfs?|organizations?|simulations?|scenarios?|plugins?|issues?)\b/gi;
+  function infer(input){
+    const text=clean(input).toLowerCase();
+    if(!/^(?:(?:hey )?scout[ ,]+|please |(?:can|could|would|will) (?:you|u) )*(?:plan|organize|prepare|schedule|book|reschedule|take|check|review|read|look up|go over|go through|show|compare|find|search|list|create|make|add|update|set up|draft|write|summari[sz]e|what|when|which|how many|move|turn|use|build|open)\b/.test(text) ||
+       /\b(?:except|without|do not|don['’]t|never|no screens?|chat only)\b/.test(text))return [];
+    // Don't interpret a message body, quoted content or file title as a command.
+    const command=text.split(/\b(?:saying|subject|body|titled|named|called|containing|about)\b|["“]|https?:/)[0];
+    if(/^(?:search|find|filter|look up) (?:in )?(?:my )?(?:mail|emails?|inbox|gmail|outlook) (?:for|from|about) /i.test(command))return [];
+    const targets=unique((command.match(nouns)||[]).map(noun=>({
+      availability:'Calendar',events:'Calendar',appointments:'Calendar',contacts:'CRM',deals:'CRM',
+      'sales pipeline':'CRM',companies:'CRM',gmail:'Mail',outlook:'Mail',scenarios:'Simulations',issues:'Code',
+      'to-do':'Tasks','to-dos':'Tasks'
+    })[noun] || kinds[noun] || identify(noun)).filter(Boolean));
+    if(/\b(?:plan|organize|prepare)(?: for)? (?:my |the )?(?:day|week|tomorrow)\b/.test(command))
+      return unique([...targets,'Calendar','Tasks']);
+    if(/\b(?:schedule|book|reschedule) (?:a |an |the )?(?:meeting|call)\b/.test(command))return unique(['Calendar',...targets.filter(n=>n!=='Meetings')]);
+    return targets;
+  }
+  function parse(input,focus){
+    let s=clean(input).replace(/[.!?]+$/,'').replace(/[, ]+please$/i,'')
+      .replace(/^(?:(?:hey[ ,]+)?scout[ ,]+|(?:ok(?:ay)?|please|now|then|and then|next,)[ ,]+|(?:can|would|could|will) (?:you|u) )+/i,'');
+    const relative=/ (?:in (?:a )?split[- ]?(?:screen|view)|next to it|beside it|alongside it|side by side)$/i.test(s);
+    s=s.replace(/ (?:in (?:a )?split[- ]?(?:screen|view)|next to it|beside it|alongside it|side by side)$/i,'');
+    if(/^(?:next|previous)(?: one| item| result)?$/i.test(s))s='open '+s;
+    const op=(name,kind,args={})=>name && (name!=='Mail' || kind==='scroll')?{name,kind,relative,...args}:null;
+    let m;
+    if((m=/^(?:search|filter|find in|look in) (?:in )?(.+?) (?:for|by|to) (.+)$/i.exec(s)) && identify(m[1]))
+      return op(identify(m[1]),'search',{term:m[2]});
+    if((m=/^(?:search(?: for)?|find|look up|locate) (.+) (?:in|on|across) (.+)$/i.exec(s)) && identify(m[2]))
+      return op(identify(m[2]),'search',{term:m[1]});
+    if((m=/^(?:search for|find|look up) (.+)$/i.exec(s)) && !/\b(?:in|and|then|from|my|emails?|unread|available|time|availability)\b/i.test(m[1]))
+      return op(focus,'search',{term:m[1]});
+    if((m=/^clear (?:the )?(?:(.+?) )?(?:search|filter)(?: (?:in|on) (.+))?$/i.exec(s)))
+      return op(m[1]||m[2]?identify(m[1]||m[2]):focus,'search',{term:''});
+    if((m=/^(?:scroll|page)(?: (.+?))? (up|down|to (?:the )?(?:top|bottom))(?: (?:in|on) (.+))?$/i.exec(s)))
+      return op(m[1]||m[3]?identify(m[1]||m[3]):focus,'scroll',{direction:m[2].toLowerCase()});
+    if((m=/^(?:show|open|switch to|go to|set|change|view|use) (?:my |the )?(?:(crm|tasks?|calendar|calender)(?: view)? (?:to )?)?(people|companies|deals|calls|contacts|day|week|month|year|agenda|stream|pinned|starred|queue|active|completed|backlog|open|today|upcoming|my|all)(?: view)?(?: (?:in |on )?(?:my |the )?(crm|calendar|calender|tasks?))?$/i.exec(s))){
+      let name=identify(m[1]||m[3]||'') || focus,value=m[2].toLowerCase();
+      if(!m[1] && !m[3] && /^(deals|companies|calls|people|contacts)$/.test(value))name='CRM';
+      if(name==='CRM' && /^(people|contacts|companies|deals|calls)$/.test(value))return op(name,'filter',{value:value==='contacts'?'people':value});
+      if(name==='Tasks' && /^(stream|pinned|starred|queue|active|completed|backlog|open|today|upcoming|my|all)$/.test(value))
+        return op(name,'filter',{value:value==='my'?'my tasks':value});
+      if(name==='Calendar' && /^(day|week|month|year|agenda)$/.test(value))return op(name,'filter',{value});
+    }
+    if((m=/^(?:(?:show|go to|open|move to|take me to|switch to) )?(?:my |the )?(?:(?:calendar|calender)(?: (?:to|for))? )?(today|tomorrow|yesterday|(?:next|previous|last) (?:day|week|month|year)|\d{4}-\d\d-\d\d)(?: (?:on |in )?(?:my |the )?calendar)?$/i.exec(s)) &&
+       (/calend[ae]r/i.test(s) || focus==='Calendar'))return op('Calendar','date',{value:m[1].toLowerCase()});
+    if((m=/^(?:show|read|list)(?: me)? (?:what['’]s visible|the visible (?:items|rows|results)|the results)(?: (?:in|on) (.+))?$/i.exec(s)))
+      return op(m[1]?identify(m[1]):focus,'read');
+    if((m=/^(open|select|highlight|point to|show|read) (?:me )?(?:the |my )?(\w+)(?: (.+?))?(?: (?:in|on|from) (?:the |my )?(.+))?$/i.exec(s.toLowerCase()))){
+      const [,verb,index,noun='',page]=m;
+      const item=/^(?:one|it|item|result|row|entry|that one|this one|selected one|highlighted one)?$/.test(noun);
+      const name=page?identify(page):item?focus:kinds[noun]||identify(noun);
+      if(page && !item && number(index)!=null)return null;
+      if(number(index)!=null || /^(this|that|it|selected|highlighted|next|previous)$/.test(index))
+        return op(name,'item',{index,verb});
+    }
+    if((m=/^(open|select|highlight|point to) (.+?) (?:in|on|from) (.+)$/i.exec(s)) && identify(m[3]))
+      return op(identify(m[3]),'item',{term:m[2],verb:m[1].toLowerCase()});
+    return null;
+  }
+
+  const visible=node=>!!node?.isConnected && !!node.getClientRects().length &&
+    !node.closest('[hidden],[aria-hidden=true],[inert]') && node.checkVisibility({checkVisibilityCSS:true});
+  const textOf=node=>clean(node?.getAttribute('aria-label') || node?.title || node?.innerText).slice(0,160);
+  const rows=(root,name)=>Array.from(root.querySelectorAll(rowSelectors[name] || '.space-file-name')).filter(visible);
+  const wait=ms=>new Promise(done=>setTimeout(done,ms));
+  function fail(userNotice){throw Object.assign(Error(userNotice),{userNotice});}
+  function create({views,point,status,canRead,signal}){
+    let last,selection,failed,controller,revision=0,following;
+    const focus=()=>views.active.includes(last)?last:views.displayed[0];
+    const cancel=()=>{
+      controller?.abort();
+      controller=null;
+    };
+    function reset(){
+      cancel();revision++;last=selection=failed=following=null;
+    }
+    function interact(name,event){
+      cancel();revision++;following=failed=selection=null;
+      if(!views.visible(name))return;
+      last=name;
+      if(name==='Mail')return;
+      const target=event?.target?.closest?.(rowSelectors[name] || '.space-file-name');
+      if(target && visible(target))remember(name,target);
+    }
+    function remember(name,node){
+      last=name;
+      selection={name,node,doc:node.ownerDocument,title:textOf(node),url:node.ownerDocument.URL};
+    }
+    function current(){
+      if(!selection || !views.visible(selection.name) || views.frame(selection.name)?.contentDocument!==selection.doc ||
+         selection.doc.URL!==selection.url || (!selection.open && (!visible(selection.node) || textOf(selection.node)!==selection.title)))return;
+      return selection;
+    }
+    function plan(input){
+      const active=views.active;
+      if(/^(?:retry|try (?:that )?again)[.!]?$/i.test(input.trim()) && failed)return failed;
+      if(/^(?:stop|pause|cancel|let me take over|i['’]ll take over)(?: (?:moving|scrolling|navigating))?[.!]?$/i.test(input.trim()) && active.length)
+        return {stop:true};
+      const direction=/^(?:move|put|make|bring) (?:this|it|that|this one|that one|this pane|this view) (?:on |to )?(?:the )?(left|right|first|main|last|primary|front|second|third|fourth)(?: view| side| pane)?[.!]?$/i.exec(input.trim());
+      if(direction && focus()){
+        const key=focus(),order=active.filter(n=>n!==key),where=direction[1].toLowerCase();
+        const index=['last','right'].includes(where)?order.length:Math.max(0,ordinal.indexOf(where));
+        order.splice(index,0,key);
+        return {views:order};
+      }
+      // Only run a sequence locally if every clause is a navigation operation.
+      // An actual task must go to the ordinary agent as one complete request.
+      if(/^(?:subject|body|type|write|say|append|message|recipient|reply|draft|edit|send|confirm|save|delete|archive)\b/i.test(input.trim()))return;
+      const parts=clean(input).split(/(?:[,.;]? (?:and )?then |,? and (?=(?:open|select|highlight|search|scroll|find|switch to|point to) ))/i);
+      if(parts.length>8 || parts.some(x=>!x))return;
+      let name=focus();
+      const actions=[];
+      for(const part of parts){
+        let action=parse(part,name);
+        if(!action && parts.length>1){
+          const m=/^(?:open|show|add|bring up) (.+?)(?: in (?:a )?split[- ]?(?:view|screen))?$/i.exec(part);
+          const app=m && identify(m[1]);
+          if(app)action={name:app,kind:'view',relative:/^add |split[- ]?(?:view|screen)/i.test(part)};
+        }
+        if(!action)return;
+        if(action.kind==='search' && (action.term.length>240 || /\b(?:and then|and (?:send|email|make|call|write|add|message|book|open|update|review|read|check|show|list|compare|change)|send|delete|approve|draft|create|schedule|summari[sz]e)\b/i.test(action.term)))return;
+        name=action.name;
+        actions.push(action);
+      }
+      if(actions.every(a=>a.kind==='view'))return;
+      const targets=unique(actions.map(a=>a.name));
+      const preserve=actions.some(a=>a.relative) || (targets.length===1 && active.includes(targets[0]));
+      return {views:preserve?unique([...active,...targets]):targets,actions};
+    }
+    function suggest(input,layout){
+      if(layout?.notice)return layout;
+      // "Add a task" needs the agent. "Add Tasks" is a layout command.
+      if(/^add (?:a |an |new )(?:new )?(?:task|event|contact|document|note|bot|agent|automation|trigger|folder|sheet|form|chart|drawing|database|snippet)\b/i.test(input.trim()))
+        layout=null;
+      if(layout && !layout.review)return layout;
+      const targets=infer(input);
+      const prior=references.test(input)?current()?.name || focus():null;
+      if(!layout && !targets.length)return;
+      if(!prior && targets.length<2 && layout)return layout;
+      if(!layout && targets.length===1 && targets[0]==='Mail')return layout;
+      if(!prior && !layout && targets.length===1 && !/^(?:(?:please|hey scout,?|can you|could you) )*(?:plan|organize|schedule|book|check|review|go over|list|summari[sz]e|create|make|update|set up|turn|move|build|add (?:a |an |new ))\b/i.test(input.trim()))return layout;
+      const pages=unique([...(prior?[prior]:[]),...(layout?.views||[]),...targets]);
+      return pages.length>4?{notice:'Up to four views fit at once. Which four should I use?'}:{views:pages,review:true};
+    }
+    async function ready(name,check){
+      if(!views.reveal(name))fail('Bring '+name+' into view first.');
+      const frame=views.frame(name);
+      const until=Date.now()+12000;
+      while(Date.now()<until){
+        check();
+        const doc=frame.contentDocument;
+        if(!doc)fail('I can only use Briq pages in the call.');
+        const root=doc.querySelector('body.scout-pane main');
+        if(root && doc.readyState!=='loading' && visible(root) && frame.contentWindow.tabNavigationController){
+          if(doc.querySelector('dialog[open]'))fail('Finish the open dialog in '+name+' first.');
+          return {frame,root,doc};
+        }
+        await wait(60);
+      }
+      fail(name+' is still loading. Say “try again” once it opens.');
+    }
+    async function perform(action,check){
+      const {name,kind}=action;
+      const {frame,root,doc}=await ready(name,check);
+      const valid=()=>{
+        check();
+        if(!views.visible(name) || frame.contentDocument!==doc || !visible(root) || doc.querySelector('dialog[open]'))
+          fail('The '+name+' page changed. Please repeat your request.');
+      };
+      const aim=async(node,click=false)=>{
+        if(!visible(node))fail('That control is unavailable in '+name+'.');
+        await point(node,valid,click,frame);
+        valid();
+      };
+      last=name;
+      if(kind==='view')return;
+      if(kind==='scroll'){
+        const inside=rows(root,name)[0];
+        const scrollable=el=>el.scrollHeight>el.clientHeight+1 && /auto|scroll/.test(doc.defaultView.getComputedStyle(el).overflowY);
+        let area=inside;
+        while(area && !scrollable(area))area=area.parentElement;
+        area=area || [root,...root.querySelectorAll('*')].filter(el=>visible(el)&&scrollable(el))
+          .sort((a,b)=>b.clientHeight*b.clientWidth-a.clientHeight*a.clientWidth)[0] || doc.scrollingElement;
+        if(!area || area.scrollHeight<=area.clientHeight+1)fail('Everything fits in '+name+'.');
+        const d=action.direction,old=area.scrollTop;
+        const top=d.endsWith('top')?0:d.endsWith('bottom')?area.scrollHeight:old+area.clientHeight*(d==='up'?-.78:.78);
+        await point(area,valid,false,frame,false);
+        valid();
+        area.scrollTo({top,behavior:'instant'});
+        if(old===area.scrollTop)return 'Already at the edge of '+name+'.';
+        return '';
+      }
+      if(kind==='filter'){
+        const control=root.querySelector(({CRM:'select[aria-label="CRM collection"]',Tasks:'select[aria-label="Show tasks"]',
+          Calendar:'select[aria-label="Calendar view"]'})[name]);
+        const option=Array.from(control?.options||[]).find(o=>!o.disabled && o.text.trim().toLowerCase()===action.value);
+        if(!option)fail('That view is unavailable in '+name+'.');
+        await aim(control.closest('.pane-location') || control,true);
+        control.value=option.value;
+        control.dispatchEvent(new doc.defaultView.Event('change',{bubbles:true}));
+        await wait(125);check();
+        const selected=root.querySelector('select[aria-label="'+control.ariaLabel+'"]')?.selectedOptions[0];
+        if(selected?.text!==option.text)fail('I couldn’t verify that view in '+name+'.');
+        selection=null;
+        return name+' · '+option.text;
+      }
+      if(kind==='date'){
+        const bar=root.querySelector('.calendar-controls');
+        await aim(bar,true);
+        const date=doc.defaultView.scoutCalendarDate?.(action.value);
+        if(!date)fail('I couldn’t verify that date. Try YYYY-MM-DD.');
+        selection=null;
+        return 'Calendar · '+date;
+      }
+      if(kind==='search'){
+        const buttons=[...root.querySelectorAll('button[aria-controls^="file-library-search-"],button.automation-icon,button.plugin-search-toggle')].filter(el=>visible(el) &&
+          /^(?:search (?:this )?|find an event)/i.test(el.ariaLabel) && !el.closest('dialog,[popover]'));
+        const inputEl=()=>[...root.querySelectorAll('.page-search-row input[type=search],input.automation-search,input.plugin-search,#plugin-search')].find(el=>visible(el) &&
+          !el.closest('dialog,[popover],#editor,.scout-home-page') && /search|find/i.test(el.placeholder || el.ariaLabel));
+        let field=inputEl();
+        if(!field && buttons.length===1){
+          await aim(buttons[0],true);
+          buttons[0].click();
+          await wait(90);valid();
+          field=inputEl();
+        }
+        selection=null;
+        if(field){
+          await aim(field);
+          const value=action.term;
+          const input=part=>{
+            valid();
+            if(!visible(field)||field.disabled||field.readOnly)fail('Search is no longer available.');
+            field.value=part;
+            field.dispatchEvent(new doc.defaultView.Event('input',{bubbles:true}));
+          };
+          // Emit partial values only for local filters, never remote searches.
+          if(['Tasks','CRM','Bots','Skills','Automations','Triggers'].includes(name) && !reducedMotion()){
+            const chars=Array.from(value);
+            for(let i=1;i<chars.length;i+=Math.ceil(chars.length/16)){input(chars.slice(0,i).join(''));await wait(32);}
+          }
+          input(value);
+          await wait(220);valid();
+          if(!visible(field) || field.value!==value)fail('The search changed. Please try again.');
+          const first=rows(root,name)[0];
+          if(value && first){
+            const title=textOf(first);
+            await aim(first);
+            if(rows(root,name)[0]!==first || textOf(first)!==title)fail('The search results changed. Choose a result again.');
+            remember(name,first);
+          }
+          return value?'Search applied in '+name+'.':'Cleared search in '+name+'.';
+        }
+        if(!action.term)fail('There’s no open search in '+name+'.');
+        const match=rows(root,name).find(item=>textOf(item).toLowerCase().includes(action.term.toLowerCase()));
+        if(!match)fail('I couldn’t find that in the visible '+name+' list.');
+        await aim(match);remember(name,match);
+        return 'Found '+textOf(match)+' in '+name+'.';
+      }
+      const list=rows(root,name);
+      if(!list.length)fail('There are no available rows in '+name+'.');
+      if(kind==='read'){
+        const items=list.filter(el=>{const r=el.getBoundingClientRect();return r.top<frame.clientHeight && r.bottom>0;}).slice(0,5);
+        if(!items.length)fail('There are no visible rows in '+name+'.');
+        await aim(items[0]);remember(name,items[0]);
+        return items.map(textOf).join('. ');
+      }
+      const {term,index,verb}=action;
+      const prior=current();
+      let at=number(index);
+      if(term){
+        const matches=list.filter(el=>textOf(el).toLowerCase().includes(term.toLowerCase()));
+        if(matches.length>1)fail('Several results match in '+name+'. Which number?');
+        at=list.indexOf(matches[0]);
+      }else if(at===-1)at=list.length-1;
+      else if(at===null){
+        if(prior?.name!==name || !list.includes(prior.node))fail('Select a result in '+name+' first.');
+        at=list.indexOf(prior.node)+(index==='next'?1:index==='previous'?-1:0);
+      }
+      const node=list[at];
+      if(!node)fail('I can’t find that result in '+name+'.');
+      const label=textOf(node);
+      const open=verb==='open';
+      await aim(node,open);
+      if(textOf(node)!==label || rows(root,name)[at]!==node)fail('The list changed. Choose the item again.');
+      remember(name,node);
+      if(open){
+        // Only the native record opener may be dispatched. Never click another
+        // button (Run, Join, Delete, Send...) based on its text or position.
+        const item=node.matches('.fc-list-event')?node.querySelector('.fc-list-event-title a'):node;
+        if(!item || name==='Home' || item.closest('form') || item.matches('a[href],:disabled') ||
+          item.closest('a[href]') || !item.matches('button.crm-entry,button.preview-task-row,button.agents-open,button.message-section-row,button.tool-open,button.space-file-name,button.plugin-entry,button.meeting-entry-title,.fc-event,.fc-list-event-title a'))
+          fail('I highlighted it. Open this item manually to continue.');
+        const before=doc.URL;
+        item.click();
+        await wait(225);check();
+        if(frame.contentDocument!==doc || doc.URL!==before || !visible(node) ||
+           doc.querySelector('dialog[open],.crm-detail,.task-detail-layout,.conversation-open') || node.getAttribute('aria-current')==='true'){
+          selection={name,node,doc,title:label,url:doc.URL,open:true};
+          return '';
+        }
+        fail('I selected '+label+' but couldn’t verify it opened.');
+      }
+      return label;
+    }
+    function reducedMotion(){return window.matchMedia('(prefers-reduced-motion: reduce)').matches;}
+
+    function execute(plan,say){
+      cancel();
+      const job=controller=new AbortController();
+      const check=()=>{
+        if(job.signal.aborted || signal.aborted || !canRead())throw new DOMException('Interrupted','AbortError');
+      };
+      failed=null;
+      (async()=>{
+        let line;
+        for(const action of plan.actions){
+          check();
+          line=await perform(action,check);
+        }
+        check();
+        if(line)await say(line);
+        else status('');
+      })().catch(error=>{
+        if(job.signal.aborted || signal.aborted || error.name==='AbortError')return;
+        // Retrying is limited to a single non-mutating navigation step.
+        const action=plan.actions.at(-1);
+        if(plan.actions.length===1 && action.verb!=='open')failed=plan;
+        status(error.userNotice || 'The page changed. Please choose the item again.');
+      }).finally(()=>{if(controller===job)controller=null;});
+    }
+    function follow(input){
+      // A new user turn, manual input or a closed call invalidates this bridge.
+      // Only transient titles and pane names cross the chat boundary.
+      failed=null;
+      const stamp=++revision;
+      const valid=()=>revision===stamp && !signal.aborted && canRead();
+      const selected=references.test(input)?current():null;
+      const apps=views.displayed;
+      const context=()=>{
+        if(!valid() || !apps.length)return;
+        const item=selected && current()===selected?{pane:selected.name,title:selected.title}:undefined;
+        return {pageLabel:'Scout call · '+apps.join(', '),text:JSON.stringify({visiblePanes:apps,selectedItem:item})};
+      };
+      function targets(){
+        if(!valid())return [];
+        return views.displayed.flatMap(name=>{
+          const frame=views.frame(name),doc=frame?.contentDocument;
+          if(!doc || !visible(frame) || !doc.body?.classList.contains('scout-pane') ||
+             doc.querySelector('dialog[open]') || name==='Home')return [];
+          const owner=frame.contentWindow;
+          // Editors and email delivery use their dedicated typed tools.
+          if(owner.scoutEditorHere?.())return [];
+          const root=doc.querySelector('#workspace-content');
+          if(!visible(root))return [];
+          return [{name,root,owner,url:doc.URL,frame}];
+        });
+      }
+      async function indicate(target,node,click){
+        const check=()=>{
+          if(!valid() || !targets().some(t=>t.frame===target.frame && t.root===target.root && t.url===target.url) || !visible(node))
+            throw Error('The call view changed. Select the control again.');
+        };
+        check();
+        await point(node,check,click,target.frame);
+        check();
+        last=target.name;
+      }
+      // Follow verified native tool results. Data can only select predefined
+      // routes and highlight existing rows. It can never trigger a click.
+      const pending=new Map();
+      let painting=false;
+      async function flush(){
+        if(painting || !valid())return;
+        painting=true;
+        try{
+          while(pending.size && valid()){
+            const [name,data]=pending.entries().next().value;
+            if(!views.active.includes(name)){
+              if(views.active.length>=4 || views.apply({views:[...views.active,name]})){pending.delete(name);continue;}
+            }
+            const check=()=>{if(!valid())throw new Error('View changed');};
+            const pane=await ready(name,check).catch(()=>null);
+            check();
+            if(pending.get(name)!==data)continue;
+            pending.delete(name);
+            if(!pane)continue;
+            const {root,doc,frame}=pane;
+            if(data.day && name==='Calendar' && /^\d{4}-\d\d-\d\d$/.test(data.day))
+              doc.defaultView.scoutCalendarDate?.(data.day);
+            if(data.section && name==='CRM'){
+              const menu=root.querySelector('select[aria-label="CRM collection"]');
+              if(menu && Array.from(menu.options).some(o=>o.value===data.section) && menu.value!==data.section){
+                menu.value=data.section;
+                menu.dispatchEvent(new doc.defaultView.Event('change',{bubbles:true}));
+              }
+            }
+            await wait(125);check();
+            const title=clean(data.title).toLowerCase();
+            const matches=el=>data.taskId?el.closest('[data-task-id]')?.dataset.taskId===data.taskId:
+              title && textOf(el).toLowerCase().includes(title);
+            let item=rows(root,name).find(matches);
+            if(!item && data.taskId && name==='Tasks' && !doc.querySelector('dialog[open],.task-detail-layout')){
+              // A newly saved task can be hidden by a previous section filter.
+              // Switch the list, without changing the chosen account.
+              const picker=root.querySelector('.pane-location select[aria-label="Show tasks"]');
+              if(visible(picker) && !['All','Stream'].includes(picker.value)){
+                picker.value='All';
+                picker.dispatchEvent(new doc.defaultView.Event('change',{bubbles:true}));
+                await wait(100);check();
+                item=rows(root,name).find(matches);
+              }
+            }
+            const node=item || root.querySelector('.pane-name,.agents-bar,.tool-header,h1,h2') || rows(root,name)[0];
+            if(visible(node) && views.visible(name)){
+              await point(node,check,false,frame);
+              last=name;
+              if(item)remember(name,item);
+            }
+          }
+        }catch{
+          // Display failures must not retry or change the underlying action.
+          if(valid())pending.clear();
+        }finally{painting=false;}
+      }
+      function step(action,result){
+        if(stamp!==revision || signal.aborted || !result || result.error)return;
+        const target=result?.appTarget || result?.notificationTarget;
+        const source=action?.source || result?.source;
+        const name=sources[source] || (target?.type==='Plugin'?'Plugins':target?.type) ||
+          ({'Completed agent creation':'Bots','Completed CRM stage change':'CRM'})[action];
+        const add=(page,data)=>{
+          if(page!=='Mail' && scoutLiveViews.names.includes(page))pending.set(page,data);
+        };
+        if(name)add(name,{section:target?.section || ({deals:'deal',people:'person',companies:'company',calls:'call'})[source],
+          day:target?.day,title:result?.items?.[0]?.name || result?.items?.[0]?.title || target?.label});
+        for(const item of Array.isArray(result.outputs)?result.outputs:[]){
+          if(item?.type==='Folder' && views.active.includes('Tasks'))continue;
+          add(filePages[item?.type] || (item?.when?'Calendar':null),{title:item?.name || item?.title,day:typeof item?.when==='string'?item.when.slice(0,10):null});
+        }
+        if(pending.size)void flush();
+      }
+      function committed(plan){
+        if(stamp!==revision || signal.aborted)return;
+        const outputs=[...plan.records,...plan.calendar.values()].filter(r=>r?.type==='event'||r?.type==='meeting');
+        for(const link of plan.links){
+          if(link.record)continue;
+          const file=plan.files.find(f=>f.id===link.id);
+          if(link.taskId || link.showTasks){
+            const task=file?.tasks?.find(t=>link.taskId?t.id===link.taskId:plan.createdIds.has(t.id));
+            pending.set('Tasks',{title:task?.title,taskId:task?.id});
+          }else if(file)outputs.push({type:file.type,name:file.name});
+        }
+        step('commit',{outputs});
+      }
+      // A visual follow-up can never change the outcome of an agent save.
+      const visual=fn=>(...args)=>{
+        try{fn(...args);}catch{pending.clear();}
+      };
+      following={get panes(){return !!apps.length || !!views.active.length;},context,targets,indicate,
+        step:visual(step),committed:visual(committed),flush};
+      return following;
+    }
+    return {plan,suggest,execute,interact,cancel,reset,follow,focus,
+      changed(name){revision++;following=null;failed=null;if(name)last=name;},
+      resume(){void following?.flush();}};
+  }
+  return {parse,infer,create};
+})();

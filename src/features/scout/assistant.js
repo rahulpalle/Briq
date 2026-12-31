@@ -1944,6 +1944,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     if(list.length<12 && text!==list.at(-1))list.push(text);
   };
   const recordStep=(action,value,saved=false)=>{
+    request.submission?.voice?.live?.step(action,value);
     if(request.run && action!=='Plan' && !value?.error)request.run.evidence=true;
     if(action==='Completed workspace actions')milestone('Saved workspace changes');
     if(action==='Completed edit')milestone('Saved the edit');
@@ -3103,6 +3104,7 @@ function createScoutVoiceSession(signal,onReply,onPreview){
       if(signal.aborted || entry.voice.cancelled)return;
       promptId=entry.voice.promptId;
       const reply=promptId && assistantConversation(id)?.content.findLast(m=>m.replyTo===promptId);
+      if(here() && reply)entry.voice.live?.step('reply',reply);
       if(here())onReply((reply && entry.voice.mailDraft?.(reply)) || reply || {text:$('assistant-status').textContent || 'Check the chat for the status of this request.'});
     }catch{
       if(!signal.aborted)onReply({text:'I couldn’t finish that request. Please try again.'});
@@ -3211,7 +3213,7 @@ function createScoutVoiceSession(signal,onReply,onPreview){
       if(!decision.ready)return 'Finish editing the draft before continuing.';
       if(work && !holdScoutReview(work))return 'Confirm or cancel the current action first.';
     }
-    const entry=captureScoutTurn(prompt,{signal,start,onPreview,mailEvent:atStart?.mailEvent,mailPage:atStart?.mailPage,mailDraft:atStart?.mailDraft});
+    const entry=captureScoutTurn(prompt,{signal,start,onPreview,live:atStart?.live,mailEvent:atStart?.mailEvent,mailPage:atStart?.mailPage,mailDraft:atStart?.mailDraft});
     // Follow-ups inherit saved conversation context, not another copy of
     // attachments still sitting in the text composer.
     if(work || parked){entry.attachments=new Map();entry.upload=null;}
@@ -3370,6 +3372,10 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   const readingMode = assistantReadingMode();
   const useSelection=readingMode==='selection';
   let scope = assistantScope();
+  if(scope?.mode==='workspace' && submission.voice?.live){
+    const page=submission.voice.live.context();
+    if(page)scope={...scope,...page,pageSnapshot:undefined};
+  }
   if(scope?.mode==='workspace' && submission.voice?.mailPage){
     const page=submission.voice.mailPage();
     if(page)scope={...scope,...page};
@@ -3915,6 +3921,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
         plan.records.length || plan.calendar.size || plan.openFile ? [] : plan.links);
       request.committing=true;
       commitAssistantActions(plan,assistantConversation(id),request.webCitations,checkpoint);
+      request.submission?.voice?.live?.committed(plan);
       request.checkpoint=checkpoint;
       request.createdIds=plan.createdIds;
       for(const event of [...plan.records,...plan.calendar.values()]){
