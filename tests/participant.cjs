@@ -93,7 +93,9 @@ const assert=require('node:assert/strict');
    await photo(h,'04-sent');
    await chat(h,'@Scout draft a message saying See you Thursday!');
    const msg=p=>p.locator('[data-kind=message]');
-   await Promise.all([g,h].map(p=>msg(p).locator('.ms-send').evaluate(b=>b.click())));
+   // Capture both buttons before either click can finish and remove its peer.
+   const sends=await Promise.all([g,h].map(p=>msg(p).locator('.ms-send').elementHandle()));
+   await Promise.all(sends.map(handle=>handle.evaluate(b=>b.click())));
    for(const p of [h,g,late]){
      await msg(p).getByText('Sent',{exact:true}).waitFor();
      assert.equal(await p.evaluate(()=>meetingChatEntries.filter(e=>e.text==='See you Thursday!').length),1);
