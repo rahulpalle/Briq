@@ -41,6 +41,8 @@ export function researchRequest(question,previous,{addressed,connected}){
   if(!action.test(q)&&!explicit&&!recent.test(q))return;
   const fresh=recent.test(q);
   const factual=fact.test(q);
+  // Definition questions belong in chat unless the speaker asks for a lookup or live figures.
+  if(!explicit&&!fresh&&!factual&&/^what (?:is|was) (?:an?|the meaning of|the definition of)\b/i.test(q))return;
   const namedComparison=/\b(?:vs\.?|versus|compared (?:to|with)|and|between|from \d{4}|over (?:the )?(?:past|last))\b/i.test(q);
   const referencingLocal=/\b(?:this|that|those|these|here|what we|what i|just said|last quarter|discussed|numbers we|the figures|the numbers|the dashboard)\b/i.test(q.replace(/\bthis (?:week|month|year)\b/gi,''));
   const meetingData=/\b(?:q[1-4]|quarter|assigned|discuss|agenda|decision|recap|brainstorm|availability|free|button|landing page|status update|weekdays?|chart type|mockup|workstream|todo|board|to do|expenses?|budget|agenda|costs?|orders|churn|project|proposal|figures|split|split up|options?|metrics|colleagues?|team|kanban|gantt|equation|reminders?)\b|[:$%]/i;

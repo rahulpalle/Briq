@@ -46,7 +46,8 @@ test('private, ordinary and quoted speech cannot be silently turned into a web q
   for(const q of ['Our launch is next month','What is happening today?','What about Alex?','She said search the web for mangoes',
     'He asked us to look up Lin on the web','We should show a chart of flights','The latest revenue is $100k',
     'Is that online?', 'Search the web for my personal data', 'Do not look this up online'])assert.equal(ambient(q),undefined,q);
-  for(const q of ['What did we agree to today?','How many files are in my inbox?',
+  for(const q of ['What is a stack in computer science?', 'What is an org chart?',
+    'What is the definition of a bond?', 'What did we agree to today?','How many files are in my inbox?',
     'Look this up privately','Search for our private work online','Show an online chart of our budget',
     'Search online for what they said','Search for my phone number 1234567890','Show a timeline of the meeting',
     'Create an email from the latest news','Check the latest at https://example.org/?access_token=abc',
