@@ -1,5 +1,6 @@
 import {dashboardSubject,dashboardPrompt,dashboardView} from './dashboard.mjs';
 import {quantity} from './visual-values.mjs';
+import {meetingCalculation} from './meeting-ask.mjs';
 
 // Only a public subject is sent to Scout Chat. Never synthesize a free-text
 // search from a transcript, private browser state or an earlier model answer.
@@ -24,6 +25,7 @@ export function researchRequest(question,previous,{addressed,connected}){
     return {...previous,style:'dashboard',continuation:true};
   }
   const explicit=publicCue.test(q);
+  if(!explicit&&meetingCalculation(q)!==undefined)return;
   const dashboard=dashboardSubject(q);
   const company=/\b(?:public companies|stock|ticker|nasdaq|nyse|annual reports?|filings?|market cap|earnings|share prices?|financial (?:data|dashboard|results|performance|overview)|publicly traded)\b/i.test(q)||
     /\b[A-Z]{2,6}\b/.test(q.replace(/\b(?:KPI|FY|Q[1-4]|USD|EUR|YTD|ARR|EBITDA|EPS|GDP|CRM|ROI)\b/g,''));
