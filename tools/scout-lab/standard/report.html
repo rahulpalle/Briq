@@ -45,7 +45,9 @@ th{font-weight:600;color:#455e60}tr:last-child td{border:0}td:first-child{min-wi
 <p class="fine">The second set uses alternate templates. The replay contains eight previously missed prompts. Audio uses synthesized speech and local Whisper Base followed by Call, with no human microphones. Chat and Call exercise browser turns. Meetings uses the server handler. Each mode runs the same local Qwen3.5 9B Q6 profile.</p><h3>After further fixes</h3>
 <div id="improvements"></div>
 <p id="attribution"></p><div id="final-audio"></div><p id="paired-audio" class="fine"></p>
-<p class="fine">Replayed misses measure regression fixes. The 12 new examples test transfer to different wording, updated quantities, shuffled names and disqualifications. The language diagnostic reruns the first clip from each synthetic speaker, including Spanish, using audio-only language detection. Production transcription was not exercised.</p><div id="misses"></div></section>
+<p class="fine">Replayed misses measure regression fixes. The 12 new examples test transfer to different wording, updated quantities, shuffled names and disqualifications. The language diagnostic reruns the first clip from each synthetic speaker, including Spanish, using audio-only language detection. Production transcription was not exercised.</p><h3>What still failed</h3>
+<p>Three audio questions still missed. A name and ownership phrase changed, “seat” became the letter C, and “debug” became “3D bug”. The last one triggered failed turns in the browser run. A follow-up guard returned a clarification in all three modes on the same transcript. It receives no accuracy credit.</p>
+<details><summary>All misses by round</summary><div id="misses"></div></details></section>
 <section id="scope"><h2>Coverage of the 19 requested benchmarks</h2>
 <p>None of the 19 has a verified end-to-end three-mode lead. Public components and samples below have different denominators and cannot be combined into one accuracy score.</p>
 <div id="tracker"></div></section>
@@ -58,7 +60,7 @@ const el=id=>document.getElementById(id),set=(id,s)=>el(id).innerHTML=s;
 const table=(id,h,rows)=>set(id,'<div class="wrap"><table><thead><tr>'+h.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>');
 const pc=(value,factor=1)=>(value*factor).toFixed(2);
 const result=r=>r.passed+' / '+r.n;
-set('summary',[['86.16%','All required sessions in the top five'],['26.33','ROUGE-1 across 281 queries'],[result(d.compare.speech['call-transcript']),'Initial synthetic audio questions correct']].map(([n,label])=>'<div class="stat"><b>'+n+'</b>'+label+'</div>').join(''));
+set('summary',[['86.16%','All required sessions in the top five'],['26.33','ROUGE-1 across 281 queries'],[result((d.compare.automatic||d.compare.speech)['call-transcript']),'Synthetic audio questions correct after retest']].map(([n,label])=>'<div class="stat"><b>'+n+'</b>'+label+'</div>').join(''));
 const metrics=(id,rows,factor)=>table(id,['Metric','Before','After','Change','95% interval','Improved / worse'],rows.map(([name,m])=>[name,pc(m.before,factor),pc(m.after,factor),pc(m.delta,factor),m.interval.map(v=>pc(v,factor)).join(' to '),m.improved+' / '+m.worse]));
 const p=d.paired,t=p.retrieval.metrics,u=p['test-all'].metrics;
 metrics('retrieval',[['Any in first result (%)',t.any1],['All in top five (%)',t.all5],['All in top ten (%)',t.all10]],100);
@@ -81,7 +83,7 @@ if(d.compare.automatic){
   table('final-audio',['Call evaluation','Correct','Empty or failed turns'],[['First capture',bar(a),a.errors],['Updated recognition and reasoning',bar(b),b.errors]]);
   const gain=a.scores.filter((t,i)=>!t&&b.scores[i]).length;
   const loss=a.scores.filter((t,i)=>t&&!b.scores[i]).length;
-  el('paired-audio').textContent='Across the same 19 prompts, '+gain+' previously missed questions passed and '+loss+' previously correct answers failed. Both recognition and calculation changed. These results cannot isolate either effect.';
+  el('paired-audio').textContent='Across the same 19 prompts, '+gain+' previously missed questions passed and '+loss+' previously correct answers failed. Only the Spanish transcript changed on recapture. The other gains came with unchanged transcripts and updated answer logic.';
 }
 const problems=[];
 for(const [setName,rows] of Object.entries(d.compare))for(const [mode,r] of Object.entries(rows))if(r.missed.length&&(!['speech','soundreplay','languages','automatic'].includes(setName)||mode==='call-transcript'))problems.push([name(mode),setName,r.missed.join(', ')]);

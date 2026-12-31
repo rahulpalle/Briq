@@ -189,3 +189,13 @@ test('byline and passive agent are distinct, unsupported or conflicting roles st
     'Remi shared a draft by Ivy. Whose draft was shared? Explain your answer.'])
     assert.equal(utilities.answerTurn(q),undefined,q);
 });
+
+test('an unquantified removal or category code must not become an invented quantity',()=>{
+  for(const group of ['P1','2B','expired','all flagged','some']){
+    const q='A table contains 100 rows, remove '+group+' rows then merge 6 identical rows into one. How many rows remain?';
+    assert.match(utilities.answerTurn(q),/How many rows should be removed/);
+    assert.equal(utilities.answerTurn(q),meetingCalculation(q));
+  }
+  check('A table has 99 rows, remove 6 invalid rows then merge 3 equivalent rows to one. How many rows remain?',91);
+  assert.equal(utilities.answerTurn('Delete some rows then email the updated copy.'),undefined);
+});

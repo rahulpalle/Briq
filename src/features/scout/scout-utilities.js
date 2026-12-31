@@ -2408,23 +2408,28 @@ const scoutUtilities=(()=>{
   function deduplication(q){
     // Merge a group of equivalent records, or remove a known number of
     // surplus copies for each distinct record. Only count like units.
-    const parts=q.match(/^(?:a |an |the )?[a-z]+ (?:has|contains) (\d{1,8}) (rows|entries|lines|records|files|items)\. (.+)[.?] (?:after (?:removing|deleting) (?:just )?(?:the )?duplicates,? )?how many (rows|entries|lines|records|files|items) (?:are (?:left|retained)|remain)$/);
+    const parts=q.match(/^(?:a |an |the )?[a-z]+ (?:has|contains) (\d{1,8}) (rows|entries|lines|records|files|items)[.,;] (.+?)[.?,;] (?:after (?:removing|deleting) (?:just )?(?:the )?duplicates,? )?how many (rows|entries|lines|records|files|items) (?:are (?:left|retained)|remain)$/);
     if(!parts)return;
     const [,n,unit,body,out]=parts;
     const same=word=>word===unit||(/^(entries|lines)$/.test(unit)&&/^(entries|lines)$/.test(word));
     if(!same(out))return;
-    let count=+n,merged=false;
+    let count=+n,merged=false,missing=false;
     for(const step of body.split(/,? (?:and )?then /)){
       const drop=step.match(/^(?:remove|delete|discard) (\d{1,8}) (?:[a-z]+ )?([a-z]+)$/);
+      // A label that contains digits is not a quantity. Never silently
+      // turn a category code into a count or assume how many records match.
+      const unspecified=step.match(/^(?:remove|delete|discard) (?:some|(?:all |the )?(?:\d+[a-z][a-z0-9]*|[a-z]+\d+[a-z0-9]*|archived|flagged|expired|invalid|rejected|blank|inactive)(?: [a-z]+){0,2}) ([a-z]+)$/);
       const merge=step.match(/^(?:collapse|merge|combine) (\d{1,8}) (?:remaining )?(?:identical|equivalent) ([a-z]+) (?:in)?to (\d{1,8})$/);
       const copies=step.match(/^each of (\d{1,8}) (?:different|distinct) ([a-z]+) has (\d{1,8}) (?:additional|extra) (?:identical )?(?:copy|copies) (?:among those|in the) ([a-z]+)$/);
-      if(drop&&same(drop[2])&&+drop[1]<=count)count-=+drop[1];
+      if(unspecified&&same(unspecified[1]))missing=true;
+      else if(drop&&same(drop[2])&&+drop[1]<=count)count-=+drop[1];
       else if(merge&&same(merge[2])&&+merge[1]<=count&&+merge[3]>=1&&+merge[3]<=+merge[1]){
         count-=merge[1]-merge[3];merged=true;
       }else if(copies&&same(copies[2])&&same(copies[4])&&copies[1]*(+copies[3]+1)<=count&&q.includes('duplicates,')){
         count-=copies[1]*copies[3];merged=true;
       }else return;
     }
+    if(missing)return 'How many '+out+' should be removed? I need that count to calculate how many remain.';
     if(merged)return String(count);
   }
 

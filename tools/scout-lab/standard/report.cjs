@@ -106,7 +106,9 @@ function collect(root){
   assert(automated&&read('all-3.log').includes('ℹ fail 0'));
   const checks={automated:+automated[1],generated:{passed:cb.filter(t=>t.pass).length,n:cb.length}};
   for(const key of ['meeting','chat','voice'])checks[key]=read(key+'-check.log').split('\n').filter(line=>line.startsWith('PASS')).length;
-  checks.selectorBrowser=read('evidence.log').split('\n').filter(line=>line.startsWith('PASS')).length;
+  checks.clarification=data('clarification');
+  assert.equal(checks.clarification.scoredCorrect,0);
+  checks.selectorBrowser=read('evidence-2.log').split('\n').filter(line=>line.startsWith('PASS')).length;
   return {paired,facts,arc,seeds,compare,checks,peerCost:+peerRows.reduce((n,t)=>n+t.cost,0).toFixed(6),
     tracker:areas.map(([name,skill,url],i)=>({name,skill,url,status:descriptions[i][0],detail:descriptions[i][1]}))};
 }
