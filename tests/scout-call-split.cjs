@@ -12,7 +12,8 @@ const {chromium}=require('playwright');
   try{
     browser=await chromium.launch({channel:'chrome',args:['--mute-audio']});
     for(const start of ['app','chat','split']){
-      const page=await browser.newPage({viewport:{width:1512,height:982}});
+      const context=await browser.newContext({viewport:{width:1512,height:982}});
+      const page=await context.newPage();
       page.setDefaultTimeout(15000);
       const errors=[];
       page.on('pageerror',e=>errors.push(e.message));
@@ -55,8 +56,10 @@ const {chromium}=require('playwright');
       assert.equal(await page.locator('iframe.live-tab-body').count(),1);
       if(start!=='app')assert.equal(await chat.locator('#assistant-prompt').inputValue(),'Unsent chat text');
       else assert.equal(await page.evaluate(()=>view),'Tasks');
-      const first=await history.evaluate(el=>el.ownerDocument.defaultView.scoutChatVisible());
+      const threadId=()=>history.evaluate(el=>el.ownerDocument.defaultView.assistantConversation()?.id);
+      const first=await threadId();
       assert.ok(first);
+      assert.ok(await history.evaluate(el=>el.ownerDocument.defaultView.scoutChatVisible()));
       const rightTab=page.locator('#right-pane-tabs');
       assert.ok(await rightTab.isVisible());
       const bar=await call.boundingBox();
@@ -74,9 +77,17 @@ const {chromium}=require('playwright');
       assert.ok(turns[2].messages.some(m=>m.content.includes('What is the status in that table?')));
       await call.locator('.end-voice').click();
       await history.getByText('Design',{exact:true}).nth(2).waitFor();
+      assert.equal(await threadId(),first);
+      // Reopen by saved chat ID, outside the call's browsing context.
+      const reopened=await context.newPage();
+      await reopened.route('https://**/*',r=>r.abort());
+      await reopened.goto(new URL('/chat/'+first,page.url()).href,{waitUntil:'domcontentloaded'});
+      await reopened.locator('#assistant-thread').getByText('Design',{exact:true}).nth(2).waitFor({timeout:12000});
+      assert.equal(await reopened.evaluate(()=>assistantConversation().id),first);
+      await reopened.close();
       assert.deepEqual(errors,[]);
       console.log('PASS',start,'native right chat, same thread on repeat, draft and history after hangup');
-      await page.close();
+      await context.close();
     }
   }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
