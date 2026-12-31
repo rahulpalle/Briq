@@ -7,7 +7,7 @@ const scoutLiveWorkflows=(()=>{
   const identify=word=>scoutLiveViews.identify(clean(word).replace(/^(?:my|the|our) /i,'').replace(/ (?:pane|view|page|screen)$/i,''));
   const ordinal=['first','second','third','fourth','fifth','sixth','seventh','eighth','ninth','tenth'];
   const number=s=>s==='last'?-1:ordinal.includes(s)?ordinal.indexOf(s):/^[1-9]\d?$/.test(s)?Number(s)-1:null;
-  const references=/\b(?:it|this|that|those|these|here|selected|highlighted|current|above|same one)\b(?! (?:morning|afternoon|evening|day|week|month|year)\b)/i;
+  const references=/\b(?:it|this|that|those|these|here|selected|highlighted|current|above|same one|them|him|her|their|its)\b(?! (?:morning|afternoon|evening|day|week|month|year)\b)/i;
   const kinds={contact:'CRM',person:'CRM',deal:'CRM',company:'CRM',event:'Calendar',appointment:'Calendar',
     conversation:'Messages',channel:'Messages',scenario:'Simulations',issue:'Code',presentation:'Slides'};
   const sources={calendar:'Calendar',google:'Calendar',microsoft:'Calendar',messages:'Messages',meeting_materials:'Meetings',
@@ -24,13 +24,13 @@ const scoutLiveWorkflows=(()=>{
     Trash:'.space-file-name,.tool-open,.trash-row'
   };
   // This map is used for visual context only. It never authorizes a write.
-  const nouns=/\b(?:calendar|calender|availability|agenda|events?|appointments?|meetings?|tasks?|to-dos?|crm|contacts?|deals?|sales pipeline|companies|inbox|mail|emails?|gmail|outlook|bots?|agents?|automations?|triggers?|skills?|messages|docs?|documents?|sheets?|spreadsheets?|slides|presentations?|notes?|files?|folders?|forms?|drawings?|charts?|databases?|snippets?|pdfs?|organizations?|simulations?|scenarios?|plugins?|issues?)\b/gi;
+  const nouns=/\b(?:calendar|calender|availability|agenda|events?|appointments?|meetings?|tasks?|to-dos?|crm|contacts?|deals?|sales pipeline|companies|inboxes|inbox|mailbox|mail|emails?|gmail|outlook|shared files|starred files|chat history|chats|activity|trash|bots?|agents?|automations?|triggers?|skills?|messages|docs?|documents?|sheets?|spreadsheets?|slides|presentations?|notes?|files?|folders?|forms?|drawings?|charts?|databases?|snippets?|pdfs?|organizations?|simulations?|scenarios?|plugins?|issues?|(?:home|space|shared|starred|code)(?=[?.!,]*$| (?:app|page|tab|view|and|with|alongside|versus|against)\b))\b/gi;
   // Normalize spoken navigation only. Preserve dictated text and never
   // reinterpret confirmation, delivery, or edit commands.
   function normalize(input,displayed=[]){
     const command=clean(input)
       .replace(/^(?:(?:hey|hi|scout|please|now|ok(?:ay)?)[ ,.!]+|(?:can|could|would|will) (?:you|u) (?:please )?)+/i,'')
-      .replace(/^(?:(?:can|could|may) i see|let me see|i (?:want|need) to see|put up|bring up|pull up|display|take me to|switch (?:this )?chat to) /i,'show ')
+      .replace(/^(?:(?:can|could|may) i see|let me see|let['’]s (?:look at|see)|i (?:want|need) to see|put up|bring up|pull up|display|take me to|switch (?:this )?chat to) /i,'show ')
       .replace(/^(show|open)(?: me)? (?:the |a )?(?:screen|page|view|app) (?:for|with|of|showing) /i,'$1 ')
       .replace(/^(show|open|switch to)(?: me)? (.+?) (?:on (?:my |the |this )?screen|on here|in (?:this|the) call|screen|page|app)(?: too| as well)?[.?!]*$/i,
         (whole,verb,what)=>identify(what)?verb+' '+what:whole)
@@ -57,27 +57,54 @@ const scoutLiveWorkflows=(()=>{
     const name=m && identify(m[2]);
     if(name && name!=='Mail')return {views:['Mail',name],search:m[1]};
   }
+  // A quoted title, a search string or dictated content is never an instruction
+  // to change screens. Split off an explicit second request before masking it.
+  function requestText(input){
+    return clean(input).toLowerCase().replace(/["“][^"”]*["”]/g,' ')
+      .split(/\b(?:saying|subject|body|titled|named|called|that says)\b|["“]|https?:/)[0]
+      .split(/[,;]? (?:and then|then|and|also) (?=(?:please )?(?:look up|check|find|show|open|add|create|review|compare|see|schedule|book|draft|write|search|block|turn|make|prepare|pull up|tell me)\b)/)
+      .map(part=>part.split(/\b(?:containing|about)\b/)[0]).join(' and ');
+  }
+  function usesVisibleControls(input){
+    return /\b(?:use|inspect|list|show|check) (?:the |my )?(?:visible|on[- ]?screen|current) controls?\b/i.test(input);
+  }
+  function noScreens(input){
+    return /\b(?:chat only|no screens?|just (?:tell|answer|say) (?:me )?(?:without|out loud)|(?:do not|don['’]t|never|without) (?:please )?(?:show|open|display|switch|pull up|change|bring up|use|showing|opening|displaying|switching|changing|using|bringing up|pulling up))\b/.test(requestText(input));
+  }
   function infer(input){
     const text=clean(normalize(input)).toLowerCase();
-    if(!/^(?:(?:hey )?scout[ ,]+|please |(?:can|could|would|will) (?:you|u) )*(?:plan|organize|prepare|schedule|book|reschedule|take|check|review|read|look up|go over|go through|show|compare|find|search|list|create|make|add|update|set up|draft|write|summari[sz]e|what|when|which|how many|are there|do i|move|turn|use|build|open)\b/.test(text) ||
-       /\b(?:except|without|do not|don['’]t|never|no screens?|chat only)\b/.test(text))return [];
-    // Don't interpret a message body, quoted content or file title as a command.
-    const command=text.split(/\b(?:saying|subject|body|titled|named|called|containing|about)\b|["“]|https?:/)[0];
-    if(/^(?:search|find|filter|look up) (?:in )?(?:my )?(?:mail|emails?|inbox|gmail|outlook) (?:for|from|about) /i.test(command))return [];
-    if(/\b(?:what does (?:my |the )?(?:day|week|tomorrow) look like|what['’]s (?:on (?:my )?plate|ahead) (?:for )?(?:today|tomorrow))\b/.test(command))return ['Calendar','Tasks'];
-    if(/\b(?:free time|open slots?|time slots?|openings|availability)\b/.test(command) ||
-       /\bmeetings?\b/.test(command) && /\b(?:today|tomorrow|this week|do i have|am i in|next meeting)\b/.test(command))
-      return ['Calendar'];
-    if(/\b(?:my|our|the) (?:sales )?pipeline\b/.test(command))return ['CRM'];
-    const targets=unique((command.match(nouns)||[]).map(noun=>({
-      availability:'Calendar',events:'Calendar',appointments:'Calendar',contacts:'CRM',deals:'CRM',
+    if(!/^(?:(?:hey )?scout[ ,]+|please |(?:can|could|would|will) (?:you|u) )*(?:plan|organize|prepare|schedule|book|reschedule|take|check|review|read|look up|go over|go through|show|compare|find|search|list|create|make|add|update|set up|draft|write|summari[sz]e|what|when|which|how many|are there|do i|move|turn|use|build|open|who|where|any|anything|catch me up|brief me|can i|am i|is there|see if|block|remind me|pull up)\b/.test(text) ||
+       /\b(?:except|without|do not|don['’]t|never|no screens?|chat only)\b/.test(text) ||
+       /^(?:what (?:is|are)|what['’]s) (?:a|an) \w+\??$/.test(text))return [];
+    let command=requestText(text);
+    if(/^(?:search|find|filter|look up) (?:in )?(?:my )?(?:mail|emails?|inbox|gmail|outlook) (?:for|from|about) /i.test(text) &&
+       !/\band\b/.test(command))return [];
+    // Match each cue in spoken order, even when an earlier clause already
+    // identifies an app. A booking request can also include tasks or mail.
+    const planning=/\b(?:plan|organize|prepare)(?: for)? (?:my |the )?(?:day|week|tomorrow)\b/.test(command);
+    command=command
+      .replace(/\b(?:what does (?:my |the )?(?:day|week|tomorrow) look like|what['’]s (?:on (?:my )?plate|ahead) (?:for )?(?:today|tomorrow))\b/g,'calendar tasks')
+      .replace(/\b(?:free time|open slots?|time slots?|openings|availability|scheduling conflicts?|double[- ]booked|am i (?:free|available|busy)|i(?:['’]m| am) (?:free|available|busy)|(?:time|when) (?:can|could|should) (?:we|i) (?:meet|talk)|(?:find|block|set aside|make|schedule|book) (?:out )?(?:some |a )?time|(?:next|upcoming) (?:meeting|call)|(?:schedule|book|reschedule) (?:a |an |the |my )?(?:meeting|event|call)|schedule|anything coming up)\b/g,'calendar')
+      .replace(/\b(?:slack|discord|direct messages?|dms|channels?)\b/g,'messages')
+      .replace(/\b(?:deadlines?|overdue|(?:projects?|assignments?) (?:are )?due|to[- ]?dos?|what(?:['’]s| is) due|(?:need to|have to|left to) (?:get done|finish|complete)|remind me)\b/g,'tasks')
+      .replace(/\b(?:(?:sales |my |our |the )?pipeline|leads|customers|prospects)\b/g,'crm');
+    if(/\b(?:meetings?|calls?|conflicts?)\b/.test(command) && /\b(?:today|tomorrow|this week|next week|do i have|am i in)\b/.test(command))
+      command=command.replace(/\b(?:meetings?|calls?|conflicts?)\b/g,(word,i)=>/\b(?:in|from|on) (?:my |the )?$/.test(command.slice(0,i))?word:'calendar');
+    // Home, Space and Code are ordinary words as well as page names.
+    // Require a page reference to avoid requests such as "when am I home?".
+    const mentions=[...command.matchAll(nouns)].filter(match=>
+      !/^(?:home|space|shared|starred|code)$/.test(match[0]) ||
+      /\b(?:in|from|my|the|on|review|check|compare|show|summari[sz]e|with|and|alongside) $/.test(command.slice(0,match.index)));
+    const targets=unique(mentions.map(([noun])=>({
+      inboxes:'Mail',availability:'Calendar',events:'Calendar',appointments:'Calendar',contacts:'CRM',deals:'CRM',
       'sales pipeline':'CRM',companies:'CRM',gmail:'Mail',outlook:'Mail',scenarios:'Simulations',issues:'Code',
       'to-do':'Tasks','to-dos':'Tasks'
     })[noun] || kinds[noun] || identify(noun)).filter(Boolean));
-    if(/\b(?:plan|organize|prepare)(?: for)? (?:my |the )?(?:day|week|tomorrow)\b/.test(command))
-      return unique([...targets,'Calendar','Tasks']);
-    if(/\b(?:schedule|book|reschedule) (?:a |an |the )?(?:meeting|call)\b/.test(command))return unique(['Calendar',...targets.filter(n=>n!=='Meetings')]);
-    return targets;
+    return planning?unique([...targets,'Calendar','Tasks']):targets;
+  }
+  function dateFollowUp(input){
+    const match=/^(?:what about|how about|and|what if|now) (today|tomorrow|yesterday|(?:next|last|this) (?:week|month|day))$/i.exec(clean(input).replace(/[.!?]+$/,''));
+    return match?.[1].toLowerCase();
   }
   function parse(input,focus){
     let s=clean(input).replace(/[.!?]+$/,'').replace(/[, ]+please$/i,'')
@@ -152,7 +179,7 @@ const scoutLiveWorkflows=(()=>{
   const rows=(root,name)=>Array.from(root.querySelectorAll(rowSelectors[name] || '.space-file-name')).filter(visible);
   const wait=ms=>new Promise(done=>setTimeout(done,ms));
   function fail(userNotice){throw Object.assign(Error(userNotice),{userNotice});}
-  function create({views,point,status,canRead,signal}){
+  function create({views,point,status,canRead,signal,mailRead,openMail}){
     let last,selection,failed,controller,revision=0,following;
     const focus=()=>views.active.includes(last)?last:views.displayed[0];
     const cancel=()=>{
@@ -175,9 +202,19 @@ const scoutLiveWorkflows=(()=>{
       selection={name,node,doc:node.ownerDocument,title:textOf(node),url:node.ownerDocument.URL};
     }
     function current(){
-      if(!selection || !views.visible(selection.name) || views.frame(selection.name)?.contentDocument!==selection.doc ||
-         selection.doc.URL!==selection.url || (!selection.open && (!visible(selection.node) || textOf(selection.node)!==selection.title)))return;
-      return selection;
+      if(selection && views.visible(selection.name) && views.frame(selection.name)?.contentDocument===selection.doc &&
+         selection.doc.URL===selection.url && (selection.open || visible(selection.node) && textOf(selection.node)===selection.title))
+        return selection;
+      // A drill-down may replace the entire list before the next utterance.
+      // Re-read only the actual visible detail title, never the old list row.
+      const name=focus();
+      if(!name || !views.frame || !views.visible(name))return;
+      const doc=views.frame(name)?.contentDocument;
+      const title=doc?.querySelector('body.scout-pane main :is(.bot-heading,.task-detail-heading-title) h2');
+      if(visible(title)){
+        remember(name,title);
+        return selection;
+      }
     }
     // A title without an app name must match exactly one loaded row.
     // Recheck its identity after the pointer moves. Never infer a button by text.
@@ -199,6 +236,19 @@ const scoutLiveWorkflows=(()=>{
     }
     function plan(input){
       const active=views.active;
+      if(noScreens(input))return;
+      const short=clean(input).replace(/[.!?]+$/,'');
+      if(active.length){
+        const alongside=/^(?:put|show|open|bring|move) (?:this|it|that)(?: one| pane| screen)? (?:alongside|beside|next to|with) (.+)$/i.exec(short);
+        const also=/^(?:and|also|what about|how about) (.+?)(?: too| as well)?$/i.exec(short);
+        const app=identify((alongside || also)?.[1] || '');
+        if(app){
+          const pages=unique([...active,app]);
+          return pages.length>4?{notice:'Up to four views fit at once. Which view should I replace?'}:
+            {views:pages,review:/^(?:what|how) about /i.test(short)};
+        }
+        if(dateFollowUp(short) && active.some(n=>n==='Calendar'||n==='Tasks'))return {views:active,review:true};
+      }
       if(/^(?:retry|try (?:that )?again)[.!]?$/i.test(input.trim()) && failed)return failed;
       if(/^(?:stop|pause|cancel|let me take over|i['’]ll take over)(?: (?:moving|scrolling|navigating))?[.!]?$/i.test(input.trim()) && active.length)
         return {stop:true};
@@ -212,44 +262,83 @@ const scoutLiveWorkflows=(()=>{
       // Only run a sequence locally if every clause is a navigation operation.
       // An actual task must go to the ordinary agent as one complete request.
       if(/^(?:subject|body|type|write|say|append|message|recipient|reply|draft|edit|send|confirm|save|delete|archive)\b/i.test(input.trim()))return;
-      const parts=clean(input).split(/(?:[,.;]? (?:and )?then |,? and (?=(?:open|select|highlight|search|scroll|find|switch to|point to) ))/i);
+      const sequence=clean(input).replace(/^(open .+?) (?:and then|then|and) ((?:the )?(?:first|second|third|fourth|last) (?:email|task|event|bot|contact))([.?!]*)$/i,'$1 then open $2$3');
+      const parts=sequence.split(/(?:[,.;]? (?:and )?then |(?:[.;] |,? and )(?=(?:open|click|select|highlight|search|scroll|find|switch to|point to|show|add|look up|pull up|read) ))/i);
       if(parts.length>8 || parts.some(x=>!x))return;
+      if(parts.length>1 && /["“”]|\b(?:subject|body|saying|send|run|approve|reply|delete|draft|compose|remove|archive|save|write|mark|update|create|edit|book|schedule|confirm|tell|summari[sz]e)\b/i.test(input))return;
       let name=focus();
       const actions=[];
       for(const part of parts){
         let action=parse(part,name);
         if(!action && parts.length===1)action=byTitle(part);
         if(!action && parts.length>1){
-          const m=/^(?:open|show|add|bring up) (.+?)(?: in (?:a )?split[- ]?(?:view|screen))?$/i.exec(part);
-          const app=m && identify(m[1]);
-          if(app)action={name:app,kind:'view',relative:/^add |split[- ]?(?:view|screen)/i.test(part)};
+          const m=/^(?:open|show|add|bring up|pull up|display) (?:me )?(.+?)(?: in (?:a )?split[- ]?(?:view|screen))?[.!?]*$/i.exec(part);
+          if(m){
+            const app=identify(m[1]);
+            const layout=app?{views:[app]}:(views.parse?.(part) || scoutLiveViews.plan(part,active));
+            if(layout?.views?.length && !layout.review){
+              for(const page of layout.views){
+                name=page;
+                actions.push({name,kind:'view',relative:/^add |split[- ]?(?:view|screen)|alongside|beside|next to/i.test(part)});
+              }
+              continue;
+            }
+          }
+          const intent=mailRead?.(part,name);
+          if(intent)action={name:'Mail',kind:'mail',intent};
         }
         if(!action)return;
-        if(action.kind==='search' && (action.term.length>240 || /\b(?:and then|and (?:send|email|make|call|write|add|message|book|open|update|review|read|check|show|list|compare|change)|send|delete|approve|draft|create|schedule|summari[sz]e)\b/i.test(action.term)))return;
+        if(action.kind==='search' && (/\b(?:his|her|their|the sender|this person|that company|him|them)\b/i.test(action.term) || action.term.length>240 || /\b(?:and then|and (?:send|email|make|call|write|add|message|book|open|update|review|read|check|show|list|compare|change|look up|see|find|search|run|start|join|execute|archive|reply|save|forward)|send|delete|approve|draft|create|schedule|summari[sz]e)\b/i.test(action.term)))return;
         name=action.name;
         actions.push(action);
       }
       if(actions.every(a=>a.kind==='view'))return;
       const targets=unique(actions.map(a=>a.name));
-      const preserve=actions.some(a=>a.relative) || (targets.length===1 && active.includes(targets[0]));
+      const first=actions[0];
+      const preserve=first.relative || (first.kind!=='view' && (targets.every(n=>active.includes(n)) || actions.some(a=>a.relative)));
       return {views:preserve?unique([...active,...targets]):targets,actions};
     }
+    // Read the explicitly requested source first. Only the original user
+    // turn goes to chat, once, after the source is verified in its own pane.
+    function prepare(input){
+      if(noScreens(input) || /["“”]|\b(?:send|delete|save|archive|approve|confirm|run|publish|forward|mark|remove|pay|buy|invite)\b/i.test(input))return;
+      const m=/^((?:open|show|select|highlight|click on|find|read) .+?)[,.;]? (?:and then|then|and) ((?:tell me|explain|summari[sz]e|compare|check|review|look up|find out|see if|draft|prepare|write|turn|create|schedule|add|what|when|how)\b.+)$/i.exec(clean(input));
+      if(!m)return;
+      const source=m[1].replace(/^find (?:the )?((?:(?:latest|most recent) )?email (?:from|about) .+)$/i,'open $1');
+      const intent=mailRead?.(source,focus());
+      const action=intent?.kind==='item' && /^(open|read|show)$/.test(intent.op)?
+        {name:'Mail',kind:'mail',intent:{...intent,op:'open'}}:parse(source,focus());
+      if(!action || !['item','mail'].includes(action.kind))return;
+      const targets=unique([action.name,...infer(m[2])]);
+      const keep=targets.every(n=>views.active.includes(n));
+      return {views:keep?views.active:targets,actions:[action],source:action.name,review:true};
+    }
     function suggest(input,layout){
+      if(usesVisibleControls(input) || noScreens(input) || /^what(?: is|['’]s) (?:a|an) \w+[?.!]*$/i.test(clean(input)))return;
       if(layout?.notice)return layout;
       // "Add a task" needs the agent. "Add Tasks" is a layout command.
       if(/^add (?:a |an |new )(?:new )?(?:task|event|contact|document|note|bot|agent|automation|trigger|folder|sheet|form|chart|drawing|database|snippet)\b/i.test(input.trim()))
         layout=null;
       if(layout && !layout.review)return layout;
       const targets=infer(input);
-      const prior=references.test(input)?current()?.name || focus():null;
       if(!layout && !targets.length)return;
-      if(targets.length===1 && targets[0]==='Calendar' && layout?.views?.length===1 && layout.views[0]==='Meetings')
-        return {views:targets,review:true};
-      if(!prior && targets.length<2 && layout)return layout;
-      if(!layout && targets.length===1 && targets[0]==='Mail')return layout;
-      if(!prior && !layout && targets.length===1 && !/^(?:(?:please|hey scout,?|can you|could you) )*(?:plan|prepare|organize|schedule|book|check|review|go over|go through|what|which|when|do i|are there|how many|list|summari[sz]e|create|make|update|set up|turn|move|build|add (?:a |an |new ))\b/i.test(input.trim()))return layout;
-      const pages=unique([...(prior?[prior]:[]),...(layout?.views||[]),...targets]);
-      return pages.length>4?{notice:'Up to four views fit at once. Which four should I use?'}:{views:pages,review:true};
+      if(!layout && targets.length===1 && targets[0]==='Mail' &&
+         !/^(?:what|who|when|which|any|anything|summari[sz]e|catch me up|brief me|do i|how many)\b/i.test(input.trim()))return;
+      if(!layout && targets.length===1 && !references.test(input) &&
+         /^(?:open|find|search|look up|show|read) /i.test(input.trim()) &&
+         !/\b(?:recent|latest|unread|newest|next|due|shared files|starred files|trash|activity|chats)\b/i.test(input) &&
+         !/\b(?:deadlines?|overdue|time slots?|free time|availability|slack|discord|dms|pipeline|customers|prospects|leads|to[- ]?dos?)\b/i.test(input))return;
+      const request=requestText(input);
+      const source=/\b(?:this|that|the selected|the current|the open) (\w+)/.exec(request)?.[1];
+      const explicit=source && (kinds[source] || identify(source));
+      const reference=explicit || (references.test(request)?current()?.name || focus():null);
+      const pages=targets.length?targets:layout.views;
+      // Keep an explicit source and any requested panes. If they are all
+      // already displayed, a follow-up question should leave the grid intact.
+      const keep=reference && views.active.includes(reference) && pages.every(name=>views.active.includes(name));
+      const ordered=keep?views.active:unique([...(reference?[reference]:[]),...pages,...(layout?.views||[]).filter(
+        name=>name!=='Meetings' || !pages.includes('Calendar') || pages.includes('Meetings'))]);
+      return ordered.length>4?{notice:'Up to four views fit at once. Which four should I use?'}:{views:ordered,review:true};
     }
     async function ready(name,check){
       if(!views.reveal(name))fail('Bring '+name+' into view first.');
@@ -361,7 +450,13 @@ const scoutLiveWorkflows=(()=>{
         await aim(match);remember(name,match);
         return 'Found '+textOf(match)+' in '+name+'.';
       }
-      const list=rows(root,name);
+      let list=rows(root,name);
+      // A newly mounted page may render its toolbar before the list arrives.
+      const until=Date.now()+2000;
+      while(!list.length && kind==='item' && !action.node && Date.now()<until){
+        await wait(70);valid();
+        list=rows(root,name);
+      }
       if(!list.length)fail('There are no available rows in '+name+'.');
       if(kind==='read'){
         const items=list.filter(el=>{const r=el.getBoundingClientRect();return r.top<frame.clientHeight && r.bottom>0;}).slice(0,5);
@@ -404,20 +499,29 @@ const scoutLiveWorkflows=(()=>{
           item.closest('a[href]') || !item.matches('button.crm-entry,button.preview-task-row,button.agents-open,button.message-section-row,button.tool-open,button.space-file-name,button.plugin-entry,button.meeting-entry-title,.fc-event,.fc-list-event-title a'))
           fail('I highlighted it. Open this item manually to continue.');
         const before=doc.URL;
+        const details='dialog[open],.crm-detail,.task-detail-layout,.conversation-open';
+        const priorDetail=doc.querySelector(details);
         item.click();
-        await wait(225);check();
-        if(frame.contentDocument!==doc || doc.URL!==before || !visible(node) ||
-           doc.querySelector('dialog[open],.crm-detail,.task-detail-layout,.conversation-open') || node.getAttribute('aria-current')==='true'){
-          selection={name,node,doc,title:label,url:doc.URL,open:true};
-          return 'Opened in '+name+'.';
-        }
+        // Remember synchronous navigation immediately. An interruption as
+        // soon as the new title appears must still refer to the opened item.
+        const deadline=Date.now()+1800;
+        do{
+          check();
+          if(frame.contentDocument!==doc || !views.visible(name))fail('The page changed. Choose the item again.');
+          const detail=doc.querySelector(details);
+          if(doc.URL!==before || (detail && detail!==priorDetail) || node.getAttribute('aria-current')==='true'){
+            selection={name,node,doc,title:label,url:doc.URL,open:true};
+            return 'Opened in '+name+'.';
+          }
+          await wait(40);
+        }while(Date.now()<deadline);
         fail('I selected '+label+' but couldn’t verify it opened.');
       }
       return label;
     }
     function reducedMotion(){return window.matchMedia('(prefers-reduced-motion: reduce)').matches;}
 
-    function execute(plan,say){
+    function execute(plan,say,continueTurn){
       cancel();
       const job=controller=new AbortController();
       const check=()=>{
@@ -428,31 +532,39 @@ const scoutLiveWorkflows=(()=>{
         let line;
         for(const action of plan.actions){
           check();
-          line=await perform(action,check);
+          if(action.kind==='mail'){
+            if(!views.reveal('Mail'))fail('Bring Mail into view first.');
+            last='Mail';selection=null;
+            line=await openMail(action.intent,check,job.signal);
+          }else line=await perform(action,check);
         }
         check();
-        if(line)await say(line);
+        if(plan.source){
+          const picked=plan.source==='Mail'?null:current();
+          if(plan.source!=='Mail' && picked?.name!==plan.source)fail('The selection changed. Please choose the item again.');
+          continueTurn(()=>!job.signal.aborted && (!picked || current()===picked));
+        }else if(line)await say(line);
         else status('');
       })().catch(error=>{
         if(job.signal.aborted || signal.aborted || error.name==='AbortError')return;
         // Retrying is limited to a single non-mutating navigation step.
         const action=plan.actions.at(-1);
-        if(plan.actions.length===1 && action.verb!=='open')failed=plan;
+        if(plan.actions.length===1 && action.verb!=='open' && action.kind!=='mail')failed=plan;
         status(error.userNotice || 'The page changed. Please choose the item again.');
       }).finally(()=>{if(controller===job)controller=null;});
     }
-    function follow(input){
+    function follow(input,source){
       // A new user turn, manual input or a closed call invalidates this bridge.
       // Only transient titles and pane names cross the chat boundary.
       failed=null;
       const stamp=++revision;
       const valid=()=>revision===stamp && !signal.aborted && canRead();
-      const selected=references.test(input)?current():null;
+      const selected=(source || references.test(requestText(input)))?current():null;
       const context=()=>{
         const apps=views.displayed;
         if(!valid() || !apps.length)return;
         const item=selected && current()===selected?{pane:selected.name,title:selected.title}:undefined;
-        return {pageLabel:'Scout call · '+apps.join(', '),text:JSON.stringify({visiblePanes:apps,selectedItem:item})};
+        return {pageLabel:'Scout call · '+apps.join(', '),text:JSON.stringify({visiblePanes:apps,focusedPane:focus(),selectedItem:item})};
       };
       function targets(){
         if(!valid())return [];
@@ -481,6 +593,8 @@ const scoutLiveWorkflows=(()=>{
       // Follow verified native tool results. Data can only select predefined
       // routes and highlight existing rows. It can never trigger a click.
       const pending=new Map();
+      const when=dateFollowUp(input);
+      if(when && views.active.includes('Calendar'))pending.set('Calendar',{relative:when.startsWith('this ')?'today':when});
       let painting=false;
       async function flush(){
         if(painting || !valid())return;
@@ -498,8 +612,9 @@ const scoutLiveWorkflows=(()=>{
             pending.delete(name);
             if(!pane)continue;
             const {root,doc,frame}=pane;
-            if(data.day && name==='Calendar' && /^\d{4}-\d\d-\d\d$/.test(data.day))
-              doc.defaultView.scoutCalendarDate?.(data.day);
+            let day;
+            if(name==='Calendar' && (data.relative || /^\d{4}-\d\d-\d\d$/.test(data.day)))
+              day=doc.defaultView.scoutCalendarDate?.(data.relative || data.day);
             if(data.section && name==='CRM'){
               const menu=root.querySelector('select[aria-label="CRM collection"]');
               if(menu && Array.from(menu.options).some(o=>o.value===data.section) && menu.value!==data.section){
@@ -523,7 +638,8 @@ const scoutLiveWorkflows=(()=>{
                 item=rows(root,name).find(matches);
               }
             }
-            const node=item || root.querySelector('.pane-name,.agents-bar,.tool-header,h1,h2') || rows(root,name)[0];
+            const dateRow=day && root.querySelector('.fc-list-day[data-date="'+day+'"]');
+            const node=item || dateRow || root.querySelector('.pane-name,.agents-bar,.tool-header,h1,h2') || rows(root,name)[0];
             if(visible(node) && views.visible(name)){
               await point(node,check,false,frame);
               last=name;
@@ -569,13 +685,14 @@ const scoutLiveWorkflows=(()=>{
       const visual=fn=>(...args)=>{
         try{fn(...args);}catch{pending.clear();}
       };
+      if(pending.size)void flush();
       following={get panes(){return !!views.active.length;},context,targets,indicate,
         step:visual(step),committed:visual(committed),flush};
       return following;
     }
-    return {plan,suggest,execute,interact,cancel,reset,follow,focus,
+    return {plan,prepare,suggest,execute,interact,cancel,reset,follow,focus,
       changed(name){revision++;following=null;failed=null;if(name)last=name;},
       resume(){void following?.flush();}};
   }
-  return {normalize,mailSequence,parse,infer,create};
+  return {normalize,mailSequence,parse,infer,noScreens,requestText,usesVisibleControls,create};
 })();

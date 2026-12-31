@@ -1,14 +1,15 @@
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const source=name=>readFileSync(require.resolve('../src/features/scout/scout-live-'+name+'.js'),'utf8');
-const [views,workflows]=require('node:vm').runInThisContext('(()=>{'+source('views')+'\n'+source('workflows')+
-  ';return [scoutLiveViews,scoutLiveWorkflows]})()');
+const [views,workflows,mailRead,mailIntent]=require('node:vm').runInThisContext('(()=>{'+source('views')+'\n'+source('workflows')+
+  '\n'+source('mail').split('window.createScoutLiveMail=')[0]+
+  ';return [scoutLiveViews,scoutLiveWorkflows,scoutCallMailRead,scoutMailIntent]})()');
 let checks=0;
 const router=(active=[])=>{
-  const workflow=workflows.create({views:{active,displayed:active}});
+  const workflow=workflows.create({mailRead,views:{active,displayed:active}});
   return text=>{
     const input=workflows.normalize(text,active);
-    return workflows.mailSequence(input)||workflow.plan(input)||workflow.suggest(input,views.plan(input,active));
+    return workflow.prepare(input)||workflows.mailSequence(input)||workflow.plan(input)||workflow.suggest(input,views.plan(input,active));
   };
 };
 for(const name of views.names){
@@ -102,6 +103,97 @@ for(const phrase of ['Open the second event in Tasks','Open the Research analyst
   assert.ok(!router(['Mail','Tasks'])(phrase)?.actions,phrase);checks++;
 }
 checks+=3;
+// Page names also work in questions and as the second step in a request.
+for(const name of views.names){
+  for(const prefix of ['Review my ', 'What is new in my ', 'Summarize my ', 'What do I have in ', 'Any updates in my ']){
+    const prompt=prefix+name+'?';
+    const routed=router()(prompt)?.views || (mailIntent(prompt,false)?.kind==='review'?['Mail']:null);
+    assert.deepEqual(routed,[name],prompt);checks++;
+  }
+  const compare=router()('Find the email from Noah and compare it with my '+name);
+  assert.deepEqual(compare.views,[...new Set(['Mail',name])],name);
+  assert.equal(compare.source,'Mail');checks+=2;
+  if(name==='Mail')continue;
+  const split=router()('Show '+name+' and Mail, then read the first email');
+  assert.deepEqual(split?.views,[name,'Mail'],name);
+  assert.equal(split?.actions?.at(-1)?.intent?.op,'read',name);checks+=2;
+}
+for(const a of views.names)for(const b of views.names){
+  if(a===b)continue;
+  for(const [command,target] of [
+    ['Show '+a+' and '+b+' then open the first result in '+b,b],
+    ['Open '+a+' and '+b+' then select the first result in '+a,a]
+  ]){
+    if(target==='Home')continue;
+    const plan=router()(command);
+    assert.deepEqual(plan?.views,[a,b],command);
+    assert.equal(plan.actions?.at(-1)?.name,target,command);
+    checks++;
+  }
+}
+// An intent can mention several apps, even when it never names their UI.
+for(const [phrase,pages] of [
+  ['Do I have any conflicts next week?',['Calendar']],
+  ['When can I meet with Sarah?',['Calendar']],
+  ['What do I need to get done before Friday?',['Tasks']],
+  ['Anything overdue?',['Tasks']],
+  ['Who do I need to follow up with in my pipeline?',['CRM']],
+  ['Which customers are in proposal?',['CRM']],
+  ['Any unread messages in Slack?',['Messages']],
+  ["What's new in Discord?",['Messages']],
+  ['Catch me up on my inbox and deadlines',['Mail','Tasks']],
+  ["Check my unread emails and see when I'm free tomorrow",['Mail','Calendar']],
+  ['Schedule a meeting tomorrow and create a follow-up task',['Calendar','Tasks']],
+  ['Summarize my inbox, today’s events, and outstanding tasks',['Mail','Calendar','Tasks']],
+  ['What did I miss in Slack and my email?',['Messages','Mail']],
+  ['What time is my next call?',['Calendar']],
+  ['Create a task called Review calendar and email the team',['Tasks']],
+  ['What tasks are due after my next meeting?',['Tasks','Calendar']],
+  ['Check my tasks, Slack, calendar and inbox',['Tasks','Messages','Calendar','Mail']]
+]){
+  const result=router()(phrase);
+  assert.deepEqual(result?.views,pages,phrase);
+  assert.equal(result.review,true,phrase);checks+=2;
+}
+for(const [phrase,expected] of [
+  ['Show Mail and Calendar then open the second email',['view:Mail','view:Calendar','mail:Mail']],
+  ['Open the second email and the first task',['mail:Mail','item:Tasks']],
+  ['Open Mail and Calendar, then search Bots for research and open the first result',['view:Mail','view:Calendar','search:Bots','item:Bots']],
+  ['Show all four panes and open the second email',['view:Mail','view:Calendar','view:Bots','view:Tasks','mail:Mail']],
+  ['Search Mail for Noah then open the first result',['mail:Mail','mail:Mail']],
+  ['Open the second task and then the first event',['item:Tasks','item:Calendar']]
+]){
+  const result=router()(phrase);
+  assert.deepEqual(result?.actions?.map(a=>a.kind+':'+a.name),expected,phrase);
+  assert.ok(!result.review,phrase);checks+=2;
+}
+for(const [phrase,expected] of [
+  ['Open the first email and summarize it',['Mail']],
+  ['Find the email from Noah and look up his details in CRM',['Mail','CRM']],
+  ['Open the Research analyst bot then tell me what it does',['Bots']],
+  ['Open the second task and check my calendar',['Tasks','Calendar']],
+  ['Open the second email and draft a reply',['Mail']]
+]){
+  const result=router()(phrase);
+  assert.deepEqual(result?.views,expected,phrase);
+  assert.equal(result.source,expected[0]);
+  assert.equal(result.review,true);checks+=3;
+}
+assert.deepEqual(router(['Tasks','Calendar'])('What about tomorrow?').views,['Tasks','Calendar']);
+assert.deepEqual(router(['Mail'])('And my tasks?').views,['Mail','Tasks']);
+assert.deepEqual(router(['Mail'])('Put that next to my calendar').views,['Mail','Calendar']);
+assert.deepEqual(router(['Mail'])('Turn that into a task and schedule time for it').views,['Mail','Tasks','Calendar']);
+assert.ok(router(grid)('And CRM?').notice);checks+=5;
+for(const phrase of ['Open the second email then send it','Open Mail then delete the first message',
+  'Search tasks for weekly and run a bot','Open a task then approve it','Search Mail for “Noah and open CRM”',
+  'Open the second email, then archive it','Open the first task and delete it','Look up his company in CRM']){
+  assert.ok(!router(grid)(phrase)?.actions,phrase);checks++;
+}
+for(const phrase of ['What is a CRM?','What is the weather?','Summarize my inbox without opening it',
+  'No screens please. Check my calendar','Chat only, find the first task',
+  'Use the visible controls to change the task filter to Completed']){
+  assert.ok(!router(grid)(phrase)?.views,phrase);checks++;
+}
 const route=router(['CRM','Calendar']);
 assert.deepEqual(route('Create a task for this').views,['CRM','Tasks']);
 assert.deepEqual(route('Search bots for analyst in split screen').views,['CRM','Calendar','Bots']);

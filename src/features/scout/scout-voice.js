@@ -242,13 +242,20 @@ window.installScoutVoice=function(logo){
       speak(c,c.last,true)
       return
     }
-    if(c.live?.route(text,start))return
+    const afterSelection=valid=>{
+      const current=()=>c===active && !c.outside && c.tabVersion===start.tabVersion && c.input===start.input && valid()
+      if(current())submitToChat(c,text,start,current)
+    }
+    if(c.live?.route(text,start,afterSelection))return
+    submitToChat(c,text,start)
+  }
+  function submitToChat(c,text,start,current){
     if(c.openChat){
       // Retain the original turn snapshot while the native tab starts.
       // A later approval must never be accepted by this earlier input.
       listen(c,'Opening chat…')
       c.openChat().then(ready=>{
-        if(c!==active || c.outside || c.tabVersion!==start.tabVersion)return
+        if(c!==active || c.outside || c.tabVersion!==start.tabVersion || (current && !current()))return
         if(!ready)return listen(c,'Couldn’t open chat. Please try again.')
         sendTurn(c,text,start)
       })

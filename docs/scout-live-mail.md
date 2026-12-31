@@ -46,6 +46,14 @@ An explicitly closed page may need to reload when reopened. Focusing or rearrang
 
 A request for a comparison can show the named pages and pass the question to the existing agent. The local preview has no reasoning model. Page layout alone neither reads every open page into the model nor adds permission to edit it. Mail keeps its existing voice controls. Other pages use their own controls and the existing agent capabilities.
 
+## Conversations across screens
+
+In a call, ask for the information you need. For example, “Catch me up on my inbox and deadlines” brings up Mail and Tasks. “When am I free tomorrow?” uses Calendar. “What about next week?” keeps the current layout and moves Calendar forward. “And my inbox?” adds Mail if there is room.
+
+Scout can carry out a sequence of supported navigation steps such as “Show Mail and Calendar, then open the second email” or “Show Calendar and search Bots for research and open the first result.” If a record is ambiguous, choose a result before continuing. Moving to another tab, taking over a pane, or speaking again during a lookup interrupts navigation.
+
+For requests like “Open the first email and summarize it” or “Find the email from Noah and look up his details in CRM,” Scout opens the requested source before passing the original question to the workspace agent. The current message is available for that request. A failed or interrupted selection stops that handoff. Workspace changes and delivery still use their existing tools and confirmation checks. Say “chat only” or “without opening any screens” to skip automatic navigation for a question.
+
 ## Working across panes
 
 | Request | Expected behavior |
