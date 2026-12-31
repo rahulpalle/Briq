@@ -610,7 +610,10 @@ async function translateEntry(entry) {
   }catch{}
 }
 function appendMeetingEntry(entry, live=false) {
-  if(window.roomScout&&entry.messageId&&meetingChatEntries.some(e=>e.messageId===entry.messageId))return;
+  if(window.roomScout&&entry.messageId&&meetingChatEntries.some(e=>e.messageId===entry.messageId)){
+    if(entry.draft)window.roomScout.updateDraft(entry);
+    return;
+  }
   const chat=entry.type==='chat', log=byId(chat?'messages':'transcript-lines');
   if(chat){
     const line=document.createElement('li'), speaker=document.createElement('strong'), time=document.createElement('time');
@@ -660,7 +663,8 @@ function appendMeetingEntry(entry, live=false) {
     line.append(speaker,time,text);
     if(scout&&entry.report)window.roomScout?.renderReport(line,entry.report,entry.messageId||entry.at);
     const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<44;
-    log.append(line);
+    if(scout&&entry.draft&&window.roomScout)window.roomScout.renderDraft(entry,live);
+    else log.append(line);
     if(thinking)log.append(thinking);
     if(log.childElementCount>100)log.firstElementChild.remove();
     if(atBottom)log.scrollTop=log.scrollHeight;
@@ -1497,7 +1501,7 @@ async function listen(owner) {
         if(session!==owner)return;
         window.roomScout.event({type:'scout-state',value:restored.participant});
         for(const entry of restored.chat||[]){
-          if(!meetingChatEntries.some(old=>old.at===entry.at&&old.id===entry.id&&old.text===entry.text))
+          if(entry.messageId||!meetingChatEntries.some(old=>old.at===entry.at&&old.id===entry.id&&old.text===entry.text))
             appendMeetingEntry(entry);
         }
         for(const entry of restored.transcript||[])if(entry.transcriptId)appendMeetingEntry(entry);

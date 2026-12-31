@@ -300,8 +300,137 @@ window.roomScout=(()=>{
     b.replaceChildren(svg);
     return b;
   }
-  function chatCard(label){
-    if(selectedPanel!=='chat')panel('chat');
+  function renderDraft(entry,live){
+    const d=entry.draft,kind=d.kind||draftKind(d.question);
+    const shared={id:entry.messageId,d,live};
+    if(d.email||kind==='email')emailCard(d.question,d.recap,shared);
+    else if(kind)workspaceCard(kind,d.question,d.recap,shared);
+    else handoff(d.question,d.recap,shared);
+  }
+  function updateDraft({messageId,draft}){
+    const entry=meetingChatEntries.find(e=>e.messageId===messageId);
+    if(!entry?.draft||entry.draft.revision>=draft.revision)return;
+    entry.draft=draft;
+    byId('messages').querySelector('[data-shared="'+messageId+'"]')?.applyDraft(draft);
+  }
+  // Sync public content only. Never transfer a sender, folder ID or account credentials.
+  function bindDraft(shared,card,fields,status,submit,cancel,edit){
+    if(!shared)return;
+    const owner=session, initial=Object.fromEntries(Object.entries(fields).map(([k,el])=>[k,el.value]));
+    let state, timer, pending={}, queue=Promise.resolve(), conflict=false;
+    const controls=()=>card.querySelectorAll('input,textarea,select,.ms-footer button,.ms-grid button');
+    card.dataset.shared=shared.id;
+    const hint=node('div','ms-hint','Edits are visible to everyone in this meeting.');
+    card.querySelector('.ms-header').after(hint);
+    function apply(d){
+      if(!card.isConnected||(state&&d.revision<=state.revision))return;
+      if(state&&d.kind!==state.kind){
+        state=d;
+        renderDraft({messageId:shared.id,draft:d},false);
+        card.replaceWith(byId('messages').lastElementChild);
+        return;
+      }
+      state=d;
+      for(const [key,el] of Object.entries(fields)){
+        const next=d.fields[key]??initial[key];
+        if(el.value===next||key in pending&&d.status==='Draft')continue;
+        el.value=next;
+        if(key==='body'){el.refreshGrid?.();el.oninput?.();}
+      }
+      if(d.status==='Draft'){
+        if(card.dataset.locked){
+          delete card.dataset.locked;
+          controls().forEach(el=>el.disabled=el.dataset.wasDisabled==='true');
+          edit.disabled=false;status.textContent='';
+        }
+        return;
+      }
+      clearTimeout(timer);pending={};
+      if(d.status==='Working'&&d.actor===owner.id)return;
+      card.dataset.locked=d.status;
+      controls().forEach(el=>{
+        if(d.status==='Working')el.dataset.wasDisabled=String(el.disabled);
+        el.disabled=true;
+      });
+      edit.disabled=true;
+      if(d.status==='Working'){status.textContent='In progress…';return;}
+      hint.remove();
+      const remote=d.actor!==owner.id;
+      if(remote||d.status==='Cancelled')card.querySelector('.ms-footer')?.remove();
+      else card.querySelector('.ms-save')?.removeAttribute('disabled');
+      card.querySelector('.ms-grid button')?.remove();
+      edit.remove();
+      card.querySelector('.ms-header b').textContent=card.querySelector('.ms-header b').textContent.replace(/ draft$/,'');
+      status.textContent=d.status;
+      // The local account picker is never a receipt for another person's action.
+      if(remote){
+        card.querySelector('[aria-label="From"]')?.parentElement.remove();
+        if(shared.live&&d.status!=='Cancelled')card.syncArtifact?.(d.status);
+      }
+      if(d.actor!==owner.id){
+        card.querySelector('.ms-artifact')?.remove();
+      }
+    }
+    card.applyDraft=apply;
+    apply(shared.d);
+    async function change(change,extra={}){
+      if(session!==owner||!card.isConnected)throw Error('Meeting ended.');
+      const reply=await request('participant',{op:'draft',messageId:shared.id,revision:state.revision,change,...extra},owner,{signal:AbortSignal.timeout(10000)});
+      apply(reply.draft);
+      if(reply.conflict)throw Error('Draft changed. Review it before continuing.');
+    }
+    function flush(){
+      clearTimeout(timer);
+      queue=queue.then(async()=>{
+        if(!Object.keys(pending).length)return;
+        const patch=pending;
+        pending={};
+        try{await change('edit',{fields:patch});}
+        catch(e){conflict=true;status.textContent=e.message;}
+      });
+      return queue;
+    }
+    card.addEventListener('input',event=>{
+      const target=event.target.closest('.ms-grid')?fields.body:event.target;
+      const key=Object.keys(fields).find(k=>fields[k]===target);
+      if(!key||state.status!=='Draft')return;
+      pending[key]=target.value;
+      clearTimeout(timer);timer=setTimeout(flush,160);
+    });
+    cancel.onclick=async()=>{
+      try{await flush();await change('cancel');}catch(e){status.textContent=e.message;}
+    };
+    if(!submit)return async kind=>{
+      await flush();
+      await change('convert',{kind});
+    };
+    const run=submit.onclick;
+    let busy=false;
+    submit.onclick=async()=>{
+      if(busy||submit.disabled||state.status!=='Draft')return;
+      busy=true;
+      const snapshot=()=>JSON.stringify(Object.values(fields).map(el=>el.value));
+      const reviewed=snapshot();
+      try{
+        await flush();
+        if(conflict||reviewed!==snapshot()){
+          conflict=false;
+          throw Error('Review the latest draft and try again.');
+        }
+        await change('claim');
+        if(reviewed!==snapshot()||session!==owner||!card.isConnected){
+          await change('finish',{result:'Draft'});return;
+        }
+        await run();
+        const result=card.dataset.outcome||'Draft';
+        await change('finish',{result});
+      }catch(e){
+        if(!card.dataset.locked)status.textContent=card.dataset.outcome?'Check the result before retrying.':e.message;
+      }finally{busy=false;}
+    };
+  }
+  function chatCard(label,shared){
+    if(selectedPanel!=='chat'&&(!shared||shared.live&&shared.d.author===session.id))panel('chat');
     const list=byId('messages'),card=node('li','ms-card');
     const header=node('div','ms-header');
     header.append(node('b','',label));
@@ -357,7 +486,7 @@ window.roomScout=(()=>{
     body.oninput=resize;requestAnimationFrame(()=>{resize();reveal();});
     return edit;
   }
-  function artifactControl(card,footer,submit,kind,read){
+  function artifactControl(card,footer,submit,kind,read,shared){
     const owner=session;
     let previous,state='Draft',target,finalData,timer,pending;
     const info=node('div','ms-feedback ms-artifact');
@@ -366,11 +495,22 @@ window.roomScout=(()=>{
     save.title='Save to Artifacts';save.setAttribute('aria-label',save.title);
     submit.before(save);save.hidden=true;
     function schedule(){
+      if(card.dataset.locked)return;
       clearTimeout(timer);
       if(!finalData){info.textContent='Saving to Artifacts…';timer=setTimeout(store,350);}
     }
+    card.syncArtifact=result=>{
+      // Update a participant's existing copy only. The other person's account
+      // and local file destination never belong in this workspace.
+      if(!previous&&!timer&&!pending)return;
+      state=result;
+      const {from,folder,newFolder,...data}=read();
+      finalData=data;
+      void store();
+    };
     card.addEventListener('input',schedule);
-    schedule();
+    if(!shared||shared.live&&(host()||shared.d.author===owner.id))schedule();
+    else save.hidden=false;
     function saved(ref){
       previous=ref;card.dataset.artifact=ref.id;
       info.textContent='Saved to Artifacts';save.hidden=true;
@@ -385,7 +525,8 @@ window.roomScout=(()=>{
     async function write(){
       try{
         const w=await workspace();
-        if(!card.isConnected||owner!==session||!host())throw Error('Only the current host can save.');
+        if(!card.isConnected||owner!==session)throw Error('Meeting ended.');
+        if(card.dataset.locked&&!finalData)return;
         saved(w.saveScoutArtifact(room,kind,finalData||read(),state,previous,target));
       }catch(e){
         info.textContent=e.message;save.hidden=false;
@@ -398,16 +539,16 @@ window.roomScout=(()=>{
       async settle(){await store();},
       save,
       finish(result,data,id,ref){
-        state=result;target=id;finalData=data;
+        card.dataset.outcome=result;state=result;target=id;finalData=data;
         save.disabled=false;footer.replaceChildren(save);
         if(ref)saved(ref);
         else void store();
       }
     };
   }
-  function emailCard(question,r){
+  function emailCard(question,r,shared){
     const owner=session;
-    const {card,header,reveal}=chatCard('Email draft');
+    const {card,header,reveal}=chatCard('Email draft',shared);
     const field=(label,tag,value)=>{
       const row=node('label','ms-field',label),input=node(tag,'');
       input.setAttribute('aria-label',label);
@@ -433,25 +574,26 @@ window.roomScout=(()=>{
     const edit=draftTools({card,header,reveal},body,status,()=>(to.value?'To: '+to.value+'\n':'')+'Subject: '+subject.value+'\n\n'+body.value);
     card.oninput=()=>{if(!send.disabled)status.textContent='';};
     const read=()=>({from:accounts[from.selectedIndex]?.email||'',to:to.value,title:subject.value,body:body.value});
-    const archive=artifactControl(card,footer,send,'email',read);
+    const archive=artifactControl(card,footer,send,'email',read,shared);
     const fields=[from,to,subject,body,edit,cancel,send,archive.save];
     let accounts=[];
     async function load(){
       from.replaceChildren(new Option('Connecting…'));
       accounts=await mailAccounts().catch(()=>[]);
       from.replaceChildren(...accounts.map(a=>new Option(a.email)));
+      if(card.dataset.locked)return;
       if(!accounts.length){
         from.add(new Option('No mailbox'));
         status.replaceChildren('Connect Gmail or Outlook. ',button('Retry',load));
       }else{
-        status.textContent='';send.disabled=false;archive.schedule();
+        status.textContent='';send.disabled=false;if(!shared||shared.live&&(host()||shared.d.author===owner.id))archive.schedule();
       }
       reveal();
     }
     void load();
     send.onclick=async()=>{
       const account=accounts[from.selectedIndex];
-      if(send.disabled||!account||!host()||session!==owner)return;
+      if(send.disabled||!account||session!==owner)return;
       const recipients=to.value.split(/[,;]/).map(v=>v.trim()).filter(Boolean);
       if(!recipients.length||recipients.length>100||recipients.some(v=>!/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(v))){
         status.textContent='Enter a valid recipient.';to.focus();return;
@@ -463,10 +605,9 @@ window.roomScout=(()=>{
       status.textContent='Saving draft…';
       let attempted=false;
       try{
-        await archive.settle();
-        if(!host()||session!==owner||!card.isConnected)throw Error();
+        if(session!==owner||!card.isConnected)throw Error();
         const draft=await mailPost(account,'draft',{attachments:[],to:recipients,subject:subject.value.trim(),body:body.value,html:false});
-        if(!draft.id||!card.isConnected||session!==owner||!host())throw Error();
+        if(!draft.id||!card.isConnected||session!==owner)throw Error();
         attempted=true;status.textContent='Sending…';
         const receipt=await mailPost(account,'send',{id:draft.id});
         if(!receipt.ok)throw Error();
@@ -481,6 +622,7 @@ window.roomScout=(()=>{
         }
       }
     };
+    bindDraft(shared,card,{to,title:subject,body},status,send,cancel,edit);
   }
   let readyWorkspace;
   function workspace(){
@@ -523,9 +665,9 @@ window.roomScout=(()=>{
     else if(!/\btoday\b/i.test(q))return '';
     return new Date(date-date.getTimezoneOffset()*60000).toISOString().slice(0,10);
   }
-  function workspaceCard(kind,q,r){
+  function workspaceCard(kind,q,r,shared){
     const owner=session, label=kinds[kind];
-    const ctx=chatCard(label+' draft'),{card,header,reveal}=ctx;
+    const ctx=chatCard(label+' draft',shared),{card,header,reveal}=ctx;
     card.dataset.kind=kind;
     const inputs={},names={};
     function field(key,name,value='',type='text'){
@@ -609,11 +751,19 @@ window.roomScout=(()=>{
         grid.append(line);
       }
       rows.forEach(add);refresh();
+      body.refreshGrid=()=>{
+        const more=grid.querySelector('button');
+        const values=body.value.split('\n').map(line=>line.split('\t'));
+        if(values.length>500||values.some(row=>row.length>12))return;
+        rows.splice(0,rows.length,...values);
+        grid.replaceChildren();rows.forEach(add);refresh();
+        if(more){grid.append(more);grid.querySelectorAll('input').forEach(el=>el.readOnly=false);}
+      };
       edit.onclick=()=>{
         grid.querySelectorAll('input').forEach(el=>el.readOnly=false);
         grid.querySelector('input').focus();
         if(!grid.querySelector('button'))grid.append(button('Add row',()=>{
-          const row=kind==='chart'?['','0']:['','',''];rows.push(row);add(row,rows.length-1);refresh();
+          const row=kind==='chart'?['','0']:['','',''];rows.push(row);add(row,rows.length-1);refresh();body.dispatchEvent(new Event('input',{bubbles:true}));
           grid.append(grid.querySelector('button'));grid.lastElementChild.previousElementSibling.querySelector('input').focus();
         }));
       };
@@ -627,9 +777,9 @@ window.roomScout=(()=>{
     }).catch(e=>status.textContent=e.message);
     card.oninput=()=>status.textContent='';
     const read=()=>({body:body.value,...Object.fromEntries(Object.entries(inputs).map(([key,el])=>[key,el.value.trim()]))});
-    const archive=artifactControl(card,footer,submit,kind,read);
+    const archive=artifactControl(card,footer,submit,kind,read,shared);
     submit.onclick=async()=>{
-      if(submit.disabled||session!==owner||!host())return;
+      if(submit.disabled||session!==owner)return;
       const data=read();
       if(kind==='message')data.body=data.body.trim();
       let ref;
@@ -639,12 +789,12 @@ window.roomScout=(()=>{
       controls.forEach(el=>el.disabled=true);
       status.textContent=kind==='message'?'Sending…':'Saving…';
       try{
-        await archive.settle();
-        if(!host()||session!==owner||!card.isConnected)throw Error('Host changed.');
+        if(kind!=='message')await archive.settle();
+        if(session!==owner||!card.isConnected)throw Error('Meeting ended.');
         if(kind==='message')await publishMeetingScoutChat(data.body);
         else{
           const w=await workspace();
-          if(!card.isConnected||owner!==session||!host())throw Error('Host changed. Nothing saved.');
+          if(!card.isConnected||owner!==session)throw Error('Meeting ended. Nothing saved.');
           const result=w.commitMeetingDraft(kind,data,room,archive.previous);
           if(typeof result==='object')ref=result;
           card.dataset.saved=ref?.id||result;
@@ -657,11 +807,13 @@ window.roomScout=(()=>{
       }
       reveal();
     };
+    const {folder:localFolder,newFolder,...publicInputs}=inputs;
+    bindDraft(shared,card,{...publicInputs,body},status,submit,cancel,edit);
   }
-  function handoff(question,r){
+  function handoff(question,r,shared){
     const inline=!!session;
     if(inline&&dialog.open&&dialog.querySelector(".ms-summary"))close();
-    const target=inline?chatCard('Workspace draft').card:dialog;
+    const target=inline?chatCard('Workspace draft',shared).card:dialog;
     const dismiss=()=>inline?target.remove():close();
     if(!inline)modal('Review in Scout');
     const draft=node('textarea','ms-draft');draft.setAttribute('aria-label','Workspace request');
@@ -705,14 +857,20 @@ window.roomScout=(()=>{
             if(!win.openMeetingFollowUp)continue;
             await win.openMeetingFollowUp(kind,title.value.trim(),draft.value);
           }
-          dismiss();return;
+          if(!shared)dismiss();return;
         }
         status.textContent='Your draft is still here. Copy it or try again.';
       }catch(e){status.textContent=e.message||'Could not open the workspace.';}
       finally{choice.disabled=title.disabled=draft.disabled=false;}
     },'ms-primary');
-    choice.onchange=()=>{
-      if(inline&&choice.value!=='chat'&&host()){
+    let convert;
+    choice.onchange=async()=>{
+      if(convert&&choice.value!=='chat'){
+        try{await convert(choice.value==='draft'?'email':choice.value);}
+        catch(e){status.textContent=e.message;choice.value='chat';}
+        return;
+      }
+      if(inline&&choice.value!=='chat'){
         dismiss();
         if(choice.value==='draft')emailCard('',r);
         else workspaceCard(choice.value,'Meeting follow-up',r);
@@ -725,7 +883,11 @@ window.roomScout=(()=>{
 
     choice.onchange();
     target.append(choice,title,draft,hint,status,launch,button('Copy draft',()=>navigator.clipboard.writeText(draft.value),'ms-wide'));
-    if(inline)target.append(button('Cancel',dismiss));
+    if(inline){
+      const cancel=button('Cancel',dismiss);
+      target.append(cancel);
+      if(shared)convert=bindDraft(shared,target,{title,body:draft},status,null,cancel,choice);
+    }
   }
   async function showRecap(){
     if(current)remember((await request('participant')).recap);
@@ -789,17 +951,23 @@ window.roomScout=(()=>{
     }));
     line.append(box);
     const owner=session;
-    if(host()&&sourceId&&rows.length){
+    if(sourceId&&rows.length){
       const data=chart?{title:'Decisions and actions by speaker',
         body:[...box.querySelectorAll('meter')].map(el=>el.getAttribute('aria-label')+'\t'+el.value).join('\n')}:
         {title:'Meeting decisions and actions',body:['Type\tSpeaker\tDiscussion',...rows.map(([type,value])=>
           type+'\t'+value.replace(/[\t\n]/g,' ').replace(' · ','\t'))].join('\n')};
-      workspace().then(w=>{
-        if(owner===session&&host())w.saveScoutArtifact(room,chart?'chart':'sheet',data,'Created',null,null,sourceId);
-      }).catch(()=>notify('Could not save the meeting report to Artifacts.'));
+      const store=async()=>{
+        const w=await workspace();
+        if(owner!==session)return;
+        w.saveScoutArtifact(room,chart?'chart':'sheet',data,'Created',null,null,sourceId);
+        save.textContent='Saved to Artifacts';
+      };
+      const save=button('Save to Artifacts',store);
+      box.append(save);
+      if(host())store().catch(()=>notify('Could not save the meeting report to Artifacts.'));
     }
   }
-  return {people:peopleRow,sharing,mention,renderReport,isInvite:meetingJoinIntent,
+  return {people:peopleRow,sharing,mention,renderReport,renderDraft,updateDraft,isInvite:meetingJoinIntent,
     tracks(){
       if(playing&&source){
         if(!captured){
@@ -833,12 +1001,7 @@ window.roomScout=(()=>{
         notify(e.name+' requested Scout.',button('Invite Scout',()=>invite('On demand')));
       }
       if(e.type==='scout-recap')remember(e.recap);
-      if(e.type==='scout-ack')notify('Draft shared privately with the host.');
-      if(e.type==='scout-review'&&host()&&(!e.id||current?.id===e.id)){
-        if(e.email)emailCard(e.question,e.recap);
-        else if(draftKind(e.question))workspaceCard(draftKind(e.question),e.question,e.recap);
-        else handoff(e.question,e.recap);
-      }
+      if(e.type==='scout-draft')updateDraft(e);
       if(!current||current.id!==e.id)return;
 
       if(e.type==='scout-stop'){stopAudio();paint();}

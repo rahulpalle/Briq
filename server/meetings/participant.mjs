@@ -41,6 +41,10 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     if(s.requestedBy===peer.id&&s.thinking)cancel(peer.room,s);
   }
   function left(peer){
+    for(const e of peer.room.chat||[]){
+      if(e.draft?.status==='Working'&&e.draft.actor===peer.id)
+        updateDraft(peer,{messageId:e.messageId,revision:e.draft.revision,change:'finish',result:'Unconfirmed'});
+    }
     const s=rooms.get(peer.room);
     if(!s)return;
     if(peer.room.host===peer.id)return remove(peer.room);
@@ -71,13 +75,40 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       relevant.slice(-3).map(e=>e.name+' · '+e.text);
     return selected.length?clip(selected.join('\n'),850):'I couldn’t find that in the shared discussion. Try asking about a specific topic or sharing more context.';
   }
-  function review(room,peer,question,entries,id){
-    const owner=room.get(room.host);
-    if(!owner)return;
+  function review(room,peer,question,entries){
     const email=/\b(?:e-?mail|mail)\b|^(?:please )?send .*@/i.test(question)&&
       !/^(?:create|make|schedule|assign) (?:an? )?(task|event|reminder)\b/i.test(question);
-    deliver(owner,{type:'scout-review',id,question,email,recap:recap(entries)});
-    if(peer&&peer!==owner)deliver(peer,{type:'scout-ack'});
+    shareEntry(room,'chat',100,{type:'chat',id:'scout',name:'Scout',scout:true,at:Date.now(),
+      text:email?'Email draft':'Workspace draft',
+      draft:{question,email,recap:recap(entries),author:peer?.id,revision:0,fields:{},status:'Draft'}});
+  }
+  // Keep only public draft fields in room history. Account and folder choices stay on-device.
+  const editable=new Set(['to','title','body','assignee','due','priority','date','start','end','location','guests','repeat','reminder']);
+  function updateDraft(peer,{messageId,revision,change,fields,result,kind}){
+    const entry=peer.room.chat?.find(e=>e.messageId===messageId&&e.draft);
+    if(!entry)return {error:'This draft is no longer in the meeting.'};
+    const d=entry.draft;
+    if(revision!==d.revision)return {conflict:true,draft:d};
+    if(change==='finish'){
+      if(d.status!=='Working'||d.actor!==peer.id||!['Draft','Sent','Created','Unconfirmed'].includes(result))
+        return {error:'This action belongs to another participant.'};
+      d.status=result;
+      if(result==='Draft')delete d.actor;
+    }else{
+      if(d.status!=='Draft')return {conflict:true,draft:d};
+      if(change==='claim'){d.actor=peer.id;d.status='Working';}
+      else if(change==='convert'&&!d.kind&&!d.email&&['email','task','event','doc','sheet','slide','chart','note','message'].includes(kind))d.kind=kind;
+      else if(change==='cancel')d.status='Cancelled';
+      else if(change==='edit'&&fields&&typeof fields==='object'&&!Array.isArray(fields)){
+        const patch=Object.entries(fields);
+        if(!patch.length||patch.some(([k,v])=>!editable.has(k)||typeof v!=='string'||v.length>(k==='body'?30000:2000)))
+          return {error:'Invalid draft fields or draft too long.'};
+        Object.assign(d.fields,fields);
+      }else return {error:'Invalid draft update.'};
+    }
+    d.revision++;
+    broadcast(peer.room,null,{type:'scout-draft',messageId,draft:d});
+    return {draft:d};
   }
   async function respond(room,s,question,spoken){
     if(rooms.get(room)!==s)return;
@@ -106,7 +137,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
           answer=chart?'Decisions and actions by speaker':'Meeting decisions and actions';
         }else answer='No decisions or action items captured yet.';
       }else if(action.test(question)){
-        review(room,room.get(s.requestedBy),question,entries,s.id);
+        review(room,room.get(s.requestedBy),question,entries);
         return;
       }else if(apiKey&&entries.length){
         try{
@@ -189,6 +220,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     const room=peer.room,host=room.host===peer.id;
     let s=rooms.get(room);
     const {op}=data;
+    if(op==='draft')return updateDraft(peer,data);
     if(op==='chat-only'&&!s&&typeof data.question==='string'&&data.question.trim()){
       const question=clip(data.question.trim());
       const entries=[...(room.chat||[]).filter(e=>!e.scout&&!e.scoutPrompt),...(room.transcript||[]).filter(e=>e.type==='caption')].sort((a,b)=>a.at-b.at);

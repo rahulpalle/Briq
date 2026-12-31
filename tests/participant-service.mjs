@@ -106,3 +106,31 @@ assert.equal(events.filter(e=>e.type==='scout-audio').at(-1).text,'1036');
 assert.equal(room.chat.at(-1).text,'1036');
 run(h,'remove');
 console.log('PASS shared Scout calculations, previous-speaker isolation, spoken follow-up with no model key');
+// Shared cards are scoped to membership, independent of the voice participant.
+{
+  const shared=Object.assign(new Map(),{host:'host',chat:[]});
+  const member=id=>({id,name:id,room:shared});
+  const host=member('host'),guest=member('guest'),late=member('late');
+  const events=[];
+  const chat=participantService({
+    broadcast:(room,except,event)=>events.push(event),
+    deliver:()=>assert.fail('A shared request must not produce a private reply'),
+    shareEntry:(room,key,limit,entry)=>room.chat.push({...entry,messageId:String(room.chat.length)})
+  });
+  chat.command(guest,{op:'chat-only',question:'draft an email about our next steps'});
+  const entry=shared.chat.at(-1);
+  assert.equal(entry.draft.author,guest.id);
+  const change=(peer,change,extra={})=>chat.command(peer,{op:'draft',messageId:entry.messageId,revision:entry.draft.revision,change,...extra});
+  assert.ok(change(guest,'edit',{fields:{from:'someone@example.test'}}).error);
+  assert.ok(change(guest,'edit',{fields:{folder:'private'}}).error);
+  assert.equal(change(host,'edit',{fields:{body:'Hello'}}).draft.fields.body,'Hello');
+  assert.ok(change(late,'claim',{revision:0}).conflict);
+  assert.equal(change(guest,'claim').draft.actor,guest.id);
+  assert.ok(change(host,'claim').conflict);
+  assert.ok(change(host,'finish',{result:'Sent'}).error);
+  assert.equal(change(guest,'finish',{result:'Sent'}).draft.status,'Sent');
+  assert.ok(change(host,'cancel').conflict);
+  assert.equal(events.at(-1).draft.status,'Sent');
+  assert.ok(change({...late,room:{chat:[]}},'edit',{fields:{body:'wrong room'}}).error);
+  console.log('PASS shared edits, private field rejection, stale and duplicate submits, guest action and room isolation');
+}

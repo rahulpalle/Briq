@@ -53,6 +53,58 @@ const assert=require('node:assert/strict');
    new MutationObserver(()=>{window.timings[el.dataset.state]=Date.now()}).observe(el,{attributes:true,attributeFilter:['data-state']});
  });
  await h.click('#access-public');
+ if(process.env.SHARED_CHAT){
+   const deliveries=[];
+   async function mailbox(p,user){
+     await p.route('**/api/accounts/**',route=>{
+       const path=new URL(route.request().url()).pathname;
+       if(path.endsWith('/status'))return route.fulfill({json:{gmail:{connected:true,email:user+'@example.test'}}});
+       deliveries.push([user,path,route.request().postDataJSON()]);
+       return route.fulfill({json:path.endsWith('/draft')?{id:'test-draft'}:{ok:true}});
+     });
+     await p.setViewportSize({width:1152,height:950});
+   }
+   async function join(p,user){
+     await mailbox(p,user);
+     if(p!==h)await p.fill('#name',user);
+     await p.click('#join-submit');await p.locator('#stage').waitFor();
+     await p.click('#chat-button');
+   }
+   await join(h,'Host');
+   const g=await open(false);await join(g,'Maya');
+   await chat(h,'We decided to launch Thursday.');
+   await chat(g,'@Scout draft an email about the launch');
+   for(const p of [h,g])await p.locator('.ms-send:enabled').waitFor();
+   await h.getByLabel('To',{exact:true}).fill('team@example.test');
+   await g.waitForFunction(()=>document.querySelector('[aria-label="To"]').value==='team@example.test');
+   await g.locator('.ms-body').fill('Team, our launch is confirmed for Thursday.');
+   await h.waitForFunction(()=>document.querySelector('.ms-body').value.startsWith('Team,'));
+   const late=await open(false);await join(late,'Alex');
+   await late.locator('.ms-send:enabled').waitFor();
+   for(const [i,p] of [h,g,late].entries()){
+     assert.equal(await p.locator('.ms-body').inputValue(),'Team, our launch is confirmed for Thursday.');
+     assert.equal(await p.locator('.ms-field select').inputValue(),['Host','Maya','Alex'][i]+'@example.test');
+     await photo(p,['01-host','02-guest','03-late'][i]);
+   }
+   await g.locator('.ms-send').click();
+   for(const p of [h,g,late])await p.locator('.ms-card').getByText('Sent',{exact:true}).waitFor({timeout:45000}).catch(async e=>{console.log(await p.locator('.ms-card').innerText(),deliveries.length);throw e});
+   assert.deepEqual(deliveries.map(d=>d[0]),['Maya','Maya']);
+   assert.equal(await h.locator('.ms-card [aria-label="From"]').count(),0);
+   await photo(h,'04-sent');
+   await chat(h,'@Scout draft a message saying See you Thursday!');
+   const msg=p=>p.locator('[data-kind=message]');
+   await Promise.all([g,h].map(p=>msg(p).locator('.ms-send').evaluate(b=>b.click())));
+   for(const p of [h,g,late]){
+     await msg(p).getByText('Sent',{exact:true}).waitFor();
+     assert.equal(await p.evaluate(()=>meetingChatEntries.filter(e=>e.text==='See you Thursday!').length),1);
+   }
+   await chat(g,'@Scout create a task to review the brief');
+   await late.locator('[data-kind=task]').getByText('Cancel',{exact:true}).click();
+   for(const p of [h,g,late])await p.locator('[data-kind=task]').getByText('Cancelled',{exact:true}).waitFor();
+   assert.deepEqual(errors,[]);
+   console.log('PASS shared chat, guest send, concurrent submit, late join, cancellation and account separation');
+   return;
+ }
  if(process.env.ADD_PEOPLE){
    await h.click('#join-submit');await h.locator('#stage').waitFor();
    const g=await open(false);
@@ -239,8 +291,9 @@ const assert=require('node:assert/strict');
  });
  await h.setViewportSize({width:1152,height:990});
  await chat(g,'@Scout draft an email with our next steps');
+ if(!await h.locator('#message').isVisible())await h.click('#chat-button');
  await h.locator('.ms-send:enabled').waitFor();
- assert.equal(await g.locator('.ms-card').count(),0);
+ await g.locator('.ms-card').first().waitFor();
  assert.equal(await h.locator('dialog[open]').count(),0);
  const content=await h.locator('.ms-body').inputValue();
  assert.match(content,/Thursday/);assert.doesNotMatch(content,/Meeting context|draft an email/i);
@@ -258,9 +311,10 @@ const assert=require('node:assert/strict');
  assert.match(await h.evaluate(()=>navigator.clipboard.readText()),/Alex/);
  await click(h,'Collapse draft');
  await h.locator('.ms-send').evaluate(b=>{b.click();b.click()});
- await h.getByText('Sent',{exact:true}).waitFor();
+ await h.getByText('Sent',{exact:true}).waitFor({timeout:45000}).catch(async e=>{console.log(await h.locator('.ms-card').innerText(),calls.length);throw e});
  assert.deepEqual(calls.map(c=>c[0]),['/api/accounts/gmail/draft','/api/accounts/gmail/send']);
  assert.equal(calls[0][1].body,content+'\nAlex');assert.equal(calls[1][1].id,'draft123');
+ await g.locator('.ms-card').first().getByText('Sent',{exact:true}).waitFor();
  await photo(h,'36-sent');
  const workspaceFrame=h.frames().find(f=>f.url()===base+'/meetings');
  await workspaceFrame.waitForFunction(id=>files.some(f=>f.id===id&&f.scoutArtifact.state==='Sent'&&f.content.includes('Alex')),draftId);
@@ -284,7 +338,7 @@ const assert=require('node:assert/strict');
    await chat(g,'@Scout '+prompt);
    const card=h.locator('.ms-card[data-kind='+kind+']');
    await card.waitFor();
-   assert.equal(await g.locator('.ms-card').count(),0);
+   await g.locator('.ms-card[data-kind='+kind+']').waitFor();
    if(kind==='task'){
      await card.getByLabel('Assignee').fill('Maya');
      await card.getByLabel('Due').fill('2099-06-01');
