@@ -60,6 +60,14 @@ body.scout-pane .pane-head::after {
   border-bottom:1px solid var(--divider);pointer-events:none
 }
 body.workspace-shell.scout-pane .pane-head.calendar-workbar {padding-inline:20px 16px}
+body.workspace-shell.scout-pane .agents-bar.pane-head {position:sticky;top:0;margin-block-start:-8px}
+body.scout-pane .agents-bar.pane-head .pane-agent-filter {margin-inline-end:auto}
+body.scout-pane .agents-bar.pane-head .pane-agent-filter svg:first-child {display:none}
+body.scout-pane .agents-bar.pane-head [aria-label="Create agent"] {font-size:0;gap:0}
+body.scout-pane .agents-bar.pane-head [aria-label="Create agent"] svg+svg {margin-inline-start:4px}
+@media (max-width:380px) {
+  body.scout-pane .agents-bar.pane-head [aria-label="Create agent"] svg:last-child {display:none}
+}
 body.scout-pane .pane-name,body.scout-pane .pane-location {
   display:inline-flex;align-items:center;line-height:1;white-space:nowrap;color:var(--text)
 }

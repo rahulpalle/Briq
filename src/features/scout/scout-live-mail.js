@@ -539,7 +539,13 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
   }
   function route(text,start){
     if(!full() || !start.mail || start.decision || chat.status().decision)return false;
-    if(start.mail.turn!==turn || start.mail.manual!==manual){
+    const layout=views.parse(text);
+    // Two spoken commands may be captured before either transcript arrives.
+    // Only a named addition can be rebased onto the preceding visible layout.
+    // Never carry an approval, ordinal or edit across turns.
+    const append=start.microphone && layout?.additive && !layout.review && views.open &&
+      !start.mail.approval && !pending && !busy && !start.work && !chat.status().work;
+    if((start.mail.turn!==turn && !append) || start.mail.manual!==manual){
       if(views.open || start.mail.approval){status('The view changed. Please repeat your request.');return true;}
       return false;
     }
@@ -552,7 +558,10 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
       status('Ask for the action again to review it first.');
       return true;
     }
-    const layout=views.parse(text);
+    if(layout && !canRead() && !chat.status().away && !layout.review){
+      status('To open workspace views, choose Entire workspace and current page in Scout.');
+      return true;
+    }
     if(layout && canRead() && !chat.status().away && (!layout.review || (!start.work && !chat.status().work))){
       if(busy){status('Waiting for Mail to confirm the change.');return true;}
       const note=changeViews(layout);
@@ -586,6 +595,9 @@ window.createScoutLiveMail=function({dialog,chat,signal,reduced,hidePanel,stopSp
     }
     hidePanel();
     status(shown()?'':'Opening Mail…');
+    // Reserve the pane before starting asynchronous Mail loading, so
+    // immediately following split requests see it in the active layout.
+    if(intent.kind==='folder' && !shown() && !show(intent))return true;
     run(ctx=>perform(intent,ctx,start.mail),false,intent);
     return true;
   }

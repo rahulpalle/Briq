@@ -66,3 +66,66 @@ function checkSets(order){
 }
 checkSets([]);
 console.log('PASS',checks-start,'additional explicit layout requests for',supported.length,'destinations');
+
+const splitStart=checks;
+const destinations=[...supported,'Bots','Skills','Automations','Triggers','Code','Simulations','Organizations',
+  'Plugins','Forms','Drawings','Charts','Databases','Activity','Snippets','PDFs','Space','Shared','Starred','Chats','Home','Trash'];
+for(const base of destinations){
+  for(const dest of destinations){
+    const next=[...new Set([base,dest])];
+    check('Open '+dest+' in split screen',[base],next);
+    check('Can you show me '+dest+' side-by-side?',[base],next);
+    check('Split the screen with '+dest,[base],next);
+    check('Open '+base+', then open '+dest+' in split view',[],next);
+  }
+}
+for(const [text,after] of [
+  ['Also, open my bots',['Mail','Bots']],
+  ['Now open calender in splitscreen',['Mail','Calendar']],
+  ['Open mail. Then open calendar in split-screen.',['Mail','Calendar']],
+  ['Hey Scout, can you open my calendar in a split view please?',['Mail','Calendar']],
+  ['Open the calendar, in split screen',['Mail','Calendar']],
+  ['Open calendar on the other side',['Mail','Calendar']],
+  ['Put calendar on the left',['Calendar','Mail']],
+  ['Open mail on the left and bots on the right',['Mail','Bots']],
+  ['Open bots in split screen with Mail',['Mail','Bots']],
+  ['Open calendar in split screen and keep Mail open',['Mail','Calendar']],
+  ['Now open my AI agents in the right panel',['Mail','Bots']],
+  ['Keep Mail open and show my bots beside it',['Mail','Bots']],
+  ['Open another split with my agents',['Mail','Bots']],
+  ['Open bots and my calendar side by side',['Bots','Calendar']],
+  ['Open calendar next to the inbox',['Mail','Calendar']],
+  ['Open mail and then split screen with calendar',['Mail','Calendar']],
+  ['Open mail then open calendar in splitscreen and then bots',['Mail','Calendar','Bots']],
+  ['Open Bots',['Bots']],
+  ['Open Calendar',['Calendar']]
+])check(text,['Mail'],after);
+for(const [text,after] of [
+  ['When am I free next week?',['Calendar']],
+  ['Show my availability beside it',['Mail','Calendar']],
+  ['Create a task to review the proposal in split screen',['Mail','Tasks']],
+  ['Make a new bot for project reports',['Bots']],
+  ['Schedule a meeting for tomorrow',['Calendar']],
+  ['What’s on my calendar tomorrow?',['Calendar']],
+  ['Compare my active bots and my tasks',['Bots','Tasks']],
+  ['Show my upcoming meetings beside it',['Mail','Meetings']],
+  ['Check my calendar for Friday in split screen',['Mail','Calendar']],
+  ['Open Calendar in split screen and check my availability',['Mail','Calendar']],
+  ['Open Mail and look at my calendar',['Mail','Calendar']],
+  ['Check my bots alongside my inbox',['Bots','Mail']],
+  ['Show my open tasks and upcoming meetings',['Tasks','Meetings']]
+]){
+  check(text,['Mail'],after);
+  assert.equal(plan(text,['Mail']).review,true,'Must also forward task: '+text);
+}
+for(const text of ['Open the second email','Open new email','Open trash','Show starred','Check my latest emails',
+  'Show me the email about calendar and bots','Do not open Bots in split screen',
+  'Send an email about bots and tasks','Write "Open Mail then Calendar in split screen"',
+  'Subject: calendar and bots in split screen','Show me bots without mail','Open https://example.test in split screen',
+  'Show me calendar and https://example.test','What is the weather at home?','Show me an example of code']){
+  assert.ok(!plan(text,['Mail']),text);checks++;
+}
+assert.ok(plan('Open bots in split screen',core).notice);
+assert.ok(plan('Open bots in split screen',['Mail']).additive);
+assert.ok(!plan('Open second view in split screen',core)?.additive);
+console.log('PASS',checks-splitStart,'split, task and routing checks across',destinations.length,'destinations');

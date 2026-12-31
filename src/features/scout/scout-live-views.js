@@ -4,42 +4,73 @@ const scoutLiveViews=(()=>{
   const pages={
     Mail:{view:'Email'},CRM:{view:'CRM',crmKind:'person'},Calendar:{view:'Calendar',calendar:'listWeek'},
     Tasks:{view:'Tasks'},Meetings:{view:'Meetings'},Notes:{view:'Notes'},Messages:{view:'Messages'},
-    Docs:{view:'Docs'},Sheets:{view:'Sheets'},Slides:{view:'Slides'},Files:{view:'Folders'}
+    Docs:{view:'Docs'},Sheets:{view:'Sheets'},Slides:{view:'Slides'},Files:{view:'Folders'},
+    Bots:{view:'Agents'},Skills:{view:'Agents',toolSection:'skills'},
+    Automations:{view:'Agents',toolSection:'automations'},Triggers:{view:'Agents',toolSection:'triggers'},
+    Code:{view:'Code'},Simulations:{view:'Simulations'},Organizations:{view:'Organizations'},Plugins:{view:'Plugins'},
+    Forms:{view:'Forms'},Drawings:{view:'Drawings'},Charts:{view:'Charts'},Databases:{view:'Databases'},Activity:{view:'Activity'},
+    Snippets:{view:'Snippets'},PDFs:{view:'PDFs'},Space:{view:'Recent'},Shared:{view:'Shared'},
+    Starred:{view:'Starred'},Chats:{view:'Chats'},Home:{splitSearch:''},Trash:{view:'Trash'}
   };
   const names=Object.keys(pages),limit=4;
   const aliases={inbox:'Mail',email:'Mail',emails:'Mail',mailbox:'Mail',agenda:'Calendar',schedule:'Calendar',
     contacts:'CRM',people:'CRM',task:'Tasks','to do list':'Tasks','to-do list':'Tasks',documents:'Docs',
-    spreadsheets:'Sheets',presentations:'Slides',folders:'Files',meeting:'Meetings',note:'Notes'};
+    spreadsheets:'Sheets',presentations:'Slides',folders:'Files',meeting:'Meetings',note:'Notes',
+    calender:'Calendar',cal:'Calendar',calendars:'Calendar',bot:'Bots',agent:'Bots',agents:'Bots','ai bots':'Bots',
+    'ai agents':'Bots',skill:'Skills',automation:'Automations',trigger:'Triggers',simulation:'Simulations',
+    plugin:'Plugins',organization:'Organizations',organisations:'Organizations',
+    'task list':'Tasks','to dos':'Tasks','to-dos':'Tasks',doc:'Docs',document:'Docs',sheet:'Sheets',
+    spreadsheet:'Sheets',presentation:'Slides',file:'Files',folder:'Files',form:'Forms',drawing:'Drawings',
+    database:'Databases',snippet:'Snippets',pdf:'PDFs',recents:'Space','shared files':'Shared',
+    'starred files':'Starred','chat history':'Chats','c r m':'CRM'};
+  const destinations=new Map([...names.map(name=>[name.toLowerCase(),name]),...Object.entries(aliases)]);
+  // Only match the names of known sections in questions. Singular nouns
+  // like "file", "form" and "agent" are too ambiguous outside navigation.
+  const questionPages=names.filter(name=>!['Home','Trash','Shared','Starred','Code','Space','Activity'].includes(name));
+  const sections=new RegExp('\\b(?:'+[...questionPages.map(s=>s.toLowerCase()),'emails?','inbox','mailbox','calender','schedule','agenda',
+    'agents','contacts','documents','spreadsheets','presentations','shared files','starred files','chat history']
+    .sort((a,b)=>b.length-a.length).join('|')+')\\b','g');
   const numbers=['zero','one','two','three','four','five','six','seven','eight','nine','ten'];
   const ordinal=['first','second','third','fourth'];
   const unique=list=>[...new Set(list)];
   const capacity='Up to four views fit at once. Which view should I replace?';
   function plan(input,active=[],recent=[],previous=[]){
-    let text=input.toLowerCase().trim().replace(/[.?!]+$/,'').replace(/[, ]+please$/,'')
-      .replace(/^(?:(?:hey[ ,]+)?scout[ ,]+|please |(?:can|would|could|will) (?:you|u) )+/,'')
-      .replace(/\be-mail/g,'email').replace(/\bsplit[- ]screen\b/g,'side by side')
-      .replace(/\s+/g,' ').replace(/ for me$/,'')
+    // Voice transcripts often lose spaces, add punctuation, or split a request
+    // into sentences. Keep the split instruction separate from the app names.
+    let text=input.toLowerCase().trim().replace(/\s+/g,' ').replace(/[.?!]+$/,'')
+      .replace(/[, ]+please$/,'').replace(/\be-mail/g,'email')
+      .replace(/^(?:(?:hey[ ,]+)?scout[ ,]+|(?:ok(?:ay)?|please|now|then|and then|next)[ ,]+|(?:can|would|could|will) (?:you|u) |i (?:want|need) you to |go ahead and )+/,'')
+      .replace(/ for me$/,'').replace(/\b(now|then|also), /g,'$1 ')
+      .replace(/[,.;] (?=(?:and )?(?:open|show|add|bring up|pull up|put) )/g,' and ').replace(/\band and /g,'and ')
+      .replace(/\b(?:split[- ]?(?:screens?|views?|mode)|side[- ]by[- ]side|multi[- ]?view)(?: mode)?\b/g,'split screen')
+      .replace(/\bsplit (?:the |my |this )?(?:screen|view|display)\b/g,'split screen')
+      .replace(/\b(?:in|as) (?:a |another |the )?split$/,'in split screen')
+      .replace(/^(?:open|add|show) (?:a |another |a new )?split (?:for|with) /,'add ')
+      .replace(/ (?:and )?then split screen (?:with |and )?/,' and ')
+      .replace(/^(.+?) on (?:the |my )?(left|right)(?: side)? and (.+?) on (?:the |my )?(right|left)(?: side)?$/,
+        (all,a,first,b,last)=>first===last?all:first==='left'?a+' and '+b:b+' and '+a)
       .replace(/^(?:go |switch |change |move )?from (?:\d+|one|two|three|four)(?: views?| screens?)? to /,'switch to ')
       .replace(/^(?:open|add|bring up|show) (?:me )?(?:a |the )?(?:new|another|second|third|fourth) (?:screen|view|pane) (?:for|with|showing) /,'add ')
-      .replace(/^(?:put|place) (.+?) (?:next to|beside) (.+)$/,'show $2 and $1')
       .replace(/^switch from (.+) to (.+)$/,'replace $1 with $2').trim();
     const result=(keys,extra={})=>{
       const views=unique(keys);
       return views.length>limit?{notice:capacity}:{views,...extra};
     };
     const label=token=>{
-      const word=token.trim().replace(/^(?:(?:my|the|a|an|our|all|your|recent|latest|today'?s|new) )+/,'')
-        .replace(/ (?:view|screen|pane|page|tab|window)s?$/,'');
+      const word=token.trim().replace(/^(?:(?:my|the|a|an|our|all|your) )+/,'')
+        .replace(/ (?:view|screen|pane|page|tab|window|app|panel)s?$/,'');
       const index=ordinal.indexOf(word);
       const slot=/^(?:(?:view|screen|pane|window) )?([1-4]|one|two|three|four)$/.exec(word);
       if(index!==-1)return active[index];
       if(slot)return active[(Number(slot[1])||numbers.indexOf(slot[1]))-1];
       if(word==='last')return active.at(-1);
-      return names.find(n=>n.toLowerCase()===word) || (Object.hasOwn(aliases,word)?aliases[word]:undefined);
+      return destinations.get(word);
     };
+    // A task still needs Scout's answer even when the pages are an exact match.
+    const reviewVerb=/^(?:compare|review|check|go over|walk me through|go through|look at)$/;
     const list=source=>{
-      const parts=source.replace(/, (?:and|plus) /g,',').split(/\s*(?:,|&|\+|\/)\s*| (?:and|plus|with|alongside|next to|beside|as well as|together with|against|versus|vs\.?) /);
-      const items=parts.map(p=>label(p.replace(/^(?:show|open|add|check|my) /,'')));
+      const parts=source.replace(/[,.;]? (?:and )?then (?:please )?/g,' and ').replace(/, (?:and|plus) /g,',').split(/\s*(?:,|&|\+|\/)\s*| (?:and|plus|with|alongside|next to|beside|as well as|together with|against|versus|vs\.?) /);
+      const items=parts.map(p=>label(p.replace(/^(?:also |show (?:me )?|open (?:up )?|add |pull up |bring up |check |look at |review |go over |put |display )+/,'').trim()));
       return items.every(Boolean)?unique(items):null;
     };
     if(/^(?:close|hide|dismiss|exit) (?:the |all )?(?:workspace|everything|all|views|screens|panes|all views|all screens)$|^(?:go )?back to (?:the )?(?:call|scout|orb)$/.test(text))
@@ -65,38 +96,81 @@ const scoutLiveViews=(()=>{
       const key=label(m[1]);
       if(key)return result([key,...active]);
     }
-    const alongside=/ (?:alongside|next to|beside|with) (?:it|this|that|the others?|the current (?:view|screen))$| (?:too|also|as well|in (?:a|another) (?:new |second |third |fourth )?(?:view|screen|pane))$/.test(text);
-    text=text.replace(/ (?:alongside|next to|beside|with) (?:it|this|that|the others?|the current (?:view|screen))$| (?:too|also|as well|in (?:a|another) (?:new |second |third |fourth )?(?:view|screen|pane))$/,'')
-      .replace(/^(?:show (?:me )?)?(?:a )?(?:side by side|multi[- ]?view) (?:of |with )?/,'')
-      .replace(/ (?:side by side|together|at (?:the )?same time|in (?:a )?multi[- ]?view|all at once|at once)$/,'');
-    const match=/^(close (?:everything|all|all views) (?:but|except)|show (?:me )?(?:just|only)|keep only|go back to|back to|switch to|return to|focus on|zoom in on|full ?screen|expand|only|just|keep|close|hide|dismiss|remove|drop|take away|add|also (?:open|show|bring up)|include|bring back|show(?: me)?|open|pull up|bring up|view|go to|take me to|compare|check|look at|review|go over|walk me through|go through) (.+)$/.exec(text);
+    // "Open X" navigates. "Open X in split screen" adds X, even if
+    // the caller did not repeat the names of the panes already on screen.
+    const side=/ (?:on|to|in) (?:the |my )?(left|right)(?: hand)?(?: side| pane| panel| screen)?$/.exec(text);
+    const relative=/ (?:alongside|next to|beside|along with|with) (?:it|this|that|this one|the others?|(?:the |my )?(?:current|other|existing) (?:view|screen|pane|page|one))$/;
+    const extra=/ (?:too|also|as well|(?:in|on|as) (?:an? |the )?(?:new|another|other|separate|second|third|fourth|next) (?:view|screen|pane|panel|window|side|half))$/;
+    const split=/\bsplit screen\b|^split (?!from )/.test(text);
+    if(side)text=text.slice(0,side.index);
+    if(split){
+      text=text
+        .replace(/^(?:(?:show|give|make|use|open|do|put|start|in)(?: me)? (?:a |the )?)?split screen[, :]+(?:it |this )?(?:and |of |for |between |with |by )?/,'')
+        .replace(/^split (?:it |this |that )?(?:between |with |and )?/,'')
+        .replace(/,? (?:in|on|to|as|using|into) (?:a |the |another )?split screen\b/g,'')
+        .replace(/ split screen (?:with |for )?(?=(?:open|show|add|put) )/g,' ')
+        .replace(/,? split screen(?: with (?:this|it|that))?$/,'')
+        .replace(/ split screen with /,' beside ')
+        .replace(/(?:,? and| while) (?:keep|leave) (.+) (?:open|visible)$/,' beside $1')
+        .replace(/^(?:open|show|put|display|bring up) (?:it|this|them) with /,'add ')
+        .trim();
+    }
+    const alongside=!!side || relative.test(text) || extra.test(text);
+    text=text.replace(relative,'').replace(extra,'')
+      .replace(/ (?:together|at (?:the )?same time|all at once|at once)$/,'')
+      .replace(/^(?:keep|leave) (.+?) (?:open|visible) (?:and |while )/,'show $1 and ')
+      .replace(/^(?:open up|pull up|display|put|place|load|launch|bring up|bring in) /,'open ');
+    const match=/^(close (?:everything|all|all views) (?:but|except)|show (?:me )?(?:just|only)|keep only|go back to|back to|switch to|return to|focus on|zoom in on|full ?screen|expand|only|just|keep|close|hide|dismiss|remove|drop|take away|add|also (?:open|show|bring up)|include|bring back|show(?: me)?|open|view|go to|take me to|compare|check|look at|review|go over|walk me through|go through) (.+)$/.exec(text);
     const verb=match?.[1]||'';
-    const subject=match?.[2]||text;
+    let subject=match?.[2]||text;
     const only=/ (?:only|alone|by itself|full ?screen)$/.test(subject);
-    const keys=list(subject.replace(/ (?:only|alone|by itself|full ?screen)$/,''));
+    subject=subject.replace(/ (?:only|alone|by itself|full ?screen)$/,'');
+    const anchor=/^(.+?) (next to|beside|with) (.+)$/.exec(subject);
+    if(anchor && (anchor[2]!=='with' || split) && label(anchor[3]) && list(anchor[1]) &&
+       (active.includes(label(anchor[3])) || /^(?:put|place) /i.test(input)))subject=anchor[3]+' and '+anchor[1];
+    const keys=list(subject);
+    const review=reviewVerb.test(verb) || /\b(?:check|look at|review|go over) /.test(subject);
+    const adding=alongside || /^(add|also |include|bring back)/.test(verb);
+    const extend=targets=>adding || (split && !only && targets.length===1);
     if(!keys){
-      // A comparison can contain dates, names and qualifiers. Identify the
-      // relevant pages only for explicit comparisons, leave reasoning to Scout.
-      if(!/^(?:compare|cross[- ]check|check|review|go over|walk me through|show me how) /.test(text) ||
-         /\b(?:instead|except|without|not|don't|never|send|write|draft|delete|save)\b/.test(text))return null;
-      const mentions=text.match(/\b(?:mail|inbox|emails?|crm|calendar|agenda|schedule|tasks|meetings|notes|docs|sheets|slides|files)\b/g)||[];
-      const targets=unique(mentions.map(label));
-      return targets.length>1 && /\b(?:and|with|against|versus|vs|alongside|between|to)\b/.test(text)?
-        result(targets,{review:true}):null;
+      // Keep the complete task for the workspace agent. Only the visual
+      // context is chosen here, and only for explicit workspace requests.
+      const task=what=>result(extend([what])?[...active,what]:[what],{review:true});
+      if(/^(?:when am i (?:free|available|busy)|am i (?:free|available|busy)|(?:check|show|find) (?:my )?(?:availability|free time|open slots)|(?:schedule|book|reschedule) (?:a |an |the |my )?(?:meeting|event|call))\b/.test(text))
+        return task('Calendar');
+      const create=/^(?:create|make|start|set up) (?:a |an |the |my )?(?:new )?(task|note|bot|agent|automation|trigger|document|doc|sheet|spreadsheet|presentation|form|chart|drawing|database|snippet|folder|event|meeting|contact)\b/.exec(text);
+      if(create)return task(({event:'Calendar',meeting:'Calendar',contact:'CRM'})[create[1]] || label(create[1]));
+      if(!/^(?:compare|cross[- ]check|check|review|go over|go through|look at|walk me through|show|list|summari[sz]e|what(?:'s|’s| is| are| do)|which|when|how many) /.test(text) &&
+         !(verb==='open' && (split || /\band (?:check|review|show|look at|go over)\b/.test(text))))return null;
+      if(/[:@"“”/]|\b(?:instead|except|without|not|don['’]t|never|send|write|draft|delete|save|archive|about|containing|called|named|titled|subject)\b/.test(text))return null;
+      const targets=unique((text.match(sections)||[]).map(label).filter(Boolean));
+      if(!targets.length || (targets.length===1 && targets[0]==='Mail' && !split && !adding))return null;
+      if(targets.length>1 && !/\b(?:and|with|against|versus|vs|alongside|beside|between|to)\b/.test(text))return null;
+      return result(extend(targets)?[...active,...targets]:targets,{review:true});
     }
     if(['close','hide','dismiss','remove','drop','take away'].includes(verb)){
       if(!active.length)return null;
       return result(active.filter(p=>!keys.includes(p)),{drop:keys});
     }
-    if(alongside||/^(add|also |include|bring back)/.test(verb))return result([...active,...keys]);
+    if(side && keys.length===1){
+      const rest=active.filter(name=>name!==keys[0]);
+      return result(side[1]==='left'?[...keys,...rest]:[...rest,...keys],{review});
+    }
+    if(extend(keys)){
+      const named=!/\b(?:first|second|third|fourth|last|one|two|three|four|\d+)\b/.test(subject);
+      return result([...active,...keys],{review,additive:named});
+    }
     if(!verb && keys.length===1 && !only)return null;
+    // Bare Mail folder names have a different meaning while in the inbox.
+    if(active.includes('Mail') && keys.length===1 && /^(?:show|show me|open|view|go to|switch to|check)$/.test(verb) &&
+       /^(?:the |my )?(?:trash|starred|shared)(?: folder)?$/.test(subject))return null;
     if(/^(?:open|show|show me)$/.test(verb) && /^(?:the )?(?:first|second|third|fourth|last|\d+)$/.test(subject))return null;
     // Single Mail requests belong to the richer mail navigator (folders,
     // filters, reading and drafting). An explicit focus request isolates it.
     if(keys.length===1 && active.length>1 && /^(show|show me|open)$/.test(verb) && /^(my |the )?mail$/.test(subject))return result(keys);
     if(keys.length===1 && keys[0]==='Mail' && !only &&
        !/^(?:only|just|keep|show (?:me )?(?:just|only)|close |switch to|focus on|expand|full|zoom|back to|go back to|return to)/.test(verb))return null;
-    return result(keys,{review:/^(compare|review|go over|walk me through|go through|check)$/.test(verb)});
+    return result(keys,{review});
   }
 
   function create({dialog,surface,stage,pointer,closeButton,signal,change,interact,discarded}){

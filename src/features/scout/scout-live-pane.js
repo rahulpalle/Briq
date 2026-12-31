@@ -85,7 +85,15 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
         select.addEventListener('change',sync);
         header.paneSync=sync;
         title.append(node('i','','·'));
-      }else loc.hidden=true;
+      }else{
+        loc.hidden=true;
+        if(header.matches('.agents-bar')){
+          title.append(node('i','','·'));
+          const [filter,create]=header.querySelectorAll('.tool-action');
+          filter?.classList.add('pane-agent-filter');
+          if(create)create.ariaLabel='Create agent';
+        }
+      }
       if(mail){
         const accounts=header.querySelector('.comm-tabs .mail-toolbar-menu-trigger');
         if(accounts)header.querySelector('.comm-tools').prepend(accounts,accounts.popoverTargetElement);
@@ -98,7 +106,7 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
         if(!button.closest('[popover]'))button.title=button.ariaLabel;
       }
     }
-    const nativeHeaders='.mail-toolbar,.crm-toolbar,.calendar-workbar,.drive-task-controls,.call-hub-actions';
+    const nativeHeaders='.mail-toolbar,.crm-toolbar,.calendar-workbar,.drive-task-controls,.call-hub-actions,.agents-bar:has([aria-label="Search agents"])';
     let queued=false;
     function refresh(){
       queued=false;
@@ -121,7 +129,7 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
       });
       size.observe(document.documentElement);
     }
-    if(!['Mail','CRM','Calendar','Tasks','Meetings'].includes(name)){
+    if(!['Mail','CRM','Calendar','Tasks','Meetings','Bots'].includes(name)){
       // Other libraries retain their own toolbar and native view picker.
       document.body.classList.add('pane-library');
     }

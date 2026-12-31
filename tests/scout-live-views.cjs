@@ -9,6 +9,7 @@ async function test(){
   });
   const errors=[],writes=[],geometry=new Set();
   let browser,page,utterance,checked=0;
+  const queued=[];
   const shot=async name=>{
     if(process.env.SCOUT_PROOF)await page.screenshot({path:join(process.env.SCOUT_PROOF,'views-'+name+'.png')});
   };
@@ -26,7 +27,7 @@ async function test(){
       if(u.origin!==new URL(url).origin)return route.abort();
       if(u.pathname==='/api/scout-voice'){
         const payload=req.postDataJSON();
-        if(payload.audio)return route.fulfill({json:{text:utterance}});
+        if(payload.audio)return route.fulfill({json:{text:queued.shift()||utterance}});
 
       }
       if(u.pathname.startsWith('/api/accounts/')&&req.method()==='POST')writes.push(u.pathname);
@@ -120,6 +121,40 @@ async function test(){
       assert.equal(page.url(),parent);
       checked++;
     };
+    // Capture both voice turns synchronously, before the first transcript
+    // is available. The second turn must extend the current layout.
+    queued.push('Open mail','Now open calender in splitscreen');
+    await page.evaluate(()=>{clip('start');clip('end');clip('start');clip('end');});
+    await verify(['Mail','Calendar']);
+    await mail.locator('[data-id="mail1"]').first().waitFor();
+    await pane('Calendar').locator('.fc-list-event').first().waitFor();
+    await shot('mail-calendar');
+    await verify(['Mail','Calendar','Bots'],'Open bots in split screen',true);
+    const bots=pane('Bots');
+    await bots.getByRole('button',{name:'Search agents',exact:true}).click();
+    await bots.locator('.automation-search:visible').waitFor();
+    await bots.getByRole('button',{name:'Search agents',exact:true}).click();
+    await shot('mail-calendar-bots');
+    await verify(['Mail','Calendar','Bots','Tasks'],'Open tasks alongside it');
+    await verify(['Mail','Calendar','Bots','Tasks'],'Open agents in split screen');
+    await verify(['Mail','Calendar','Bots','Tasks'],'Open CRM in split screen');
+    await call.locator('.voice-caption').filter({hasText:'four views'}).waitFor();
+    await verify(['Mail','Calendar','Bots'],'Close tasks');
+    await verify(['Mail','Bots'],'Close calendar',true);
+    await page.setViewportSize({width:390,height:844});
+    await verify(['Mail','Bots']);
+    await shot('mail-bots-mobile');
+    await page.setViewportSize({width:1440,height:900});
+    await verify(['Mail'],'Keep only Mail');
+    await verify(['Mail','Bots'],'Can you open agents side-by-side?');
+    await verify(['Mail','Calendar'],'Open Mail, then open Calendar in split screen',true);
+    await page.evaluate(()=>synchronousTheme.set('light'));
+    await verify(['Calendar','Bots'],'Show Calendar and Bots');
+    await shot('calendar-bots-light');
+    await page.evaluate(()=>synchronousTheme.set('dark'));
+    await type('Back to the call');
+    await call.locator('.scout-live').waitFor({state:'detached'});
+    console.log('PASS rapid voice, typed and spoken native Mail, Calendar, Bots splits, search and capacity');
     await verify(['Mail'],'Show me my inbox',true);
     await mail.locator('[data-id="mail1"]').first().waitFor();
     await shot('1-dark');
@@ -263,6 +298,9 @@ async function test(){
     await page.evaluate(()=>setWorkspacePreference('assistantContext','off'));
     await call.locator('.scout-live').waitFor({state:'detached'});
     assert.equal(await call.locator('.live-picker,[aria-controls="live-picker"]').count(),0);
+    await type('Open bots in split screen');
+    await call.locator('.voice-caption').filter({hasText:'Entire workspace and current page'}).waitFor();
+    assert.equal(await call.locator('.scout-live').count(),0);
     await call.locator('.end-voice').click();
     assert.deepEqual(errors,[]);
     assert.deepEqual([...geometry],[]);
