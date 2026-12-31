@@ -89,6 +89,14 @@ const {chromium}=require('playwright');
       await call.locator('.end-voice').click();
       await history.getByText('Design',{exact:true}).nth(2).waitFor();
       assert.equal(await threadId(),first);
+      if(start!=='chat'){
+        await page.reload({waitUntil:'domcontentloaded'});
+        await page.locator('#right-pane-tabs').waitFor();
+        await history.getByText('Design',{exact:true}).nth(2).waitFor();
+        assert.equal(await threadId(),first);
+        const left=page.locator('#left-pane-tabs [aria-pressed=true]');
+        assert.equal(await left.getAttribute('aria-label'),'Tasks','Reload should retain the app beside Chat');
+      }
       // Reopen by saved chat ID, outside the call's browsing context.
       const reopened=await context.newPage();
       await reopened.route('https://**/*',r=>r.abort());

@@ -621,8 +621,13 @@ const workspaceNavigation = (() => {
     const bareHome=location.pathname==='/' || location.pathname==='/index.html';
     // The address bar belongs to the selected frame. Restore the underlying
     // workspace from its own saved route before the tab strip mounts.
-    const native=reloadLayout?.top.find(tab=>tab.native);
-    if(native && !reloadLayout.panes && native!==reloadLayout.top[reloadLayout.selected])
+    const panes=reloadLayout?.panes;
+    const native=(panes?.flat() || reloadLayout?.top)?.find(tab=>tab.native);
+    const focused=reloadLayout?.focusedPane;
+    const selected=panes?panes[focused]?.[reloadLayout.active[focused]]:reloadLayout?.top[reloadLayout.selected];
+    // A focused split chat owns the URL, not the app in the native pane.
+    // Restore that app before the shell rebuilds the two tab strips.
+    if(native && native!==selected && (!panes || (selected && route.has('chat'))))
       restore(state,true,new URLSearchParams(native.params));
     else if (!state && !location.hash && !route.size && bareHome) {render();commit(true);}
     else restore(state,true);
