@@ -12,7 +12,7 @@ async function main(){
       assert.equal(url,'https://api.openai.com/v1/chat/completions');
       const body=JSON.parse(options.body);
       assert.equal(body.model,'gpt-4.1-mini');
-      assert.match(body.messages[0].content,/Ship the beta on Friday/);
+      assert.match(body.messages[1].content,/Ship the beta on Friday/);
       assert.equal(body.messages.at(-1).content,'What did we decide?');
       return Response.json({choices:[{message:{content:'You decided to ship the beta on Friday.'}}]});
     }
@@ -30,6 +30,9 @@ async function main(){
     const headers={Authorization:'Bearer '+host.token,'X-Participant':host.id,'Content-Type':'application/json'};
     const empty=await fetch(api+'/ask',{method:'POST',headers,body:JSON.stringify({question:'What did we decide?'})});
     assert.equal(empty.status,409);
+    const selfContained=await fetch(api+'/ask',{method:'POST',headers,body:JSON.stringify({question:'What is 18% of 2400?'})});
+    assert.deepEqual(await selfContained.json(),{answer:'432'});
+    assert.equal(calls.length,0);
     await fetch(api+'/transcribing',{method:'POST',headers,body:JSON.stringify({enabled:true})});
     await fetch(api+'/state',{method:'POST',headers,body:JSON.stringify({audio:true})});
     const caption=await fetch(api+'/caption',{method:'POST',headers,body:JSON.stringify({text:'Ship the beta on Friday.'})});

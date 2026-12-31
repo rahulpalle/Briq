@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {answerMeetingQuestion} from './meeting-ask.mjs';
+import {answerMeetingQuestion,meetingCalculation} from './meeting-ask.mjs';
 
 const stop=/^(?:hey\s+)?(?:scout[, ]+)?(?:please )?(?:stop(?: talking| speaking)?|quiet|pause|hold on|be quiet)[.! ]*$/i;
 const wake=/^hey[\s,!.:-]+scout\b[,.:!?\s-]*/i;
@@ -91,8 +91,13 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     try{
       const entries=lines(room,s);
       if(room.notes?.text)entries.push({name:'Shared notes',text:room.notes.text});
+      // A short follow-up belongs to the last speaker, never a different attendee.
+      const history=s.lastAnsweredBy===s.requestedBy?s.history:[];
+      const computed=meetingCalculation(question,history);
       let answer,report;
-      if(!/^(?:please )?(?:create|draft|make|build|generate)\b/i.test(question)&&!/\b(?:sheet|spreadsheet|document|slides?|email)\b/i.test(question)&&/\b(?:chart|graph|table|csv)\b/i.test(question)&&/\b(?:meeting|decisions?|action items?|tasks?|next steps|discussion)\b/i.test(question)){
+      if(computed!==undefined){
+        answer=computed;
+      }else if(!/^(?:please )?(?:create|draft|make|build|generate)\b/i.test(question)&&!/\b(?:sheet|spreadsheet|document|slides?|email)\b/i.test(question)&&/\b(?:chart|graph|table|csv)\b/i.test(question)&&/\b(?:meeting|decisions?|action items?|tasks?|next steps|discussion)\b/i.test(question)){
         const r=recap(entries);
         const chart=/\b(?:chart|graph)\b/i.test(question);
         const rows=[...r.decisions.map(t=>['Decision',t]),...r.tasks.map(t=>['Action',t])];
@@ -105,13 +110,15 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         return;
       }else if(apiKey&&entries.length){
         try{
-          answer=await answerMeetingQuestion({apiKey,model:askModel,question:clip(question),history:s.history,
-            transcript:entries,fetchImpl:(url,init)=>transcribeFetch(url,{...init,signal:AbortSignal.any([init.signal,abort.signal,AbortSignal.timeout(6000)])})});
+          const deadline=AbortSignal.any([abort.signal,AbortSignal.timeout(6000)]);
+          answer=await answerMeetingQuestion({apiKey,model:askModel,question:clip(question),history,
+            transcript:entries,fetchImpl:(url,init)=>transcribeFetch(url,{...init,signal:AbortSignal.any([init.signal,deadline])})});
         }catch{ /* An extractive answer remains available without the provider. */ }
       }
       if(!current())return;
       answer=answer||fallback(question,entries);
-      s.history=[...s.history,{role:'user',content:question},{role:'assistant',content:answer}].slice(-8);
+      s.lastAnsweredBy=s.requestedBy;
+      s.history=[...history,{role:'user',content:question},{role:'assistant',content:answer}].slice(-8);
       message(room,answer,report);
       if(!spoken||s.muted)return;
       const text=clip(answer,550);
@@ -187,7 +194,9 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       const entries=[...(room.chat||[]).filter(e=>!e.scout&&!e.scoutPrompt),...(room.transcript||[]).filter(e=>e.type==='caption')].sort((a,b)=>a.at-b.at);
       if(room.notes?.text)entries.push({name:'Shared notes',text:room.notes.text});
       shareEntry(room,'chat',100,{type:'chat',id:peer.id,name:peer.name,text:'@Scout '+question,at:Date.now(),scoutPrompt:true});
-      if(action.test(question))review(room,peer,question,entries);
+      const computed=meetingCalculation(question);
+      if(computed!==undefined)message(room,computed);
+      else if(action.test(question))review(room,peer,question,entries);
       else message(room,fallback(question,entries));
       return {};
     }

@@ -203,6 +203,12 @@ async function main(){
     await caption('Answer for Please compare the budget. for April and May');
     assert.equal(requests.length,3);
     const count=requests.length;
+    await say('What is seventeen times nineteen?');
+    await caption('323');
+    await say('Now double it.');
+    await caption('646');
+    assert.equal(requests.length,count);
+    console.log('PASS connected Scout voice uses shared arithmetic and follow-up without a provider request');
     transcript.push('Never submit this partial turn',null);
     await page.evaluate(()=>{clip('start');clip('chunk');clip('end');});
     await caption('missed part');

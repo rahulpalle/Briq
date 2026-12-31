@@ -1,4 +1,4 @@
-// Small deterministic tools for built-in mode. Never interpret a prompt as JS.
+// Pure tools shared by Scout Chat, calls and the meeting service.
 const scoutUtilities=(()=>{
   const units='zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
   const tens='twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
@@ -2254,5 +2254,15 @@ const scoutUtilities=(()=>{
     const more=q.match(new RegExp("^(?:what(?: is|'s) )?"+target+" (plus|minus|times|divided by) (-?\\d+(?:\\.\\d+)?)$"));
     if(more)return expression(base+' '+more[1]+' '+more[2]);
   }
-  return {answer,followUp,concise};
+  // Callers supply only a continuous, permitted conversation. Never read
+  // application state or infer an action from a calculation.
+  function answerTurn(prompt,history=[]){
+    const direct=answer(prompt);
+    if(direct!==undefined)return direct;
+    const question=history.at(-2),reply=history.at(-1);
+    if(question?.role==='user' && reply?.role==='assistant')
+      return followUp(prompt,reply.content,question.content);
+  }
+  return {answer,followUp,concise,answerTurn};
 })();
+if(typeof module!=='undefined' && module.exports)module.exports=scoutUtilities;

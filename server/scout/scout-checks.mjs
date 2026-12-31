@@ -13,6 +13,11 @@ export function specialists(prompt){
   const selected=roles.filter(([pattern])=>pattern.test(prompt)).slice(0,2).map(([,name,goal])=>({name,goal}));
   return [{name:'Research',goal:'Find source passages for the requested facts and identify contradictions. Never invent a source. Cite a verbatim excerpt as [Source: exact name] “exact excerpt”.'},...selected];
 }
+// Ordinary conversation has no research bundle. Keep source collection and
+// mandatory citation syntax confined to the dedicated research workflow.
+export function specialistChecks(prompt){
+  return specialists(prompt).filter(role=>role.name!=='Research').map(role=>role.goal);
+}
 function checkEquation(line){
   if(line.length>128)return;
   const match=line.replaceAll('−','-').match(/^(?:(?:final (?:answer|result)|answer|result|sum|difference|product|quotient|total|remaining|net change)\s*:\s*)?(-?\d{1,16}(?:\.\d{1,12})?)\s*([+\-*/×÷])\s*(-?\d{1,16}(?:\.\d{1,12})?)\s*=\s*(-?\d{1,16}(?:\.\d{1,12})?)\.?$/i);

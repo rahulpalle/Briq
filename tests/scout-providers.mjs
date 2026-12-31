@@ -245,3 +245,23 @@ test('Briq records account usage across Scout instances without exposing another
   assert.deepEqual(usage.value.tools.map(({tool,calls})=>({tool,calls})),[{tool:'read_workspace_files',calls:2}]);
   assert.deepEqual((await run(answer(),'other','/api/assistant/usage')).value,{scope:'account',rows:[],tools:[]});
 });
+
+test('connected Scout Chat and calls check plain answers once without replaying tools',async()=>{
+  for(const voiceCall of [false,true]){
+    const calls=[];
+    const handler=createScoutHandler({apiKey:'fixture',models:['gpt-6.2-sol'],queryModel:async(url,options)=>{
+      const body=JSON.parse(options.body);
+      calls.push(body);
+      const text=calls.length===1?'12 + 4 = 18':'12 + 4 = 16';
+      return Response.json({output:[{type:'message',content:[{type:'output_text',text}]}]});
+    }});
+    const body={voiceCall,model:'gpt-6.2-sol',context:'',messages:[{role:'user',content:'Reconcile the budget numbers 12 and 4.'}]};
+    const response=await handler({method:'POST',headers:{'content-type':'application/json'},
+      scoutGuest:true,body},new EventEmitter(),'/api/assistant',(status,value)=>({status,value}));
+    assert.deepEqual(response,{status:200,value:{text:'12 + 4 = 16'}});
+    assert.equal(calls.length,2);
+    assert.match(calls[0].instructions,/Reconcile figures and units/);
+    assert.match(calls[1].instructions,/independent decimal check/);
+    assert.equal(calls[1].tools,undefined);
+  }
+});

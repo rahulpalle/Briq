@@ -54,7 +54,7 @@ async function test(){
     await page.locator('#scout-voice[data-state=Listening]').waitFor();
     await call.locator('.voice-full').click();
     await page.locator('#scout-voice[data-view=Fullscreen]').waitFor();
-    const parent=page.url();
+    let parent=page.url();
     const type=text=>call.evaluate((d,value)=>{
       const form=d.querySelector('footer form');form.querySelector('input').value=value;form.requestSubmit();
     },text);
@@ -132,6 +132,20 @@ async function test(){
     await shot('3-dark');
     await verify(pages,'Add tasks',true);
     await shot('4-dark');
+    const reply=expected=>page.waitForFunction(value=>{
+      const m=assistantConversation()?.content?.at(-1);
+      return m?.role==='assistant'&&m.text===value;
+    },expected,{timeout:15000});
+    await voice('What is 18% of 2400?');
+    await reply('432');
+    // The first real turn saves /chat/new. View commands must stay on that thread.
+    const threadId=await page.evaluate(()=>assistantConversation().id);
+    parent=new URL('/chat/'+threadId,parent).href;
+    assert.equal(page.url(),parent);
+    await type('Double that');
+    await reply('864');
+    await ready(pages);
+    console.log('PASS full-screen spoken question and typed follow-up with four views open');
     console.log('PASS simulated speech 1 → 2 → 3 → 4');
     await page.evaluate(()=>{for(const f of document.querySelectorAll('.scout-live iframe'))f.contentWindow.keepView=f.dataset.scoutView;});
     for(const theme of ['dark','light']){

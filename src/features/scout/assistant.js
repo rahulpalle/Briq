@@ -3516,18 +3516,25 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       return;
     }
     request.inlineKind=inlineKind;
+    // Use the same pure calculations in typed and spoken turns regardless of
+    // the configured provider. Selections, files and guided work keep their context.
+    const standalone=!guided && !useSelection && !attached.length && !unfinished && !resume;
+    if(standalone){
+      const computed=scoutUtilities.answerTurn(fullPrompt,scoutLocalHistory(request));
+      if(computed!==undefined){
+        if(!writeAssistantMessage(assistantConversation(id),'assistant',computed,{finalAnswer:true,localExchange:readingMode}))throw Error('Could not save the reply.');
+        return;
+      }
+    }
     // A quoted option or a line of source code is data, never an action.
-    if(model==='local' && !guided && !useSelection && !attached.length && !unfinished && !resume &&
+    if(model==='local' && standalone &&
        (/^(?:(?:give|show|return|what is) (?:the )?)?python repr(?:esentation)? of\s+/i.test(fullPrompt) ||
         /\n(?:choices|options):\s*\n\(A\) [\s\S]+\n\(B\) /i.test(fullPrompt) ||
         /^what (?:does|will|would)\b[^\n]*\breturn\b[^\n]*\n\s*(?:\x60{3}(?:python|py)?\s*\n)?def [a-z_]\w*\(/i.test(fullPrompt) ||
         /^(?:predict|what is|what does|find)\b[^\n]*(?:output|return value|print)[\s\S]*\n/i.test(fullPrompt))){
-      let answer=scoutUtilities.answer(fullPrompt);
-      if(!answer){
-        if(!localReasoningAvailable)throw Error('Choose a reasoning model in Settings → Chat to answer this question.');
-        const literal=/^(?:(?:give|show|return|what is) (?:the )?)?python repr(?:esentation)? of\s+/i.test(fullPrompt);
-        answer=await scoutLocalTurn(request,literal?scoutUtilities.concise(fullPrompt):fullPrompt);
-      }
+      if(!localReasoningAvailable)throw Error('Choose a reasoning model in Settings → Chat to answer this question.');
+      const literal=/^(?:(?:give|show|return|what is) (?:the )?)?python repr(?:esentation)? of\s+/i.test(fullPrompt);
+      const answer=await scoutLocalTurn(request,literal?scoutUtilities.concise(fullPrompt):fullPrompt);
       if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true,localExchange:readingMode}))throw Error('Could not save the reply.');
       return;
     }
@@ -3555,9 +3562,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       return;
     }
     if(model==='local' && !guided && !useSelection && !attached.length && !resume){
-      const localTurns=scoutLocalHistory(request);
-      const answer=scoutUtilities.answer(fullPrompt) ??
-        scoutUtilities.followUp(fullPrompt,localTurns.at(-1)?.content,localTurns.at(-2)?.content);
+      const answer=unfinished?scoutUtilities.answerTurn(fullPrompt,scoutLocalHistory(request)):undefined;
       const story=!answer && !unfinished && readingMode==='off' && scoutStandaloneQuestion(fullPrompt) && scoutQuantityStory(fullPrompt) && !scoutBackgroundAssignment(fullPrompt);
       if(answer || story){
         const result=answer ?? await scoutLocalTurn(request,fullPrompt);
@@ -4530,10 +4535,12 @@ async function answerScoutInline(question,audience) {
   const history=[{role:'user',content:asked}];
   if(audience && /\b(?:my (?:inbox|mail|e-?mails?|files|calendar|usage|drive|storage)|unread (?:e-?mails?|mail)|connected (?:apps?|accounts?))\b/i.test(asked))
     return 'Open a private Scout chat for personal files and connected accounts. Replies here are shared.';
+  const computed=scoutUtilities.answerTurn(asked);
+  if(computed!==undefined)return computed;
   let text;
   if(model==='local'){
     try{
-      text=scoutUtilities.answer(asked) ?? localAssistantReply(asked,scope,[]);
+      text=localAssistantReply(asked,scope,[]);
     }catch(error){
       if(error.code!=='SCOUT_MODEL_REQUIRED' || !scoutStandaloneQuestion(asked))throw error;
       text=await scoutReasonLocally(asked,AbortSignal.timeout(80000));
