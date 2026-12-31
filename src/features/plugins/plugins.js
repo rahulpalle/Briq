@@ -144,7 +144,7 @@ const pluginServers=(()=>{
     if(!profiles.has(app.name)){
       let saved=null;
       try{
-        const data=JSON.parse(deviceWorkspace.getItem(storageKey(app)));
+        const data=JSON.parse(workspaceStorage.getItem(storageKey(app)));
         if(data && Number.isFinite(data.checked))saved={...validate(data.url,data.method),checked:data.checked};
       }catch{}
       profiles.set(app.name,saved);
@@ -251,7 +251,7 @@ const pluginServers=(()=>{
     actions.append(submit);
     if(saved)outcome.textContent='Last verified '+new Date(saved.checked).toLocaleString()+'.';
     const disconnect=button('Disconnect',()=>{
-      try{deviceWorkspace.removeItem(storageKey(app));}
+      try{workspaceStorage.removeItem(storageKey(app));}
       catch{outcome.textContent='Could not remove the saved endpoint.';return;}
       cancel();credentials.delete(app.name);profiles.delete(app.name);
       dialog.close();refresh(app);
@@ -276,7 +276,7 @@ const pluginServers=(()=>{
         const result=await read(config,headers,controller.signal);
         if(!current() || controller.signal.aborted)return;
         const entry={...config,checked:Date.now()};
-        try{deviceWorkspace.setItem(storageKey(app),JSON.stringify(entry));}
+        try{workspaceStorage.setItem(storageKey(app),JSON.stringify(entry));}
         catch{throw Error('Server responded, but Briq could not save the connection.');}
         profiles.set(app.name,entry);
         if(config.method==='none')credentials.delete(app.name);
