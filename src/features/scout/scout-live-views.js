@@ -317,13 +317,19 @@ const scoutLiveViews=(()=>{
     },{signal});
     function resize(){
       if(!active.length || surface.hidden || suspended)return;
-      const w=surface.clientWidth,h=surface.clientHeight;
-      // Never scale a page down. On narrow displays show a subset, keeping
-      // every other page in the picker, with its document still mounted.
-      // Reserve the real card gap before deciding whether two native pages
-      // fit. Compact panes can be promoted without shrinking their controls.
       const gap=parseFloat(getComputedStyle(surface).gap);
       const filesOnly=active.every(name=>fileViews.has(name));
+      // Fit the entire live grid, including Scout's pointer, inside the
+      // Meetings-sized frame. Keep the controls outside the scaled region.
+      if(dialog.dataset.view==='Miniplayer'){
+        const width=active.length>1?760+gap:380;
+        const rowHeight=filesOnly?300:220;
+        const height=active.length>2?2*rowHeight+gap:rowHeight;
+        const scale=Math.min(1,(stage.clientWidth-16)/width,stage.clientHeight/height);
+        surface.style.setProperty('--preview-scale',scale>0?scale:1);
+      }else surface.style.removeProperty('--preview-scale');
+      const w=surface.clientWidth,h=surface.clientHeight;
+      // Window and fullscreen keep their native size and narrow-screen picker.
       const columns=w>=(filesOnly?320:760)+gap && !(filesOnly && active.length===2 && w<600 && h>=420+gap)?2:1;
       const rows=h>=(filesOnly?340:columns===2?420:460)+gap?2:1;
       const capacity=columns*rows;
@@ -456,7 +462,8 @@ const scoutLiveViews=(()=>{
       dialog.dataset.liveMail='';
       for(const name of needed)mount(name,initial);
       resize();
-      size.observe(surface);
+      // Observe the available space, not the grid resized by the callback.
+      size.observe(stage);
       return '';
     }
     function ensureMail(initial){

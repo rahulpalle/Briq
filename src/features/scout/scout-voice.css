@@ -80,6 +80,19 @@ body.workspace-shell > dialog#scout-voice[open]{background:var(--bg)!important}
 #scout-voice:is([data-view=Miniplayer],[data-view=Minimize]) .voice-full{height:30px;width:32px}
 #scout-voice:is([data-view=Miniplayer],[data-view=Minimize]) .voice-options{height:30px;width:24px}
 #scout-voice[data-view=Minimize] #voice-views{left:auto;right:-38px;transform:none}
+/* Keep the default anchor (including the split chat offset) until dragged. */
+#scout-voice[open]:is([data-view=Miniplayer],[data-view=Minimize])[data-placed]{
+  right:auto;bottom:auto;
+  left:clamp(var(--inset),var(--call-left),100vw - var(--frame-width) - var(--inset));
+  top:clamp(var(--inset),var(--call-top),100dvh - var(--frame-height) - var(--inset));
+}
+#scout-voice[data-view=Minimize],
+#scout-voice[data-view=Miniplayer] :is(header,output,.voice-stage,.voice-restore),
+#scout-voice[data-view=Minimize] .voice-restore{cursor:grab;user-select:none;touch-action:none}
+#scout-voice[data-view=Miniplayer] .scout-live{cursor:default}
+#scout-voice:is([data-view=Miniplayer],[data-view=Minimize]) :is(.live-picker,#voice-views){cursor:default;touch-action:pan-y}
+#scout-voice[data-dragging]{will-change:transform}
+#scout-voice[data-dragging],#scout-voice[data-dragging] *{cursor:grabbing!important}
 /* Native result cards retain their own chart, file and toolbar styles. */
 #scout-voice .voice-stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 #scout-voice .voice-stage:has(.voice-panel:not([hidden])) .voice-glow{opacity:.18}

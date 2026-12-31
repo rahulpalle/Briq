@@ -88,7 +88,6 @@ body.scout-mail-surface .scout-pointed:not(.mailbox-row){outline:1px solid var(-
 
 /* The compact player uses the same responsive pane and view picker. */
 #scout-voice[open][data-view=Miniplayer][data-live-mail]{
-  --frame-width:clamp(360px,32vw,460px);--frame-height:clamp(254px,40dvh,368px);
   grid-template-columns:minmax(0,1fr);
 }
 #scout-voice[data-view=Miniplayer] .voice-key{display:flex;left:38px;width:28px;height:28px}
@@ -99,7 +98,11 @@ body.scout-mail-surface .scout-pointed:not(.mailbox-row){outline:1px solid var(-
 #scout-voice[data-view=Miniplayer] form:not([hidden]){
   display:flex;box-sizing:border-box;width:calc(100% - 16px);height:40px;
 }
-#scout-voice[data-view=Miniplayer][data-live-mail] .scout-live{width:calc(100% - 16px);height:100%;border-radius:8px}
+#scout-voice[data-view=Miniplayer][data-live-mail] .voice-stage{overflow:clip}
+#scout-voice[data-view=Miniplayer][data-live-mail] .scout-live{
+  width:calc((100% - 16px) / var(--preview-scale,1));height:calc(100% / var(--preview-scale,1));
+  scale:var(--preview-scale,1);border-radius:8px;
+}
 #scout-voice[data-view=Miniplayer][data-live-mail] .voice-glow,
 #scout-voice[data-view=Minimize] :is(.live-close,.live-confirm,.voice-glow){display:none}
 #scout-voice[data-view=Miniplayer] button.live-close{right:60px;width:26px;height:26px;font-size:18px}

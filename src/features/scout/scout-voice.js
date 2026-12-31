@@ -544,12 +544,78 @@ window.installScoutVoice=function(logo){
   }
   const full=el('.voice-full'),options=el('.voice-options'),views=el('#voice-views')
   let ownsFullscreen=false
+  const compactView=()=>dialog.dataset.view==='Miniplayer'||dialog.dataset.view==='Minimize'
+  // Match Meetings: capture across iframe boundaries, paint one transform per
+  // frame, then commit the drop once. Never resize or recreate the live panes.
+  let drag,dragFrame=0,moved=false
+  function paintDrag(){
+    dragFrame=0
+    dialog.style.transform='translate('+(drag.left-drag.box.left)+'px,'+(drag.top-drag.box.top)+'px)'
+  }
+  function moveDrag(e){
+    if(!drag || drag.id!==e.pointerId)return
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y
+    if(!moved && Math.hypot(dx,dy)<4)return
+    if(!moved){
+      moved=true
+      dialog.setAttribute('data-dragging','')
+    }
+    const {box,inset}=drag
+    drag.left=Math.max(inset,Math.min(innerWidth-box.width-inset,box.left+dx))
+    drag.top=Math.max(inset,Math.min(innerHeight-box.height-inset,box.top+dy))
+    if(!dragFrame)dragFrame=requestAnimationFrame(paintDrag)
+  }
+  function stopDrag(e){
+    if(!drag || (e && drag.id!==e.pointerId))return
+    if(e?.type==='pointerup')moveDrag(e)
+    if(moved){
+      cancelAnimationFrame(dragFrame)
+      dragFrame=0
+      dialog.style.setProperty('--call-left',drag.left+'px')
+      dialog.style.setProperty('--call-top',drag.top+'px')
+      dialog.setAttribute('data-placed','')
+      dialog.removeAttribute('data-dragging')
+      dialog.style.transform=''
+    }
+    if(drag.handle.hasPointerCapture(drag.id))drag.handle.releasePointerCapture(drag.id)
+    drag=null
+  }
+  dialog.addEventListener('pointerdown',e=>{
+    if(e.button!==0 || !e.isPrimary || drag)return
+    moved=false
+    if(!compactView() || e.target.closest('button:not(.voice-restore),form,.voice-view,.scout-live,.voice-panel'))return
+    const handle=e.target.closest('.voice-restore') || e.target
+    drag={handle,id:e.pointerId,x:e.clientX,y:e.clientY,box:dialog.getBoundingClientRect(),
+      inset:parseFloat(getComputedStyle(dialog).getPropertyValue('--inset'))}
+    handle.setPointerCapture(e.pointerId)
+  })
+  dialog.addEventListener('pointermove',moveDrag)
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])dialog.addEventListener(event,stopDrag)
+  dialog.addEventListener('click',e=>{
+    // Dragging from the orb or stage must not restore or interrupt the call.
+    if(moved && e.detail){moved=false;e.preventDefault();e.stopPropagation()}
+  },true)
+  // A floating player can sit against any edge. Flip each menu below the
+  // controls when necessary and keep it reachable in a short viewport.
+  function fitMenu(){
+    const menu=el('.voice-view :is(#voice-views,.live-picker):not([hidden])')
+    if(!menu)return
+    menu.style.translate=''
+    if(!compactView())return
+    const rect=menu.getBoundingClientRect(),anchor=options.getBoundingClientRect()
+    const left=Math.max(8,Math.min(rect.left,innerWidth-rect.width-8))
+    const top=rect.top>=8?rect.top:Math.max(8,Math.min(anchor.bottom+10,innerHeight-rect.height-8))
+    menu.style.translate=(left-rect.left)+'px '+(top-rect.top)+'px'
+  }
+  el('.voice-view').addEventListener('focusin',fitMenu)
+  window.addEventListener('resize',()=>{if(dialog.open && compactView()){stopDrag();fitMenu()}})
   function toggleViews(open){
     views.hidden=!open
     options.setAttribute('aria-expanded',String(open))
     if(open)views.querySelector('[aria-current=true]').focus()
   }
   function renderView(mode){
+    stopDrag()
     dialog.dataset.view=mode
     const fullscreen=mode==='Fullscreen'
     // All call sizes use the same mounted workspace. The minimized bar
@@ -613,6 +679,8 @@ window.installScoutVoice=function(logo){
   function end(){
     const c=active
     if(!c)return
+    stopDrag()
+    dialog.removeAttribute('data-placed')
     active=null;c.attempt++;cancelAnimationFrame(c.animation)
     clearInterval(c.refresh)
     c.lifecycle.abort()
@@ -658,6 +726,7 @@ window.installScoutVoice=function(logo){
       ++c.tabVersion
       if(c.stream)c.capture?.port.postMessage(visible)
       if(!visible){
+        stopDrag()
         // Keep the session and its documents with the original tab. Never
         // route input or an in-flight transcript to the newly selected tab.
         interrupt(c)

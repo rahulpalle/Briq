@@ -19,20 +19,6 @@
   width:calc(100% - clamp(16px,3vw,52px));height:calc(100% - 8px)
 }
 #scout-voice[data-expanded-file][data-live-mail] .scout-live {width:calc(100% - 16px);height:100%}
-/* The floating player grows only when needed for a split. Each card
-   remains a live, unscaled document with its own scrolling surface. */
-#scout-voice[open][data-view=Miniplayer][data-live-mail][data-live-count] {
-  --frame-height:clamp(330px,42dvh,460px)
-}
-#scout-voice[open][data-view=Miniplayer][data-live-mail]:is([data-live-count="2"],[data-live-count="3"],[data-live-count="4"]) {
-  --frame-width:clamp(796px,54vw,900px)
-}
-#scout-voice[open][data-view=Miniplayer][data-live-mail]:is([data-live-count="3"],[data-live-count="4"]) {
-  --frame-height:clamp(592px,65dvh,710px)
-}
-@media(max-width:640px){
-  #scout-voice[open][data-view=Miniplayer][data-live-mail][data-live-count="2"] {--frame-height:580px}
-}
 #scout-voice #voice-views {max-height:calc(100dvh - 100px);overflow-y:auto;z-index:5}
 #scout-voice .live-picker {
   position:absolute;z-index:5;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);

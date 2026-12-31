@@ -2,6 +2,109 @@ const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 const {spawn}=require('node:child_process');
 const {join}=require('node:path');
+
+async function compactPlayer({page,call,choose,type,shot,pane}){
+  await page.goto(new URL('/home',page.url()).href,{waitUntil:'domcontentloaded'});
+  await page.getByText('Preview fullscreen Mail').waitFor();
+  await page.evaluate(()=>{
+    document.querySelector('#scout-voice header button[style]')?.remove();
+    setWorkspacePreference('assistantContext','workspace');
+    setWorkspacePreference('assistantActions','true');
+  });
+  await page.getByText('Preview fullscreen Mail').evaluate(b=>b.remove());
+  await page.click('#scout-voice-launch');
+  await page.locator('#scout-voice[data-state=Listening]').waitFor();
+  await choose('Miniplayer');
+  const bounds=()=>call.boundingBox();
+  const initial=await bounds();
+  assert.deepEqual(initial,{x:1064,y:656,width:360,height:228});
+  const drag=async(x,y,handle=130)=>{
+    const box=await bounds();
+    await page.mouse.move(box.x+handle,box.y+18);
+    await page.mouse.down();
+    await page.mouse.move(x+handle,y+18,{steps:9});
+    await page.waitForFunction(()=>document.querySelector('#scout-voice').style.transform);
+    const moving=await bounds();
+    await page.mouse.up();
+    const dropped=await bounds();
+    assert.deepEqual(dropped,moving,'no jump on release');
+    assert.equal(await call.evaluate(d=>d.style.transform),'');
+    assert.equal(dropped.x,x);
+    assert.equal(dropped.y,y);
+  };
+  const capture=async(name)=>{
+    await page.mouse.move(6,6);
+    await shot(name);
+    if(process.env.SCOUT_PROOF)await call.screenshot({path:join(process.env.SCOUT_PROOF,name+'-detail.png')});
+  };
+  const menu=async()=>{
+    const visible=async selector=>{
+      const b=await call.locator(selector).boundingBox(),v=page.viewportSize();
+      assert.ok(b.x>=0 && b.y>=0 && b.x+b.width<=v.width && b.y+b.height<=v.height,selector+' within screen '+JSON.stringify(b));
+    };
+    await call.locator('.voice-options').click();
+    await visible('#voice-views');
+    await call.getByRole('button',{name:'Manage views',exact:true}).click();
+    await visible('.live-picker');
+    await call.getByRole('button',{name:'Close Manage views'}).click();
+  };
+  await drag(90,84);
+  await menu();
+  const apps=['Mail','Calendar','Tasks','Bots'];
+  const selectors=['.mailbox-row','.calendar-controls','.preview-task-row','.agents-open'];
+  for(let i=0;i<apps.length;i++){
+    await type(i?'Add '+apps[i]+' in split screen':'Show my inbox');
+    await pane(apps[i]).locator(selectors[i]).first().waitFor();
+    for(const theme of ['dark','light']){
+      await page.evaluate(theme=>synchronousTheme.set(theme),theme);
+      await page.waitForFunction(({theme,count})=>{
+        const panes=[...document.querySelectorAll('.scout-live iframe:not([hidden])')];
+        return panes.length===count && panes.every(f=>f.contentDocument?.documentElement.dataset.theme===theme);
+      },{theme,count:i+1});
+      await page.waitForTimeout(350);
+      assert.deepEqual(await bounds(),{...initial,x:90,y:84});
+      await capture(theme+'-mini-'+(i+1));
+    }
+  }
+  await drag(952,542);
+  await capture('light-moved');
+  await call.locator('.voice-key').click();
+  await call.locator('form input').fill('Show only Calendar');
+  assert.deepEqual(await bounds(),{...initial,x:952,y:542});
+  await call.locator('.voice-key').click();
+  await choose('Minimize');
+  assert.deepEqual(await bounds(),{x:952,y:542,width:360,height:40});
+  await drag(36,30);
+  await menu();
+  await capture('light-minimized');
+  await page.evaluate(()=>synchronousTheme.set('dark'));
+  await drag(760,140,20);
+  await capture('dark-minimized');
+  await choose('Miniplayer');
+  assert.deepEqual(await bounds(),{...initial,x:760,y:140});
+  await capture('dark-moved');
+  await page.setViewportSize({width:390,height:640});
+  assert.deepEqual(await bounds(),{x:100,y:140,width:280,height:188});
+  await drag(10,10);
+  await menu();
+  await capture('phone');
+  const touch=await page.context().newCDPSession(page);
+  const send=(type,...touchPoints)=>touch.send('Input.dispatchTouchEvent',{type,touchPoints});
+  await send('touchStart',{x:140,y:28});
+  await send('touchMove',{x:180,y:318});
+  await send('touchEnd');
+  await page.waitForFunction(()=>document.querySelector('#scout-voice').getBoundingClientRect().y===300);
+  assert.deepEqual(await bounds(),{x:50,y:300,width:280,height:188});
+  await touch.detach();
+  await drag(10,10);
+  await call.locator('.voice-restore').click();
+  assert.deepEqual(await bounds(),{x:0,y:0,width:390,height:640});
+  await choose('Miniplayer');
+  assert.deepEqual(await bounds(),{x:10,y:10,width:280,height:188});
+  await call.locator('.end-voice').click();
+  await call.waitFor({state:'hidden'});
+  console.log('PASS fixed footprint, 1–4 live panes, both themes, drag/drop in both modes, menus, resize and restore');
+}
 async function test(){
   const preview=spawn(process.execPath,['tests/scout-live-mail-preview.mjs'],{
     stdio:['ignore','pipe','inherit'],env:{...process.env,PREVIEW_PORT:0}
@@ -69,7 +172,9 @@ async function test(){
     const caption=text=>page.waitForFunction(text=>document.querySelector('.voice-caption').textContent.includes(text),text);
     const green=async()=>{
       assert.equal(await marker.count(),1);
-      const style=await marker.locator('.workspace-tab-icon').evaluate(n=>{
+      // The tab strip can rebuild between resolving a locator and measuring it.
+      const style=await page.evaluate(()=>{
+        const n=document.querySelector('[data-live-scout-tab] .workspace-tab-icon');
         const css=getComputedStyle(n);
         return [css.backgroundColor,css.clipPath,n.clientWidth];
       });
@@ -106,8 +211,9 @@ async function test(){
     await shot('full');
     await choose('Miniplayer');
     await frame('Mail').waitFor();
-    assert.ok((await frame('Mail').boundingBox()).height>120);
-    assert.equal(await call.locator('iframe[data-scout-view]:visible').count(),1);
+    assert.equal((await call.boundingBox()).width,360);
+    assert.equal((await call.boundingBox()).height,228);
+    assert.equal(await call.locator('iframe[data-scout-view]:visible').count(),4);
     await shot('mini');
     await leaveAndReturn(()=>page.locator('#assistant-new').click({modifiers:['Shift']}));
     await frame('Mail').waitFor();
@@ -164,6 +270,7 @@ async function test(){
     await green();
     await call.locator('.end-voice').click();
     assert.equal(await marker.count(),0);
+    await compactPlayer({page,call,choose,type,shot,pane});
     assert.deepEqual(writes,[]);
     assert.deepEqual(errors,[]);
     console.log('PASS spoken and typed first-turn Mail, all four modes, tab isolation, restoration, green dot, compound search and hangup');

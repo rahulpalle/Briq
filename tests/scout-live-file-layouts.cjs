@@ -49,7 +49,14 @@ async function exercise({page,call,type,pane,cell,wait,shot,proof}){
     const issues=await call.evaluate((dialog,{names,theme,book})=>{
       const surface=dialog.querySelector('.scout-live'),errors=[];
       const frames=[...surface.querySelectorAll('iframe:not([hidden])')].sort((a,b)=>a.dataset.slot-b.dataset.slot);
-      const box=surface.getBoundingClientRect(),gap=parseFloat(getComputedStyle(surface).gap);
+      const box=surface.getBoundingClientRect(),style=getComputedStyle(surface);
+      const scale=style.scale==='none'?1:Number(style.scale),gap=parseFloat(style.gap)*scale;
+      if(dialog.dataset.view==='Miniplayer'){
+        const frame=dialog.getBoundingClientRect();
+        if(frame.width!==360 || frame.height!==228)errors.push('Miniplayer grew');
+        const stage=dialog.querySelector('.voice-stage');
+        if(Math.abs(box.width-(stage.clientWidth-16))>1 || Math.abs(box.height-stage.clientHeight)>1)errors.push('Preview fit '+JSON.stringify(box));
+      }else if(scale!==1)errors.push('Scale outside miniplayer');
       const rects=frames.map(f=>f.getBoundingClientRect());
       const files=JSON.parse(workspaceStorage.getItem('synchronous.files'));
       const actual=frames.map(f=>f.dataset.scoutView);
@@ -65,7 +72,10 @@ async function exercise({page,call,type,pane,cell,wait,shot,proof}){
       frames.forEach((f,i)=>{
         const r=rects[i],win=f.contentWindow,d=f.contentDocument;
         const app=actual[i],error=s=>errors.push(app+' '+s);
-        const {width,height}=r;
+        // The grid and pointer scale together. Inside the iframe, hit targets
+        // and saved content are still measured in document pixels.
+        const width=f.clientWidth,height=f.clientHeight;
+        if(Math.abs(width*scale-r.width)>1 || Math.abs(height*scale-r.height)>1)error('distorted preview');
         if(rects.slice(0,i).some(p=>p.left<r.right && r.left<p.right && p.top<r.bottom && r.top<p.bottom))error('overlap');
         if(r.left<box.left-1 || r.top<box.top-1 || r.right>box.right+1 || r.bottom>box.bottom+1)error('outside');
         if(d.documentElement.dataset.theme!==theme)error('theme');
