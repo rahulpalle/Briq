@@ -213,7 +213,8 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
     },
     discarded:name=>{if(name==='Mail'){frame=null;position=mentioned=null;}}
   });
-  const workflow=scoutLiveWorkflows.create({views,point,status,signal,mailRead:scoutCallMailRead,openMail:chainMail,canRead:()=>canRead() && !chat.status().away});
+  const workflow=scoutLiveWorkflows.create({views,point,status,signal,mailRead:scoutCallMailRead,openMail:chainMail,
+    presented:()=>dialog.dispatchEvent(new Event('scout-output-shown')),canRead:()=>canRead() && !chat.status().away});
   function close(discard=false){
     ++turn;
     workflow.reset();
@@ -854,5 +855,11 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
     if(dialog.dataset.view==='Minimize')invalidate();
     if(views.open)views.resize();
   }
-  return {route,stop,snapshot,close,sync,suspend,resume,resize,rememberMail,get open(){return views.open;}};
+  function showing(reply){
+    const panes=views.displayed.map(name=>views.frame(name)?.contentWindow);
+    const links=reply.links || [];
+    if(!links.every(link=>!link.record && !link.taskId && panes.some(win=>win?.scoutFileContext?.()?.id===link.id)))return false;
+    return links.length>0 || !!reply.id && panes.some(win=>win?.document.querySelector('.scout-output-inline')?.dataset.reply===reply.id);
+  }
+  return {route,stop,snapshot,close,sync,suspend,resume,resize,rememberMail,showing,get open(){return views.open;}};
 };

@@ -293,3 +293,46 @@ body.scout-pane .pane-head .comm-tools .mail-toolbar-menu-trigger {text-indent:0
    strip for an embedded document, including during the first layout. */
 body.workspace-shell.scout-pane > main > .topbar {display:none!important}
 body.workspace-shell.scout-pane .crm-toolbar.pane-head {top:0!important}
+
+/* Saved outputs stay inside the same call card and its standard header. */
+.scout-output-tools {display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+.scout-output-tools i {font:550 19px/1 system-ui;color:var(--muted)}
+.scout-output-tools > span {flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:13px;color:var(--text-soft)}
+.scout-output-tools .ribbon-tool,.scout-sheet-tabs .ribbon-tool {flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--muted)}
+.scout-output-tools .ribbon-tool:hover,.scout-sheet-tabs button:hover {background:var(--hover);color:var(--text)}
+body.scout-pane:has(>.scout-output) #workspace-content {display:none!important}
+body.scout-pane > .scout-output {position:fixed;inset:var(--pane-bar) 0 0;background:var(--bg);z-index:2;overflow:auto;font-size:13px}
+body.scout-pane > .scout-output-inline {padding:12px 18px}
+.scout-output-inline .scout-data {margin:0 auto 12px;max-width:1080px}
+.scout-workbook {display:grid;grid-template-rows:minmax(0,1fr) auto}
+.scout-sheet-scroll {overflow:auto;overscroll-behavior:contain;scroll-padding:35px 0 0 48px}
+.scout-sheet-scroll table {table-layout:auto;width:max-content;border-spacing:0;border-collapse:separate;font-size:13px;line-height:1.35;color:var(--text-soft);font-variant-numeric:tabular-nums}
+.scout-sheet-scroll :is(td,th) {box-sizing:border-box;min-width:clamp(104px,19vw,170px);max-width:clamp(104px,19vw,170px);height:33px;padding:0 11px;border:solid var(--divider);border-width:0 1px 1px 0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;text-align:left}
+.scout-sheet-scroll th {position:sticky;left:0;z-index:1;background:var(--raised);font-size:12px;color:var(--muted);font-weight:500;text-align:center}
+.scout-sheet-scroll thead th {top:0;left:auto;height:29px;z-index:2}
+.scout-sheet-scroll th:first-child {left:0;min-width:44px;max-width:44px;padding:0 4px}
+.scout-sheet-scroll thead th:first-child {z-index:3}
+.scout-sheet-scroll .is-numeric {text-align:right}
+.scout-sheet-scroll td[aria-selected=true] {background:var(--hover);box-shadow:inset 0 0 0 1.5px var(--text);color:var(--text)}
+.scout-sheet-tabs {display:flex;align-items:center;gap:5px;overflow:auto;border-top:1px solid var(--divider);padding:6px 12px;background:var(--raised)}
+.scout-sheet-tabs button {flex:none;padding:6px 12px;border-radius:18px;background:none;border:0;color:var(--muted);font-size:12px;cursor:pointer}
+.scout-sheet-tabs button[aria-pressed=true] {background:var(--hover);color:var(--text);font-weight:550}
+.scout-sheet-tabs button.ribbon-tool {padding:0}
+body.scout-pane main:has(> .pane-fallback):has(#editor:not([hidden]) .comm-note-editor) {
+  display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;overflow:hidden
+}
+body.scout-pane main:has(> .pane-fallback) #editor:has(.comm-note-editor) {min-height:0;overflow:auto}
+body.scout-pane .scout-output-tools .scout-chart-toggle {display:none}
+/* In a short split pane, put the plot first. The pencil restores the full
+   native chart controls in place without interrupting the linked report. */
+@media (max-height:460px) {
+  body.scout-pane .scout-output-tools .scout-chart-toggle {display:grid}
+  body.scout-pane .scout-chart-toggle[aria-pressed=true] {background:var(--hover)}
+  body.scout-pane #editor:not(.scout-chart-controls) .report-editor:not(:has(.report-data,.editing-visual)) {
+    & :is(.file-bars,.report-page-bar,.report-page-filters,.report-meta) {display:none}
+    & .report-host {padding:0 8px}
+    & .report-canvas {padding:5px 0;gap:6px}
+    & .report-card header {padding-top:4px}
+    & .report-plot {height:max(145px,calc(100dvh - var(--pane-bar) - 42px))}
+  }
+}

@@ -204,7 +204,7 @@ const scoutLiveWorkflows=(()=>{
   const rows=(root,name)=>Array.from(root.querySelectorAll(rowSelectors[name] || '.space-file-name')).filter(visible);
   const wait=ms=>new Promise(done=>setTimeout(done,ms));
   function fail(userNotice){throw Object.assign(Error(userNotice),{userNotice});}
-  function create({views,point,status,canRead,signal,mailRead,openMail}){
+  function create({views,point,status,canRead,signal,mailRead,openMail,presented}){
     let last,selection,failed,controller,revision=0,following,overdue=false;
     const focus=()=>views.active.includes(last)?last:views.displayed[0];
     const cancel=()=>{
@@ -360,7 +360,8 @@ const scoutLiveWorkflows=(()=>{
       const pages=targets.length?targets:layout.views;
       // Keep the user's current comparison in place for ordinary edits.
       // An explicit request to switch views still takes precedence above.
-      if(!reference && /^(?:(?:hey )?scout[ ,]+|please |(?:can|could|would|will) (?:you|u) )*(?:create|make|add|update|schedule|book|reschedule|send|text|dm)\b/i.test(request)){
+      if((!reference || pages.some(page=>Object.values(filePages).includes(page))) &&
+          /^(?:(?:hey )?scout[ ,]+|please |(?:can|could|would|will) (?:you|u) )*(?:create|make|build|add|update|schedule|book|reschedule|send|text|dm)\b/i.test(request)){
         const combined=unique(pages.length===1?[...views.active,...pages]:[...pages,...views.active]);
         if(combined.length>4)return {notice:'Up to four views fit at once. Which four should I use?'};
         return {views:combined,review:true};
@@ -404,6 +405,24 @@ const scoutLiveWorkflows=(()=>{
       };
       last=name;
       if(kind==='view')return;
+      if(kind==='item' && action.verb==='open' && action.term && name!=='Chats' && name!=='Files' &&
+          Object.values(filePages).includes(name)){
+        // The list may be covered by the last result. Only an exact,
+        // unique file name can bypass a visible library selection.
+        const matches=files.filter(file=>!file.trash && !file.assistantChat && filePages[file.type]===name &&
+          clean(file.name).toLowerCase()===clean(action.term).toLowerCase());
+        if(matches.length>1)fail('More than one file has that name. Choose it in '+name+'.');
+        if(matches.length===1){
+          const file=matches[0];
+          const node=await frame.contentWindow.scoutShowOutput({fileId:file.id,type:file.type},()=>{valid();return true;});
+          valid();
+          if(!node || frame.contentWindow.scoutFileContext()?.id!==file.id)
+            fail('I couldn’t open that file here. Check '+name+' for an unfinished edit.');
+          selection={name,node,doc,title:file.name,url:doc.URL,open:true};
+          await point(node,valid,false,frame,false);
+          return 'Opened '+file.name+'.';
+        }
+      }
       if(kind==='scroll'){
         const inside=rows(root,name)[0];
         const scrollable=el=>el.scrollHeight>el.clientHeight+1 && /auto|scroll/.test(doc.defaultView.getComputedStyle(el).overflowY);
@@ -587,7 +606,7 @@ const scoutLiveWorkflows=(()=>{
     }
     function follow(input,source){
       // A new user turn, manual input or a closed call invalidates this bridge.
-      // Only transient titles and pane names cross the chat boundary.
+      // Page context is resolved again for each turn and workspace scope.
       failed=null;
       const stamp=++revision;
       const valid=()=>revision===stamp && !signal.aborted && canRead();
@@ -595,12 +614,26 @@ const scoutLiveWorkflows=(()=>{
       const selected=(source || references.test(request))?current():null;
       // Retain only the topic across a date follow-up. Recount on each turn.
       overdue=views.active.includes('Tasks') && (dateFollowUp(input)?overdue:/\b(?:overdue|past due)\b/.test(request));
+      const filePanes=()=>valid()?views.displayed.flatMap(name=>{
+        const owner=views.frame(name)?.contentWindow;
+        const file=owner?.scoutFileContext?.();
+        return file?[{name,owner,...file}]:[];
+      }):[];
+      function editor(id){
+        const open=filePanes().find(f=>f.id===id)?.owner.scoutEditorHere?.();
+        if(open?.routeFile?.id===id)return open;
+      }
       const context=()=>{
         const apps=views.displayed;
         if(!valid() || !apps.length)return;
         const item=selected && current()===selected?{pane:selected.name,title:selected.title}:undefined;
-        return {pageLabel:'Scout call · '+apps.join(', '),liveOverdue:overdue,
-          text:JSON.stringify({visiblePanes:apps,focusedPane:focus(),selectedItem:item})};
+        const shown=filePanes();
+        const sheet=/\b(?:spreadsheet|workbook|worksheet|sheet|cell [a-z]{1,3}\d+|(?:set|change|update) [a-z]{1,3}\d+)\b/i.test(request);
+        const file=(sheet && shown.find(f=>f.name==='Sheets')) || shown.find(f=>f.name===focus()) ||
+          (shown.length===1 && /\b(?:it|this|that|these|the data|chart|graph|plot|rows?|columns?)\b/.test(request)?shown[0]:null);
+        return {pageLabel:'Scout call · '+apps.join(', '),liveOverdue:overdue,fileId:file?.id,worksheet:file?.worksheet,selectedCell:file?.cell,
+          text:JSON.stringify({visiblePanes:apps,focusedPane:focus(),selectedItem:item,
+            openFiles:shown.length?shown.map(({name,id,worksheet,cell})=>({pane:name,id,worksheet,cell})):undefined})};
       };
       function targets(){
         if(!valid())return [];
@@ -610,7 +643,7 @@ const scoutLiveWorkflows=(()=>{
              doc.querySelector('dialog[open]') || name==='Home')return [];
           const owner=frame.contentWindow;
           // Editors and email delivery use their dedicated typed tools.
-          if(owner.scoutEditorHere?.())return [];
+          if(owner.scoutEditorHere?.() || doc.querySelector('.scout-output'))return [];
           const root=doc.querySelector('#workspace-content');
           if(!visible(root))return [];
           return [{name,root,owner,url:doc.URL,frame}];
@@ -648,6 +681,17 @@ const scoutLiveWorkflows=(()=>{
             pending.delete(name);
             if(!pane)continue;
             const {root,doc,frame}=pane;
+            if(data.fileId || data.inline){
+              const anchor=await frame.contentWindow.scoutShowOutput?.(data,valid);
+              check();
+              if(anchor && visible(anchor) && views.visible(name) && frame.contentDocument===doc){
+                last=name;
+                selection=null;
+                presented?.();
+                await point(anchor,check,false,frame,false);
+              }
+              continue;
+            }
             let day;
             if(name==='Calendar'){
               const targetDay=/^\d{4}-\d\d-\d\d$/.test(data.day)?data.day:requestedDay;
@@ -721,6 +765,41 @@ const scoutLiveWorkflows=(()=>{
           if(valid())pending.clear();
         }finally{painting=false;}
       }
+      const revisions=new Map();
+      let preview;
+      function previewSource(id,tab){preview={id,tab};}
+      const handlesFile=file=>!!filePages[file.type] && !['Chat','Folder'].includes(file.type);
+      // A multi-step plan can return a workbook followed by a chart with
+      // the same dataset. Use Briq's normal worksheet link only for an
+      // exact, unambiguous match within the files created by this request.
+      async function linkChart(plan){
+        if(!valid() || /\b(?:snapshot|independent|separate data|unlinked|static)\b/i.test(input))return;
+        const made=plan.files.filter(f=>!f.trash && plan.createdIds.has(f.id));
+        const books=made.filter(f=>f.type==='Sheet');
+        const charts=made.filter(f=>f.type==='Chart' && !scoutStoredFile(f.id) && f.content?.rows?.length);
+        if(books.length!==1 || !charts.length)return;
+        const sheet=books[0];
+        try{
+          const book=await chartWorkbook(sheet,undefined,scoutCallCalculate);
+          if(book.names.length!==1 || !valid())return;
+          const tab=book.names[0],data=chartDataset(book.read(tab));
+          for(const {content} of charts){
+            const source=content.prepBase || content;
+            if(sameScoutValue(data.columns,source.columns) && sameScoutValue(data.rows,source.rows))
+              content.source={sheetId:sheet.id,name:sheet.name,tab,stamp:sheet.officeBlob || String(sheet.updated)};
+          }
+        }catch{} // An incompatible dataset stays a standalone chart.
+      }
+      function saved(file,edit){
+        if(!valid() || !file?.id || !handlesFile(file))return;
+        const name=filePages[file.type];
+        const version=file.officeBlob || file.updated;
+        if(revisions.get(file.id)===version && revisions.has(file.id) && !edit)return;
+        revisions.set(file.id,version);
+        if(edit && name==='Sheets')window.scoutDataChanged?.({app:'Sheets'});
+        pending.set(name,{fileId:file.id,type:file.type,edit});
+        void flush();
+      }
       function step(action,result){
         if(stamp!==revision || signal.aborted || !result || result.error)return;
         const target=result?.appTarget || result?.notificationTarget;
@@ -734,7 +813,27 @@ const scoutLiveWorkflows=(()=>{
           roomId:target?.roomId,messageId:target?.messageId,day:target?.day,
           title:result?.items?.[0]?.name || result?.items?.[0]?.title || target?.label ||
             (name==='Calendar' && result?.calendarReceipts?.at(-1)?.title)});
+        if(action==='reply'){
+          for(const link of result.changes || []){
+            if(link.action!=='Removed' && handlesFile(link)){
+              const file=scoutStoredFile(link.id);
+              if(file)saved(file);
+            }
+          }
+          // Display-only answers use the existing safe chat renderer. No
+          // workspace file is created from a preview or from reply text.
+          const kind=result.inlineKind || /^\s*\x60{3}(chart|bar|table)\b/m.exec(result.text)?.[1];
+          if(['chart','bar','table'].includes(kind)){
+            const page=kind==='table'?'Sheets':'Charts';
+            if(!pending.has(page))pending.set(page,{inline:{text:result.text,kind,id:result.id,preview}});
+          }
+        }
         for(const item of Array.isArray(result.outputs)?result.outputs:[]){
+          if(item?.id && handlesFile(item)){
+            const file=scoutStoredFile(item.id);
+            if(file && file.type===item.type)saved(file);
+            continue;
+          }
           if(item?.type==='Folder' && views.active.includes('Tasks'))continue;
           add(filePages[item?.type] || (item?.when?'Calendar':null),{title:item?.name || item?.title,day:typeof item?.when==='string'?item.when.slice(0,10):null});
         }
@@ -749,7 +848,8 @@ const scoutLiveWorkflows=(()=>{
           if(link.taskId || link.showTasks){
             const task=file?.tasks?.find(t=>link.taskId?t.id===link.taskId:plan.createdIds.has(t.id));
             pending.set('Tasks',{title:task?.title,taskId:task?.id});
-          }else if(file)outputs.push({type:file.type,name:file.name});
+          }else if(file && handlesFile(file))saved(file);
+          else if(file)outputs.push({type:file.type,name:file.name});
         }
         step('commit',{outputs});
       }
@@ -758,7 +858,7 @@ const scoutLiveWorkflows=(()=>{
         try{fn(...args);}catch{pending.clear();}
       };
       if(pending.size)void flush();
-      following={get panes(){return !!views.active.length;},context,targets,indicate,
+      following={get panes(){return !!views.active.length;},context,editor,targets,indicate,handlesFile,linkChart,previewSource,saved:visual(saved),
         step:visual(step),committed:visual(committed),flush};
       return following;
     }

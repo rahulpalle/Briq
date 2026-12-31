@@ -25,6 +25,10 @@ window.addEventListener('scout-data-changed',({detail})=>{
     if(view==='Scheduled' && !document.querySelector('dialog[open]'))render();
   }
   if(app==='Mail')document.querySelector('.comm-connected-mail')?.dispatchEvent(new CustomEvent('scout-mail-refresh',{detail}));
+  if(app==='Sheets' && window.frameElement?.dataset.scoutView==='Charts'){
+    scoutSyncFiles();
+    document.querySelector('.report-editor,.scout-output-inline')?.dispatchEvent(new Event('scout-sheet-updated'));
+  }
   workspaceDashboard.refresh(app);
 });
 
@@ -60,6 +64,13 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
         return true;
       }
       if(records)return view!=='Meetings' && view!=='Scheduled';
+      if(name==='Charts' && scoutEditorHere()?.type==='Chart'){
+        const report=scoutEditorHere().readFile().content;
+        const source=report.source?.sheetId && scoutStoredFile(report.source.sheetId);
+        if(source && report.source.stamp!==(source.officeBlob || String(source.updated)))
+          document.querySelector('.report-editor')?.dispatchEvent(new Event('scout-sheet-updated'));
+        return true;
+      }
       if(view==='Chats' || view==='Trash' || view==='Starred')return false;
       const content=items=>items.filter(f=>!f.assistantChat);
       return JSON.stringify(content(previous))===JSON.stringify(content(files));
@@ -188,6 +199,7 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
       const strip=node('header','pane-head pane-fallback');
       strip.append(node('div','pane-name',name));
       document.querySelector('body > main')?.prepend(strip);
+      installCallFiles(name,strip);
     }
     // Read each rendered day's key, including for occurrences spanning midnight.
     // The native time, accessible label and event link stay in the calendar.
@@ -273,4 +285,282 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
   // Run at defer time, before the inbox starts streaming. Waiting for window
   // load flashes the normal workspace sidebar during slow account requests.
   window.installScoutPane(window.frameElement.dataset.scoutView);
+}
+
+// Keep saved files inside their own same-origin call pane. The workbook
+// inspector never registers a second editing session or saves a preview.
+function installCallFiles(name,strip){
+  let output,sequence=0;
+  function close(){
+    sequence++;
+    output?.remove();
+    output=null;
+    strip.querySelector('.scout-output-tools')?.remove();
+  }
+  function tools(title,back,edit){
+    const bar=element('div','','scout-output-tools');
+    const text=element('span',title);
+    text.title=title;
+    bar.append(element('i','·'),text);
+    if(edit)bar.append(ribbonTool('Open full editor','scoutEdit',edit));
+    bar.append(ribbonTool('Back to '+name,'previous',back));
+    strip.append(bar);
+    return bar;
+  }
+  function safeToSwitch(){
+    const editor=scoutEditorHere();
+    return !document.querySelector('dialog[open]') && !editor?.dirty?.() && !editor?.busy?.() && !editor?.isNew?.();
+  }
+  window.scoutFileContext=()=>{
+    const id=scoutEditorHere()?.routeFile?.id || output?.dataset.fileId;
+    if(id && scoutStoredFile(id))return {id,worksheet:output?.dataset.sheet,cell:output?.dataset.cell};
+  };
+  window.scoutShowOutput=async(data,valid)=>{
+    const ticket=++sequence;
+    await window.workspaceShellReady;
+    // A linked report refresh uses normal autosave. Give it time to finish
+    // before switching reports, without saving or discarding user changes.
+    const current=scoutEditorHere();
+    if(current?.type==='Chart' && !current.isNew() && autosaveEnabled()){
+      const until=Date.now()+autosaveDelay+750;
+      while(current.dirty() && Date.now()<until){
+        await new Promise(resolve=>setTimeout(resolve,100));
+        if(ticket!==sequence || !valid() || current!==scoutEditorHere() || !autosaveEnabled())return;
+      }
+    }
+    const available=()=>ticket===sequence && valid() && window.frameElement && !window.frameElement.hidden && safeToSwitch();
+    if(!available())return;
+    let file;
+    if(data.fileId){
+      // Resolve the exact id locally. Titles and assistant prose are never
+      // used to choose or open a file. A storage event may still be queued.
+      scoutSyncFiles();
+      file=scoutStoredFile(data.fileId);
+      if(!file || file.type!==data.type || file.assistantChat || isContainer(file))return;
+      if(scoutEditorHere()?.routeFile?.id===file.id)return strip;
+    }
+    const panel=element('section','','scout-output');
+    if(data.inline){
+      const {text,kind,preview}=data.inline;
+      function renderData(markdown){
+        const rendered=document.createElement('div');
+        scoutInline.append(rendered,markdown,kind);
+        const tables=rendered.querySelectorAll('.scout-data');
+        if(!tables.length)return false;
+        panel.replaceChildren(...tables);
+        return true;
+      }
+      if(!renderData(text))return;
+      panel.classList.add('scout-output-inline');
+      panel.dataset.reply=data.inline.id;
+      // Only a whole-sheet preview prepared by the app is live. Model
+      // summaries and filtered datasets must retain their own semantics.
+      if(preview){
+        let turn=0;
+        panel.addEventListener('scout-sheet-updated',async()=>{
+          const version=++turn,file=scoutStoredFile(preview.id);
+          try{
+            if(file?.type!=='Sheet')throw Error();
+            const matrix=(await chartWorkbook(file,undefined,scoutCallCalculate)).read(preview.tab);
+            if(panel!==output || version!==turn)return;
+            const markdown=scoutInline.fromSource({name:file.name,matrix});
+            if(!markdown || !renderData(markdown))throw Error();
+          }catch{
+            if(panel===output && version===turn)panel.textContent='Couldn’t refresh this preview. Check the source worksheet.';
+          }
+        });
+      }
+    }else if(file?.type==='Sheet' && !file.sharedDocument && !existingSharedId(file)){
+      try{
+        const book=await callWorkbook(file);
+        if(!available() || scoutStoredFile(file.id)!==file && !sameScoutValue(file,scoutStoredFile(file.id)))return;
+        showCallGrid(panel,book,data.edit,output?.dataset.sheet);
+      }catch{
+        // An unsupported workbook still has the complete native editor.
+        if(!available())return;
+        panel.replaceChildren();
+      }
+    }
+    if(!available())return;
+    if(scoutEditorHere() && !closeEditor())return;
+    close();
+    if(!panel.childElementCount){
+      if(file)openWorkspaceFile(file,false,{nativeFileTab:true});
+      return strip;
+    }
+    output=panel;
+    if(file)panel.dataset.fileId=file.id;
+    panel.ariaLabel=file?.name || name+' preview';
+    tools(file?.name || 'Preview',close,file && (()=>{
+      const latest=scoutStoredFile(file.id);
+      if(latest && safeToSwitch()){
+        close();
+        openWorkspaceFile(latest,false,{nativeFileTab:true});
+      }
+    }));
+    document.body.append(panel);
+    const selected=panel.querySelector('[aria-selected=true]');
+    selected?.scrollIntoView({block:'nearest',inline:'nearest'});
+    return selected || panel.querySelector('.scout-data-title,td') || strip;
+  };
+  const editor=document.getElementById('editor');
+  // The standard file path is hidden in a call. Keep its native Back action
+  // available, including the existing save-before-leaving checks.
+  new MutationObserver(()=>{
+    if(editor.hidden){if(!output)close();return;}
+    close();
+    const bar=tools(document.querySelector('#file-path input')?.value || name,()=>{
+      document.querySelector('#file-path .editor-back')?.click();
+    });
+    if(name==='Charts'){
+      const toggle=ribbonTool('Chart controls','scoutEdit',()=>{
+        const expanded=editor.classList.toggle('scout-chart-controls');
+        toggle.setAttribute('aria-pressed',String(expanded));
+      });
+      editor.classList.remove('scout-chart-controls');
+      toggle.classList.add('scout-chart-toggle');
+      toggle.setAttribute('aria-pressed','false');
+      bar.insertBefore(toggle,bar.lastChild);
+    }
+  }).observe(editor,{attributeFilter:['hidden']});
+}
+
+// XLSX readers can return zero for a formula awaiting recalculation. Only
+// compute bounded local arithmetic with Briq's parser. Do not evaluate
+// literal text, macros, external references or modify the saved workbook.
+function scoutCallCalculate(sheet,library){
+  const cells=sheet['!data'];
+  const end=library.utils.decode_range(sheet['!fullref'] || sheet['!ref'] || 'A1').e;
+  const small=end.r<500 && end.c<50;
+  const rows=[],formulas=[];
+  function visit(cell,r,c){
+    if(!cell)return;
+    if(cell.f)formulas.push({cell,r,c});
+    if(!small)return;
+    const row=rows[r] || (rows[r]=[]);
+    if(cell.f){
+      const local=cell.f.length<=512 && /^[A-Z0-9.$:+*/(),\s-]+$/i.test(cell.f) &&
+        !/\b(?!(?:SUM|MIN|MAX|AVERAGE|COUNT)\s*\()[A-Z]+\s*\(/i.test(cell.f);
+      row[c]=local?'='+cell.f:'#ERROR!';
+    }else if(cell.t==='n' && Number.isFinite(cell.v))row[c]=cell.v;
+    else if(cell.t!=='z' && cell.v!=null)row[c]=cell.t==='s'?'text':'#ERROR!';
+  }
+  if(cells)cells.forEach((row,r)=>row?.forEach((cell,c)=>visit(cell,r,c)));
+  else for(const key of Object.keys(sheet)){
+    if(key.startsWith('!'))continue;
+    const {r,c}=library.utils.decode_cell(key);
+    visit(sheet[key],r,c);
+  }
+  if(!formulas.length)return;
+  const results=small && formulas.length<=500?evaluateSheet(rows):[];
+  for(const {cell,r,c} of formulas){
+    const value=results[r]?.[c];
+    const numeric=value!=null && value!=='' && Number.isFinite(Number(value));
+    cell.t=numeric?'n':'s';
+    cell.v=numeric?Number(value):'='+cell.f;
+    delete cell.w;
+    cell.w=library.utils.format_cell(cell);
+  }
+}
+
+// Use the saved cell coordinates (including empty rows), worksheet names,
+// formatted values and formulas.
+async function callWorkbook(file){
+  if(!file.officeBlob){
+    const book=await chartWorkbook(file);
+    const visible=file.responseSourceForm?book.names:workbookSheets(file.content).filter(tab=>!tab.hidden).map(tab=>tab.name);
+    return {names:visible,read(name){
+      const rows=book.read(name);
+      return {height:rows.length,width:rows.reduce((n,row)=>Math.max(n,row.length),0),
+        cell:(r,c)=>String(rows[r]?.[c]??'')};
+    }};
+  }
+  const blob=await savedOfficeBlob(file);
+  if(blob.size>24*1024*1024)throw Error('Use full editor');
+  const library=await chartLibrary('workbook');
+  const book=library.read(await blob.arrayBuffer(),{type:'array',cellStyles:true,cellFormula:true});
+  const names=book.SheetNames.filter((name,i)=>!book.Workbook?.Sheets?.[i]?.Hidden);
+  return {names,read(name){
+    const sheet=book.Sheets[name];
+    scoutCallCalculate(sheet,library);
+    const end=library.utils.decode_range(sheet['!ref'] || 'A1').e;
+    return {height:end.r+1,width:end.c+1,
+      cell(r,c){
+        const entry=sheet[columnName(c)+(r+1)];
+        if(!entry)return '';
+        return String(entry.w??entry.v??'');
+      }};
+  }};
+}
+function showCallGrid(panel,book,edit,prior){
+  if(!book.names.length)throw Error('No visible worksheet');
+  const match=name=>book.names.find(t=>name && t.toLowerCase()===name.toLowerCase());
+  const edited=match(edit?.worksheet) || (book.names.length===1?book.names[0]:null);
+  const selected=edited || match(prior) || book.names[0];
+  const range=edit?.range?.split(':').map(ref=>{
+    const parts=/^([A-Z]{1,3})(\d+)$/.exec(ref);
+    if(parts)return {r:Number(parts[2])-1,c:[...parts[1]].reduce((n,s)=>n*26+s.charCodeAt(0)-64,0)-1};
+  });
+  const first=range?.[0],last=range?.[1] || first;
+  const scroll=element('div','','scout-sheet-scroll'),tabs=element('div','','scout-sheet-tabs');
+  panel.classList.add('scout-workbook');
+  panel.append(scroll,tabs);
+  // Render a bounded window, even for a sheet with very distant cells.
+  function show(name){
+    const sheet=book.read(name);
+    panel.dataset.sheet=name;
+    const focus=edited===name && first;
+    let row=focus?Math.floor(first.r/80)*80:0,col=focus?Math.floor(first.c/20)*20:0;
+    function paint(){
+      delete panel.dataset.cell;
+      const table=element('table');
+      table.ariaLabel=name;
+      const header=table.createTHead().insertRow();
+      header.append(element('th'));
+      const end=Math.min(col+20,Math.max(12,sheet.width));
+      for(let c=col;c<end;c++)header.append(element('th',columnName(c)));
+      const body=table.createTBody();
+      for(let r=row;r<Math.min(row+80,Math.max(24,sheet.height));r++){
+        const line=body.insertRow();
+        line.append(element('th',String(r+1)));
+        for(let c=col;c<end;c++){
+          const td=line.insertCell();
+          const value=sheet.cell(r,c);
+          td.textContent=value;
+          td.dataset.cell=columnName(c)+(r+1);
+          if(value)td.title=value;
+          if(/^[$€£]?[-+]?[\d,.]+%?$/.test(value))td.className='is-numeric';
+          if(focus && r>=first.r && r<=last.r && c>=first.c && c<=last.c){
+            td.setAttribute('aria-selected','true');
+            if(first.r===last.r && first.c===last.c)panel.dataset.cell=td.dataset.cell;
+          }
+        }
+      }
+      scroll.replaceChildren(table);
+      scroll.scrollTo(0,0);
+      tabs.replaceChildren();
+      for(const tab of book.names){
+        const pick=button(tab,()=>show(tab));
+        pick.setAttribute('aria-pressed',String(tab===name));
+        tabs.append(pick);
+      }
+      function move(label,icon,enabled,dr,dc){
+        if(!enabled)return;
+        tabs.append(ribbonTool(label,icon,()=>{row=Math.max(0,row+dr);col=Math.max(0,col+dc);paint();}));
+      }
+      move('Previous rows','previous',row>0,-80,0);
+      move('Next rows','next',row+80<sheet.height,80,0);
+      move('Previous columns','previous',col>0,0,-20);
+      move('Next columns','next',col+20<sheet.width,0,20);
+    }
+    paint();
+  }
+  scroll.addEventListener('click',event=>{
+    const cell=event.target.closest('td[data-cell]');
+    if(!cell)return;
+    for(const marked of scroll.querySelectorAll('[aria-selected]'))marked.removeAttribute('aria-selected');
+    cell.setAttribute('aria-selected','true');
+    panel.dataset.cell=cell.dataset.cell;
+  });
+  show(selected);
 }

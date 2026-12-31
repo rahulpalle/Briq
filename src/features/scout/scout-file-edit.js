@@ -4,12 +4,16 @@ function scoutEditableOfficeFile(file){
     ['Doc','Sheet','Slide','Drawing'].includes(file.type) && (!file.officeExtension || file.officeExtension===officeDefaults[file.type]);
 }
 
-async function scoutWorkbookExcerpt(blob){
-  const lib=await chartLibrary('workbook'),book=lib.read(await blob.arrayBuffer(),{type:'array',dense:true,sheetRows:120});
+async function scoutWorkbookExcerpt(blob,inCall=false){
+  const lib=await chartLibrary('workbook'),book=lib.read(await blob.arrayBuffer(),{type:'array',dense:true,sheetRows:inCall?500:120,sheetStubs:inCall});
   const excerpts=['Worksheets: '+book.SheetNames.join(', ')];
   const budget=Math.floor(11000/Math.max(1,Math.min(book.SheetNames.length,12)));
   for(const name of book.SheetNames.slice(0,12)){
     const sheet=book.Sheets[name],range=lib.utils.decode_range(sheet['!ref'] || 'A1');
+    if(inCall){
+      scoutCallCalculate(sheet,lib);
+      range.e.r=Math.min(range.e.r,119);
+    }
     range.e.c=Math.min(range.e.c,range.s.c+39);
     const rows=lib.utils.sheet_to_json(sheet,{header:1,raw:false,range,blankrows:false});
     excerpts.push(name+'\n'+rows.map(row=>row.join('\t')).join('\n').slice(0,budget));
@@ -262,6 +266,7 @@ async function scoutPatchSheet(pkg,edit){
   const calc=pkg.nodes(book,'calcPr')[0] || book.documentElement.appendChild(book.createElementNS(book.documentElement.namespaceURI,'calcPr'));
   calc.setAttribute('fullCalcOnLoad','1');calc.setAttribute('forceFullCalc','1');
   pkg.saveXml(main,book);
+  return utils.encode_range({s:start,e:end});
 }
 
 async function scoutEditOfficeFile(file,edit,request,readRoot){
