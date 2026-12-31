@@ -655,6 +655,13 @@ function renderHomeNavigation(ui, browse = false) {
   const chatList = ui.disclosure('Chats', 'draft');
   for (const chat of chats) libraryNavFile(chatList,chat,chat.id===current);
   libraryNavRoute(ui,'All saved chats','composeChat','Chats',chatList);
+  // Reuse the saved chat, including its folder, title and access rules.
+  // A meeting or a chat that merely mentions a call is not a Scout call.
+  const calls = ui.disclosure('Calls', 'phone');
+  const conversations = chats.filter(chat => chat.assistantChat &&
+    chat.content.some(turn => turn.role === 'user' && turn.scoutCall === true));
+  for (const chat of conversations) libraryNavFile(calls, chat, chat.id === current);
+  if (!conversations.length) calls.empty('No calls yet.');
 }
 
 const spaceSources=[

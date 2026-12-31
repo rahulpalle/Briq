@@ -1192,6 +1192,7 @@ function acceptScoutDirection(request,entry){
   const added=[...entry.attachments.values()];
   const thread=assistantConversation(id);
   if(!thread || !writeAssistantMessage(thread,'user',entry.prompt,{
+    ...(entry.voice && {scoutCall:true}),
     directionFor:request.promptId,scopeId:entry.project,attachments:added,attachmentNames:added.map(s=>s.name),sources:scoutTurnSources(added)
   })){
     if(assistantThreadId===id)$('assistant-status').textContent='Could not save the direction. It is still queued.';
@@ -3500,6 +3501,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   assistantRequests.set(id,request);
   try {
     if (!writeAssistantMessage(thread,'user',submittedPrompt,{scopeId:selectedScope,contextLabel:scope?.mode==='workspace'?'':scope?.label || '',attachmentNames:attached.map(s=>s.name),
+      ...(submission.voice && {scoutCall:true}),
       attachments:[...submission.attachments.values()],sources:scoutTurnSources(attached)})) {
       throw Error('Scout couldn’t save your message. Check workspace sync and try again.');
     }

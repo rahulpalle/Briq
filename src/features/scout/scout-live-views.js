@@ -191,6 +191,25 @@ const scoutLiveViews=(()=>{
     return result(keys,{review});
   }
 
+  function viewIcon(name){
+    const apps={
+      Mail:['mail'],CRM:['people','#7dbaff'],Calendar:['calendar'],Tasks:['form'],Meetings:['video'],
+      Calls:['phone','#68c6e1'],Messages:['message'],Files:['folder'],Bots:['agents','#92d6bc'],
+      Skills:['skill','#e5b670'],Automations:['workflow','#bf9cff'],Triggers:['bell'],
+      Code:['code','#80adff'],Simulations:['simulation','#82bfff'],Organizations:['building','#ebb669'],
+      Plugins:['plug'],Activity:['activity'],Space:['recent'],Shared:['link'],Starred:['star','#f3c563'],
+      Home:['home','#83b6ff'],Trash:['trash','#ef929c']
+    };
+    const [glyph,color]=apps[name] || [];
+    const type={PDFs:'PDF',Databases:'Database',Snippets:'Snippet',Chats:'Chat'}[name];
+    const icon=type ? workspaceTabIcon(type) : ['Mail','Calendar','Tasks','Messages','Meetings'].includes(name)
+      ? workspaceTabIcon(pages[name].view,glyph) : workspaceAppIcon(glyph || name.slice(0,-1).toLowerCase());
+    if(color)icon.style.color=color;
+    if(name==='Starred')icon.style.fill=color;
+    if(name==='Chats')icon.style.color='#83b6ff';
+    return icon;
+  }
+
   function create({dialog,surface,stage,pointer,closeButton,signal,change,interact,discarded}){
     const frames=new Map();
     let active=[],recent=[],previous=[],displayed=[],promoted,suspended=false;
@@ -202,37 +221,55 @@ const scoutLiveViews=(()=>{
     switcher.setAttribute('aria-controls','live-picker');
     const panel=document.createElement('section');
     panel.id=panel.className='live-picker';
-    panel.ariaLabel='Workspace views';
+    panel.ariaLabel='Manage views';
     panel.hidden=true;
+    // The picker belongs to the call, including before the first pane is mounted.
+    modes.prepend(switcher);
+    dialog.querySelector('.voice-view').append(panel);
+    switcher.setAttribute('aria-expanded','false');
+    signal.addEventListener('abort',()=>{switcher.remove();panel.remove();},{once:true});
     function toggle(open){
       panel.hidden=!open;
       switcher.setAttribute('aria-expanded',String(open));
       if(!open)return;
-      panel.replaceChildren();
-      const row=(label,action,icon)=>{
+      const title=document.createElement('div');
+      title.className='live-picker-title';
+      const heading=document.createElement('strong');
+      heading.textContent='Manage views';
+      const dismiss=document.createElement('button');
+      dismiss.type='button';
+      dismiss.ariaLabel='Close Manage views';
+      dismiss.append(outlineIcon('close'));
+      dismiss.onclick=()=>{toggle(false);options.focus();};
+      title.append(heading,dismiss);
+      panel.replaceChildren(title);
+      const row=(label,action)=>{
         const button=document.createElement('button');
         button.type='button';
         button.textContent=label;
-        if(icon)button.prepend(outlineIcon(icon));
         button.onclick=()=>{toggle(false);options.focus();change(action);};
         return button;
       };
       for(const name of [...active,...names.filter(p=>!active.includes(p))]){
         const group=document.createElement('div');
+        group.className='live-choice';
         const selected=active.includes(name);
-        const main=row(name,{views:selected?[name,...active.filter(p=>p!==name)]:[name]});
-        main.title=selected?'Move '+name+' first':'Show only '+name;
-        main.setAttribute('aria-pressed',String(displayed.includes(name)));
         const action=selected?{views:active.filter(p=>p!==name),drop:[name]}:{views:[...active,name]};
-        const control=row('',action,selected?'close':'plus');
+        const main=row(name,selected?{views:[name,...active.filter(p=>p!==name)]}:action);
+        main.prepend(viewIcon(name));
+        if(selected)main.title='Move '+name+' first';
+        const control=row('',action);
         control.ariaLabel=control.title=(selected?'Remove ':'Add ')+name;
-        control.disabled=!selected && active.length>=limit;
+        control.setAttribute('aria-pressed',String(selected));
+        control.append(document.createElement('span'));
+        main.disabled=control.disabled=!selected && active.length>=limit;
         group.append(main,control);
         panel.append(group);
       }
       if(active.length>1)panel.append(row('Only '+active[0],{views:[active[0]]}));
       if(previous.length)panel.append(row('Previous layout',{views:previous}));
-      panel.querySelector('button')?.focus();
+      panel.scrollTop=0;
+      panel.querySelector('.live-choice button')?.focus({preventScroll:true});
     }
 
     switcher.onclick=()=>{
@@ -323,7 +360,9 @@ const scoutLiveViews=(()=>{
       suspended=false;
       size.disconnect();
       surface.hidden=true;
-      closeButton.remove();switcher.remove();panel.remove();
+      closeButton.remove();
+      panel.ariaLabel='Manage views';
+      panel.replaceChildren();
       dialog.removeAttribute('data-live-mail');
       for(const [key,f] of frames)if(discard || !protectedPage(f))remove(key);
       if(!frames.size)surface.remove();
@@ -350,11 +389,7 @@ const scoutLiveViews=(()=>{
       recent=unique([...active,...recent]);
       surface.hidden=false;
       if(!surface.isConnected){surface.append(pointer);stage.prepend(surface);}
-      if(!switcher.isConnected){
-        modes.prepend(switcher);
-        dialog.querySelector('.voice-view').append(panel);
-        header.append(closeButton);
-      }
+      if(!closeButton.isConnected)header.append(closeButton);
       closeButton.ariaLabel=closeButton.title=active.length===1?'Close '+active[0]:'Close all views';
       surface.ariaLabel=views.join(', ');
       dialog.dataset.liveMail='';
@@ -377,7 +412,7 @@ const scoutLiveViews=(()=>{
       toggle(false);
       size.disconnect();
       surface.hidden=true;
-      closeButton.remove();switcher.remove();panel.remove();
+      closeButton.remove();
       dialog.removeAttribute('data-live-mail');
     }
     function resume(){

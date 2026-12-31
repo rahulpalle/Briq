@@ -148,6 +148,33 @@ const {chromium}=require('playwright');
     assert.equal(await prompt.inputValue(),'Draft to keep');
     assert.equal(await page.evaluate(()=>testTrack.readyState),'ended');
     console.log('PASS voice capture, file context, Scout actions, speech playback, shared history, draft and hangup');
+    const conversation=await page.evaluate(()=>{
+      const thread=assistantConversation();
+      return {id:thread.id,calls:thread.content.filter(m=>m.role==='user' && m.scoutCall).length};
+    });
+    assert.equal(conversation.calls,2);
+    await page.evaluate(()=>{
+      const records=JSON.parse(localStorage.getItem('synchronous.files'));
+      records.push({type:'Chat',id:crypto.randomUUID(),assistantChat:true,name:'Notes on calls',updated:Date.now(),
+        content:[{id:crypto.randomUUID(),role:'user',text:'Call Scout'}]});
+      localStorage.setItem('synchronous.files',JSON.stringify(records));
+    });
+    await page.goto(new URL('/chat/new',page.url()).href,{waitUntil:'domcontentloaded'});
+    await prompt.waitFor();
+    const rail=page.locator('#contextual-browser [data-nav-group="Home"]');
+    if(!await rail.isVisible())await page.locator('.preview-rail [data-group="Home"]').click();
+    const calls=rail.locator('details:has(>summary[aria-label="Chats"]) + details:has(>summary[aria-label="Calls"])');
+    await calls.locator('summary').click();
+    const row=calls.locator('[data-nav-file]');
+    assert.equal(await row.count(),1);
+    assert.equal(await row.getAttribute('data-nav-file'),conversation.id);
+    await calls.locator('summary').press('Escape');
+    await row.waitFor({state:'hidden'});
+    await calls.locator('summary').click();
+    await row.click();
+    await page.waitForURL('**/chat/'+conversation.id);
+    await page.locator('#assistant-thread').getByText('37',{exact:true}).first().waitFor();
+    console.log('PASS Calls lists only Scout call conversations once and reopens the saved chat');
   }finally{
     await browser?.close();server.close();
   }

@@ -1,9 +1,25 @@
 // Visual navigation is deliberately separate from model output. Only direct user
 // turns can request edits. Search hits/receipts from Scout can move the view only.
+// Strip speech fillers from read-only row requests. Never rewrite dictated
+// content, approvals, quoted subjects or a second instruction in a chain.
+function scoutMailReadCommand(input){
+  const command=input.trim().replace(/^(?:(?:hey|hi|scout|please|now|ok(?:ay)?|just)[ ,.!]+|(?:can|could|would|will) (?:you|u) |go ahead and )+/i,'');
+  if(!/^(?:open|click|read|show|pull up|look at)\s/i.test(command) ||
+    /["“”;\n]|\b(?:and|then|send|delete|archive|reply|draft|write|approve|confirm|forward|titled|subject|saying)\b/i.test(command))return input;
+  return command.replace(/[.?!]+$/,'')
+    .replace(/(?:,? (?:please|for me|right (?:here|there)|in here|here|in this (?:pane|view|call)|(?:on|from) (?:the |my |this )?screen(?: above)?|out loud|to me))+$/i,'')
+    .replace(/^(?:open up|click(?: on| into)?) /i,'open ')
+    .replace(/^(open|read) (it|this|that|(?:this|that|the) (?:one|email|message|thread)) up$/i,'$1 $2')
+    .replace(/^(open|read) (?:this|that) (first|second|third|fourth|last|top)\b/i,'$1 the $2')
+    .replace(/^(open|read) (?:the )?(?:top (email|message|one|row)|(one|email|message|row) (?:at the top|on top))$/i,
+      (_,verb,before,after)=>verb+' first '+((before || after).toLowerCase()==='email'?'email':'one'))
+    .replace(/^(open|read) (?:the )?(?:(?:highlighted|selected|current) (?:email|message|one|row)|(?:email|message|one) (?:above|you just (?:read|mentioned|showed me)))$/i,'$1 that one');
+}
+
 // Resolve a spoken title or sender against Mail's own thread list. Never
 // interpret an address, subject or provider response as another command.
 function scoutMailOpenRequest(input,focused){
-  const command=input.trim().replace(/^(?:(?:hey|hi|scout|please|now|okay)[ ,.!]+|(?:can|could|would|will) (?:you|u) )+/i,'')
+  const command=scoutMailReadCommand(input).trim().replace(/^(?:(?:hey|hi|scout|please|now|okay)[ ,.!]+|(?:can|could|would|will) (?:you|u) )+/i,'')
     .replace(/\be-mail\b/gi,'email').replace(/[.!?]+$/,'').replace(/(?:,? please| for me| (?:out loud|to me))$/i,'');
   const match=/^(open(?: up)?|click(?: on| into)?|read(?: me| out)?|pull up|look at|show(?: me)?) (.+)$/i.exec(command);
   if(!match)return;
@@ -16,6 +32,9 @@ function scoutMailOpenRequest(input,focused){
   const unquote=s=>s.trim().replace(/^["“'‘](.+)["”'’]$/,'$1').trim();
   const item=spec=>({kind:'item',op,match:spec,latest,first});
   let m;
+  if((m=/^(.+?)['’]s (email|mail|message|thread)$/i.exec(name)) &&
+     (focused || /^(email|mail)$/i.test(m[2])))return item({sender:unquote(m[1])});
+  if((m=/^(?:email|mail) (.+?) (?:sent|wrote)(?: me)?$/i.exec(name)))return item({sender:unquote(m[1])});
   if((m=/^(?:email|mail|message|one|thread) from (.+?)(?: (?:about|titled|with (?:the )?subject) (.+))?$/i.exec(name)) &&
     (focused || /^(?:email|mail) /i.test(name)))
     return item({sender:unquote(m[1]),subject:m[2]&&unquote(m[2])});
@@ -52,7 +71,7 @@ function scoutMailMatches(messages,match){
 function scoutMailIntent(input,open){
   const text=input.trim().replace(/^(?:(?:hey[ ,]+)?scout[ ,]+|please |(?:can|would|could) (?:you|u) )+/i,'')
     .replace(/\be-mail/gi,'email').replace(/[, ]+please[.?!]?$/i,'').trim();
-  const cmd=text.replace(/[.!?]+$/,'')
+  const cmd=scoutMailReadCommand(text).replace(/[.!?]+$/,'')
     .replace(/^(?:click(?: on| into)?|open up) /i,'open ')
     .replace(/^(open|read|show|highlight|select)(?: me)? (?:the |my )?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|next|previous|\d+)(?: one| result| row| item| email| message| thread)? (?:in|from|on) (?:the |my )?(?:mail|inbox|email)(?: pane| view)?$/i,
       (_,verb,order)=>(verb.toLowerCase()==='select'?'highlight':verb)+' '+order+' email')
@@ -156,7 +175,7 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const invalid=()=>new DOMException('Stopped','AbortError');
   const fail=message=>{throw Object.assign(Error(message),{userNotice:message});};
-  let frame,job,pointed,position,pending,busy=false,turn=0,manual=0;
+  let frame,job,pointed,position,mentioned,pending,busy=false,turn=0,manual=0;
   function clearPointer(){
     pointed?.classList.remove('scout-pointed');
     pointed=null;
@@ -175,7 +194,9 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
   }
   const views=scoutLiveViews.create({dialog,surface,stage,pointer,closeButton,signal,
     change:action=>{
-      if(!canRead() || busy || chat.status().decision)return;
+      if(!inCall() || chat.status().away || busy || chat.status().decision)return;
+      if(dialog.dataset.view==='Minimize')showReview();
+      if(!canRead()){status('To open workspace views, choose Entire workspace and current page in Scout.');return;}
       stopSpeaking();
       ++manual;
       changeViews(action);
@@ -187,9 +208,9 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
       if(job)stopSpeaking();
       invalidate();
       clearPointer();
-      if(name==='Mail')position=null;
+      if(name==='Mail')position=mentioned=null;
     },
-    discarded:name=>{if(name==='Mail'){frame=null;position=null;}}
+    discarded:name=>{if(name==='Mail'){frame=null;position=mentioned=null;}}
   });
   const workflow=scoutLiveWorkflows.create({views,point,status,signal,mailRead:scoutCallMailRead,openMail:chainMail,canRead:()=>canRead() && !chat.status().away});
   function close(discard=false){
@@ -212,6 +233,7 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
       else workflow.changed(action.views.findLast(key=>!previous.includes(key)) || action.views[0]);
     }
     frame=views.mail;
+    if(!views.visible('Mail'))mentioned=null;
     status(note);
     return note;
   }
@@ -320,7 +342,7 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
     }
     const {folder,provider,connectionId}=intent;
     if(folder){
-      position=null;
+      position=mentioned=null;
       const selection=win.getMailSelection();
       if((!box() && doc().querySelector('.comm-connected-mail[data-mail-ready]')) || selection.folder!==folder || selection.provider!==(provider || null) ||
         selection.connection!==(connectionId || null) || intent.refresh){
@@ -334,6 +356,7 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
     });
     available(b);
     if(folder || intent.kind==='search' || intent.kind==='sort'){
+      mentioned=null;
       if(b.selected)b.back();
       if(intent.kind==='sort'){
         position=null;
@@ -360,6 +383,18 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
   const clean=s=>(s || '').replace(/\s+/g,' ').trim();
   const who=(item,b)=>clean(['sent','drafts'].includes(b.folder)?item.to:item.from).replace(/\s*<[^>]+>$/,'').replace(/^"|"$/g,'') || 'Unknown sender';
   const subject=item=>clean(item.subject) || 'No subject';
+  // A spoken answer can identify a row, but cannot itself request an action.
+  // Remember only an unambiguous reference in this exact mounted mailbox.
+  function rememberMail(line){
+    mentioned=null;
+    const b=shown() && box();
+    if(!b || !canRead() || b.selected || draft())return;
+    const key=value=>clean(value).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+    const words=' '+key(line)+' ';
+    const contains=value=>value.length>=4 && words.includes(' '+value+' ');
+    const matches=b.messages.filter(item=>contains(key(item.subject)) || (item.from && contains(key(who(item,b)))));
+    if(matches.length===1)mentioned=matches[0];
+  }
   function currentIndex(b){
     return b.messages.indexOf(b.selected || position);
   }
@@ -507,7 +542,11 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
       const choice=intent.latest?hits.reduce((a,b)=>time(a)>=time(b)?a:b):intent.first?hits[0]:selected || hits[0];
       intent.index=b.messages.indexOf(choice);
     }
-    const current=currentIndex(b);
+    let current=currentIndex(b);
+    if(current<0 && intent.index==null && ['open','read'].includes(op) && ['it','this','that','current'].includes(target)){
+      if(b.messages.includes(mentioned))current=b.messages.indexOf(mentioned);
+      else if(b.messages.length===1 && !b.more)current=0;
+    }
     const index=intent.index ?? (target==='last'?b.messages.length-1:target==='next'?current+1:target==='previous'?current-1:current);
     const item=await ensureIndex(b,index,ctx);
     if(!item)fail('Which email? Say a number or select a message.');
@@ -536,7 +575,7 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
     position=item;
     if(op==='reply' || op==='forward')return compose(intent,b,ctx);
     await point(b.reader.querySelector('h1'),ctx.check);
-    if(op!=='read')return ctx.tell(who(item,b)+'. '+message.subject+'.');
+    if(op!=='read')return ctx.tell(who(item,b)+'. '+subject(message).replace(/([^.!?])$/,'$1.'));
     const body=clean(message.text);
     await ctx.tell(body || 'There’s no readable text in this email.');
   }
@@ -753,7 +792,7 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
     // A bare title is meaningful only in the current Mail view. Do not turn
     // unrelated navigation into an external search.
     if(!intent && focused){
-      const direct=/^(open|read|click(?: on)?) (?:the |my )?(.+?)[.!?]*$/i.exec(command);
+      const direct=/^(open|read|click(?: on)?) (?:the |my )?(.+?)[.!?]*$/i.exec(scoutMailReadCommand(command));
       const label=direct?.[2].replace(/ one$/i,'');
       if(label && scoutMailMatches(box()?.messages || [],{label}).length)
         intent={kind:'item',op:/^read/i.test(direct[1])?'read':'open',match:{label},local:true};
@@ -814,5 +853,5 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
     if(dialog.dataset.view==='Minimize')invalidate();
     if(views.open)views.resize();
   }
-  return {route,stop,snapshot,close,sync,suspend,resume,resize,get open(){return views.open;}};
+  return {route,stop,snapshot,close,sync,suspend,resume,resize,rememberMail,get open(){return views.open;}};
 };

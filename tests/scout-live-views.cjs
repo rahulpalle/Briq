@@ -123,6 +123,18 @@ async function test(){
     };
     // Capture both voice turns synchronously, before the first transcript
     // is available. The second turn must extend the current layout.
+    await openPicker();
+    const picker=call.locator('.live-picker');
+    assert.equal(await picker.locator('.live-choice button[aria-pressed=false]').count(),33);
+    assert.equal(await picker.locator('.live-choice svg').count(),33);
+    await picker.getByRole('button',{name:'Add Calendar',exact:true}).click();
+    await ready(['Calendar']);
+    await openPicker();
+    await picker.getByRole('button',{name:'Mail',exact:true}).click();
+    await ready(['Calendar','Mail']);
+    await call.locator('.live-close').click();
+    await call.locator('.scout-live').waitFor({state:'detached'});
+    await dismissPicker();
     queued.push('Open mail','Now open calender in splitscreen');
     await page.evaluate(()=>{clip('start');clip('end');clip('start');clip('end');});
     await verify(['Mail','Calendar']);
@@ -297,11 +309,16 @@ async function test(){
     await verify(['CRM','Calendar','Mail','Tasks']);
     await page.evaluate(()=>setWorkspacePreference('assistantContext','off'));
     await call.locator('.scout-live').waitFor({state:'detached'});
-    assert.equal(await call.locator('.live-picker,[aria-controls="live-picker"]').count(),0);
+    await openPicker();
+    assert.equal(await picker.locator('[aria-pressed=true]').count(),0);
+    await picker.getByRole('button',{name:'Add Mail',exact:true}).click();
+    await call.locator('.voice-caption').filter({hasText:'Entire workspace and current page'}).waitFor();
+    assert.equal(await call.locator('.scout-live').count(),0);
     await type('Open bots in split screen');
     await call.locator('.voice-caption').filter({hasText:'Entire workspace and current page'}).waitFor();
     assert.equal(await call.locator('.scout-live').count(),0);
     await call.locator('.end-voice').click();
+    assert.equal(await call.locator('.live-picker,[aria-controls="live-picker"]').count(),0);
     assert.deepEqual(errors,[]);
     assert.deepEqual([...geometry],[]);
     assert.deepEqual(writes,[]);

@@ -15,7 +15,8 @@ async function test(){
           arguments:JSON.stringify({app:'gmail',query:'kickoff'})}]});
         return Response.json({output:[{type:'message',content:[{type:'output_text',text:'Lena sent the kickoff email.'}]}]});
       }
-      const text=input.endsWith('Make it shorter')?'Friday release.':input.endsWith('Draft an email about the release')?
+      const text=input.endsWith('Which email has my application tracker?')?'Michael Yan sent the application tracker.':
+        input.endsWith('Make it shorter')?'Friday release.':input.endsWith('Draft an email about the release')?
         'To: untrusted@example.test\nSubject: Release update\n\nOur release is scheduled for Friday.':
         input.endsWith('Summarize this email')?'The review is ready.':'Ordinary voice reply.';
       return Response.json({output:[{type:'message',content:[{type:'output_text',text}]}]});
@@ -163,6 +164,10 @@ async function test(){
     assert.equal(url,base+'/chat/'+await page.evaluate(()=>assistantConversation().id));
     await mail.locator('.mailbox-row.scout-pointed[data-id=mail6]').waitFor();
     assert.equal(await mail.locator('.mailbox-row').count(),1);
+    const afterLookup=modelInputs.length;
+    await say('Can you please open that up for me?');
+    await mail.locator('.mail-detail').filter({hasText:'before Thursday'}).waitFor();
+    assert.equal(modelInputs.length,afterLookup);
     await say('Open Mail');
     await caption('Here’s your inbox');
     console.log('PASS agent-initiated lookup follows verified provider results');
@@ -439,6 +444,7 @@ async function test(){
       await mail.locator('.mailbox-row').first().waitFor();
     };
     for(const text of ['Open “Your receipt from Apple”','Open the Apple receipt','Click on the first email',
+      'Click the top email for me','Open that first email on the screen above',
       'Open the email titled Your receipt from Apple','Open the latest email from Apple']){
       await goBack();
       await say(text);
@@ -470,6 +476,24 @@ async function test(){
     assert.deepEqual(searches,[]);
     assert.equal(writes.length,5);
     console.log('PASS sender, quoted title, manual selection, ambiguity, cached body and limited provider preview');
+    await call.locator('.live-close').click();
+    data.unshift(example('tracker','Michael Yan <michael@example.test>','Where do all your applications stand right now?',-1));
+    await say('Show my inbox');
+    await mail.locator('.mailbox-row[data-id=tracker]').waitFor();
+    await say('Which email has my application tracker?');
+    await caption('Michael Yan sent the application tracker');
+    const afterAnswer=modelInputs.length;
+    for(const command of ['Could you just open it for me?','Open Michael Yan’s email','Click the email from Michael Yan on the screen above']){
+      await say(command);
+      await body.filter({hasText:'Full text for tracker'}).waitFor();
+      await goBack();
+    }
+    await say('Click on it');
+    await caption('Which email?');
+    assert.deepEqual(searches,[]);
+    assert.equal(modelInputs.length,afterAnswer);
+    assert.equal(writes.length,5);
+    console.log('PASS spoken references and visible sender use the native reader without an external search');
     await call.locator('.end-voice').click();
     assert.equal(await live.count(),0);
     assert.deepEqual(errors,[]);

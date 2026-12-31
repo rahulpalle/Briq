@@ -438,6 +438,7 @@ window.installScoutVoice=function(logo){
       .replace(/^#{1,6}\s+/gm,'').replace(/\s+/g,' ').trim() || 'Your result is ready.'
     listen(c,visual && panel.querySelector('.scout-rich-reply')?'':body)
     c.last=spoken
+    c.live?.rememberMail(spoken)
     c.unheard=spoken
     speak(c,spoken,true)
   }
