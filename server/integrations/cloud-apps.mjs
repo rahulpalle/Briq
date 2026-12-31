@@ -14,6 +14,12 @@ const formats = {
 };
 const importable = new Set(['doc','docx','odt','rtf','xlsx','xls','ods','pptx','ppt','odp','odg','svg','vsd','vdx','vsdx','csv']);
 const fileKinds = {
+  loop: {ext:new Set(['loop','fluid'])},
+  whiteboard: {ext:new Set(['whiteboard'])},
+  clipchamp: {ext:new Set(['clipchamp'])},
+  form: {mime:'application/vnd.google-apps.form'},
+  site: {mime:'application/vnd.google-apps.site'},
+  vid: {mime:'application/vnd.google-apps.vid'},
   document: {mime:'application/vnd.google-apps.document', ext:new Set(['doc','docx','odt','rtf'])},
   spreadsheet: {mime:'application/vnd.google-apps.spreadsheet', ext:new Set(['xls','xlsx','ods','csv'])},
   presentation: {mime:'application/vnd.google-apps.presentation', ext:new Set(['ppt','pptx','odp'])},
@@ -199,7 +205,7 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
   if (action === 'list' && req.method === 'GET') {
     const parent = params.get('parent') || 'root', term = (params.get('q')||'').trim().slice(0,160), folder = params.get('folder') || 'inbox';
     const kind = params.get('kind') || '';
-    if (storage && kind && !Object.hasOwn(fileKinds, kind)) fail(400,'Choose a file type.');
+    if (storage && kind && (!Object.hasOwn(fileKinds, kind) || (google ? !fileKinds[kind].mime : !fileKinds[kind].ext))) fail(400,'Choose a file type.');
     const unreadOnly = !storage && params.get('unread')==='1';
     const category = JSON.stringify([parent,term,folder,kind,...(unreadOnly?['unread']:[])]);
     const cursor = params.get('cursor');
@@ -252,7 +258,7 @@ export async function handleConnectedApp(provider,action,req,res,input,account,u
     let items;
     if (storage) {
       items = (google ? data.files : data.value).map(f=>cloudFile(f,google));
-      if (kind && !google) items = items.filter(item => item.folder || fileKinds[kind].ext.has(item.ext));
+      if (kind && !google) items = items.filter(item => item.folder || fileKinds[kind].ext.has(item.ext || item.name?.split('.').at(-1).toLowerCase()));
     }
     else if (!google) items = data.value.map(m=>({...formatMessage(m,false),draftId:m.isDraft ? m.id : null}));
     else {

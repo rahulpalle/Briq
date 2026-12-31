@@ -29,7 +29,7 @@
 .workspace-shell .topbar #workspace-path strong{font-weight:540}
 .workspace-shell .topbar .top-actions svg{width:16px;height:16px}
 #plugin-catalog>.inbox-title{margin-block:0 12px}
-#plugin-catalog .catalog-toolbar{min-height:36px;padding-bottom:8px}#plugin-catalog .catalog-search{font-size:12px}
+#plugin-catalog .catalog-search{font-size:12px}
 @container (max-width:450px){.preview-parent{display:none}}
 .preview-scout #assistant-panel:has(#assistant-thread:empty) .assistant-compose-area{width:min(calc(100% - 26px),720px)}
 @container workspace-page (max-width:450px){
@@ -46,8 +46,23 @@
 #editor .note-paper{width:min(100%,740px);margin-inline:auto}
 #settings-dialog .settings-tabs button{display:flex;align-items:center;gap:9px;font-size:13px}
 #settings-dialog .settings-tabs svg{width:15px;height:15px;flex:none}
-#plugin-catalog .catalog-toolbar{display:flex;align-items:center;gap:4px;flex-wrap:nowrap}
-#plugin-catalog .catalog-toolbar h1{margin:0 auto 0 0;min-width:0;font-size:clamp(16px,3cqi,24px);font-weight:500;letter-spacing:-.015em;overflow-wrap:anywhere}
+#plugin-catalog .catalog-toolbar{gap:4px;flex-wrap:nowrap;min-height:40px;padding:0;border:0}
+#plugin-catalog .catalog-toolbar>button{width:var(--toolbar-size);height:var(--toolbar-size);margin:0}
+#plugin-results>.plugin-section:first-child{margin-top:10px}
+#plugin-catalog .catalog-toolbar>.page-create{display:inline-flex;align-items:center;width:auto;min-width:0;background:var(--hover);color:var(--text-soft)}
+#plugin-catalog .catalog-toolbar>.page-create:hover{background:var(--selected)}
+#plugin-catalog .catalog-toolbar>.plugin-scope{margin-right:auto}
+#plugin-catalog .page-create span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#plugin-catalog .page-create svg{flex:none}
+#plugin-catalog .page-create svg:last-child{width:12px;height:12px}
+#plugin-catalog .library-popup input{width:100%;box-sizing:border-box}
+.plugin-add-choices{max-height:45vh;overflow:auto}
+.plugin-add-choices .plugin-icon,.plugin-add-choices .plugin-icon img{width:18px;height:18px}
+#plugin-results.plugin-list .plugin-grid{grid-template-columns:minmax(0,1fr)}
+@container (max-width:440px){
+  #plugin-catalog .catalog-toolbar>.page-create:not(.plugin-scope){width:var(--toolbar-size);padding:0;justify-content:center;flex:none}
+  #plugin-catalog .page-create:not(.plugin-scope) :is(span,svg:last-child){display:none}
+}
 .catalog-toolbar .toolbar-more::before{display:none}
 .directory-filters{display:grid;gap:8px;padding:6px 8px 10px;border-bottom:1px solid var(--divider,var(--selected))}
 .directory-filters label{display:grid;gap:3px;font-size:12px;color:var(--muted)}
@@ -114,3 +129,14 @@ html[data-theme=light] .mailbox-logo-tile{background:#eaeaec}
 #plugin-catalog .plugin-identity strong{font-size:var(--ui-label-size)}
 #plugin-catalog .plugin-identity span{font-size:var(--ui-detail-size);font-weight:400}
 html[data-theme='light'] .mailbox-brand-pair img{background:transparent}
+
+.plugin-credentials,.plugin-credentials label{display:grid;gap:8px;min-width:0}
+.plugin-credentials input{box-sizing:border-box;width:100%;min-width:0;padding:8px 10px;border:1px solid var(--line);background:var(--raised);color:var(--text);border-radius:8px}
+.plugin-credentials [role=status]:empty{display:none}
+.plugin-credentials button{justify-self:start}
+.plugin-server select{width:100%;min-width:0;background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px}
+.plugin-server small,.plugin-server [role=status]{color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
+.plugin-server-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.plugin-server-preview{margin:0;padding:0;list-style:none;max-height:26vh;overflow:auto}
+.plugin-server-preview li{padding:7px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.plugin-server [hidden]{display:none}

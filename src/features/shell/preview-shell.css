@@ -655,7 +655,8 @@ body.preview-scout>main{grid-column:2;grid-row:1;display:flex;flex-direction:col
 .global-tab-bar .assistant-tab-close svg{width:12px;height:12px}
 .workspace-shell .topbar #settings,.workspace-shell.preview-scout #workspace-path,.preview-scout .topbar>.top-actions{display:none}
 
-.workspace-shell main:has(#plugin-catalog:not([hidden])) .topbar #workspace-path,
+body.workspace-shell main:has(> #workspace-content:not([hidden]) > #plugin-catalog:not([hidden])) > .workspace-page-header > .topbar{display:none}
+.workspace-shell #workspace-content:has(> #plugin-catalog:not([hidden])){padding-top:4px}
 .workspace-shell .topbar #workspace-path.home-breadcrumb{display:none}
 
 .workspace-shell main>.topbar:has(>.global-tab-bar){border-bottom:0;box-shadow:none}

@@ -121,7 +121,7 @@ async function importCloudFile(key,item,dialog) {
     dialog.close(); openWorkspaceFile(imported);
   }
 }
-const cloudFileKinds = new Set(['document','spreadsheet','presentation','drawing']);
+const cloudFileKinds = new Set(['document','spreadsheet','presentation','drawing','form','site','vid','loop','whiteboard','clipchamp']);
 function browseCloudFiles(key='drive', options={}) {
   const kind = cloudFileKinds.has(options.kind) ? options.kind : '';
   const libraryTitle = kind && options.title ? options.title : '';

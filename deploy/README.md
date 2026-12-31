@@ -101,6 +101,8 @@ For account-specific rows, set `accountColumn` to the view column containing bet
 
 ## Connected accounts and AI
 
+See the [Briq connector setup guide](../docs/PLUGIN-SETUP.md) for the full provider and callback list.
+
 Set the optional Google, Microsoft and Notion client variables in the deployment environment before offering cloud mail, files, events, OneNote or Notion. Use the HTTPS workspace host as the base for these redirect paths.
 
 | Provider | Redirect paths |

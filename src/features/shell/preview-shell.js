@@ -666,7 +666,7 @@ function renderToolsNavigation(ui,page=view){
       },page===view && activeActivityScope===name);
     }
   }else if(page==='Plugins'){
-    for(const [category,icon] of [['All apps','plug'],['Connected','link'],['Added','star']]){
+    for(const [category,icon] of [['All apps','plug'],['Integrations','grid'],['Self-hosted','globe'],['Connected','link'],['Added','star']]){
       const row=ui.item(pluginCategoryLabel(category),icon,()=>{
         pluginCategory=category;
         $('plugin-search').value='';
