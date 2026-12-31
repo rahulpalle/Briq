@@ -82,13 +82,16 @@ async function test(){
         const bar=[...f.contentDocument.querySelectorAll('main .pane-head,main .pane-strip')].find(el=>el.offsetHeight);
         const r=bar.getBoundingClientRect(),style=getComputedStyle(bar);
         const buttons=[...bar.querySelectorAll('button')].filter(n=>n.offsetHeight && !n.closest('[popover]') && n.checkVisibility());
-        return {name:f.dataset.scoutView,fill:style.backgroundColor,border:style.borderBottomWidth,height:r.height,
+        const pills=[...bar.querySelectorAll('.pane-location,.calendar-controls,.messages-new,.crm-create,.mail-toolbar-menu-trigger')]
+          .filter(n=>n.offsetHeight && n.checkVisibility()).map(n=>getComputedStyle(n).backgroundColor);
+        return {name:f.dataset.scoutView,pills,fill:style.backgroundColor,border:style.borderBottomWidth,height:r.height,
           flush:Math.abs(r.x)<1 && r.top===0 && Math.abs(r.width-f.clientWidth)<1 && bar.scrollWidth<=f.clientWidth+1,
           fit:buttons.every(n=>{const b=n.getBoundingClientRect();return b.x>=-1 && b.right<=f.clientWidth+1 && b.y>=-1 && b.bottom<=r.bottom+1;})};
       }));
       assert.equal(headers.length,names.length);
       for(const head of headers){
-        assert.equal(head.fill,theme==='light'?'rgb(247, 247, 248)':'rgb(23, 23, 23)',head.name);
+        assert.equal(head.fill,theme==='light'?'rgb(237, 237, 239)':'rgb(23, 23, 23)',head.name);
+        if(theme==='light')for(const fill of head.pills)assert.equal(fill,'rgb(226, 226, 229)',head.name);
         assert.equal(head.border,'1px',head.name);
         assert.equal(head.height,headers[0].height,head.name);
         assert.ok(head.flush && head.fit,JSON.stringify(head));

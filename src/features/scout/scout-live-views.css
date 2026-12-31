@@ -62,7 +62,7 @@
 }
 
 /* Resolve the Home card color against the original canvas before rebasing
-   the embedded page. Native toolbars keep their separate --raised fill. */
+   the embedded page. Toolbar colors stay local to the call panes. */
 html:has(> body.scout-pane) {--scout-card:color-mix(in srgb,var(--bg) 50%,var(--hover))}
 body.workspace-shell.scout-pane {
   --bg:var(--scout-card);--panel:var(--scout-card);
@@ -80,12 +80,18 @@ body.scout-pane .fc {--fc-border-color:var(--divider)}
 /* Each native toolbar owns its full strip, including the divider. Drawing
    outside a padded toolbar gets clipped by Tasks' horizontal scroller. */
 body.workspace-shell.scout-pane {--pane-bar:54px;--pane-edge:16px}
+html[data-theme=light]:not(.custom-palette) body.workspace-shell.scout-pane {
+  --scout-strip:#ededef;
+}
+html[data-theme=light]:not(.custom-palette) body.scout-pane :is(.pane-head,.pane-strip) :is(button,.pane-location,.calendar-controls) {
+  --hover:#e2e2e5;
+}
 body.workspace-shell.scout-pane :is(.pane-head,.pane-strip):not([hidden]) {
   box-sizing:border-box;flex:none;position:relative;
   width:100vw;max-width:none;margin:0 calc(50% - 50vw);
   height:var(--pane-bar);min-height:var(--pane-bar);
   padding:0 var(--pane-edge) 0 calc(var(--pane-edge) + 4px);
-  background:var(--raised);border:0;border-bottom:1px solid var(--divider);
+  background:var(--scout-strip,var(--raised));border:0;border-bottom:1px solid var(--divider);
   border-radius:0;box-shadow:none;
 }
 body.workspace-shell.scout-pane .pane-head {
@@ -95,7 +101,7 @@ body.workspace-shell.scout-pane :is(.agents-bar.pane-head,.bot-heading.pane-stri
 body.workspace-shell.scout-pane .agents-page > .automation-search:not([hidden]) {margin-top:10px}
 /* The mail reader keeps the second row for the sender and actions. */
 body.scout-pane .comm-connected-mail:has(>.comm-mail-surface.drill) {
-  background:linear-gradient(var(--raised) calc(var(--pane-bar) - 1px),var(--divider) 0 var(--pane-bar),transparent 0);
+  background:linear-gradient(var(--scout-strip,var(--raised)) calc(var(--pane-bar) - 1px),var(--divider) 0 var(--pane-bar),transparent 0);
 }
 body.scout-pane .comm-mail-surface.drill .comm-reader-actions {grid-template-rows:var(--pane-bar)}
 body.workspace-shell.scout-pane #workspace-content:has(.agents-page,.tool-header,#plugin-catalog:not([hidden]),.activity-page,.task-inspector-heading),
