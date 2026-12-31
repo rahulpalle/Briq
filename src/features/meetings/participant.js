@@ -191,6 +191,19 @@ window.roomScout=(()=>{
       byId('people-button').dataset.count=peers.size+2;
       li.dataset.state=stateLabel();b.append(node('small','',stateLabel()));
       li.append(button(sharing()?'Pause sharing':'Resume sharing',toggleSpeech));
+      const pin=button('',()=>{
+        tile.classList.toggle('pinned');
+        updatePin();
+        syncCompactPicture();
+      });
+      function updatePin(){
+        const pinned=tile.classList.contains('pinned');
+        pin.textContent=pinned?'Unpin':'Pin';
+        pin.setAttribute('aria-label',pin.textContent+' Scout in your view');
+        pin.setAttribute('aria-pressed',String(pinned));
+      }
+      updatePin();
+      li.append(pin);
       if(playing||current.thinking)li.append(button('Stop',()=>cmd('stop')));
       if(host())li.append(button(current.muted?'Unmute':'Mute',()=>cmd('mute',{enabled:!current.muted})),button('Remove',()=>cmd('remove')));
     }
@@ -256,7 +269,7 @@ window.roomScout=(()=>{
   function sync(next){
     const before=sharing();
     const joining=next&&current?.id!==next.id;
-    if(!next||current?.id!==next.id){stopAudio();tile.remove();close();toast.hidden=true;}
+    if(!next||current?.id!==next.id){stopAudio();tile.classList.remove("pinned");tile.remove();close();toast.hidden=true;}
     if(current&&next&&current.id===next.id&&next.version!==current.version)stopAudio();
     current=next;
     stage.sync();

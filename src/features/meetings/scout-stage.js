@@ -397,6 +397,7 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
     w.saveScoutArtifact(room,single?'chart':'sheet',data,'Created',null,null,v.revision);
     saved.add(v.revision);draw();
   }
+  const selections=new WeakMap();
   function plot(p){
     const panel=node('div','rv-panel'),rows=p.rows;
     const format=n=>(p.unit==='%'?'':p.unit)+n.toLocaleString('en-US',{maximumSignificantDigits:12})+(p.unit==='%'?'%':'');
@@ -421,7 +422,7 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
       graph.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
     }
     rows.forEach(([name,n],i)=>{
-      const b=button('',()=>inspect(i));b.title=name+' · '+format(n);b.setAttribute('aria-label',b.title);
+      const b=button('',()=>{selections.set(p,i);inspect(i);});b.title=name+' · '+format(n);b.setAttribute('aria-label',b.title);
       b.onfocus=b.onpointerenter=()=>inspect(i);
       const mark=node('i','');
       mark.style.top=(mode==='line'?y(n):Math.min(y(0),y(n)))+'%';
@@ -429,11 +430,21 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
       b.append(mark,node('span','',mode!=='table'&&rows.length>4&&/^(January|February|March|April|May|June|July|August|September|October|November|December)$/.test(name)?name.slice(0,3):name),node('b','',format(n)));graph.append(b);
     });
     const focus=rows.findIndex(([label])=>label.toLowerCase()===view.focus?.toLowerCase());
-    inspect(focus<0?rows.length-1:focus);
+    inspect(selections.get(p)??(focus<0?rows.length-1:focus));
     scroll.append(graph);panel.append(scroll);
     if(mode!=='table')requestAnimationFrame(()=>{scroll.scrollLeft=focus<0?scroll.scrollWidth:Math.max(0,focus*40-scroll.clientWidth/2);});
     return panel;
   }
+  card.addEventListener('click',event=>{
+    if(expanded||card.hidden||event.defaultPrevented)return;
+    const control=event.target.closest('button');
+    if(control&&!control.closest('.rv-graph'))return;
+    const selection=window.getSelection();
+    if(selection&&!selection.isCollapsed&&card.contains(selection.anchorNode))return;
+    expanded=true;
+    draw();
+    card.querySelector('[aria-label="Restore"]').focus({preventScroll:true});
+  });
   function draw(){
     card.hidden=!view||mini||hidden;
     card.classList.toggle('rv-wide',expanded&&!card.hidden);

@@ -15,7 +15,7 @@ module.exports=async({h,g,join,chat,ask,say,shot,state,click,download,errors})=>
         return tile.contains(visual)&&r.width>0&&r.height>0&&r.left>=bounds.left-1&&r.top>=bounds.top-1&&
           r.right<=bounds.right+1&&r.bottom<=tile.querySelector('.tile-status').getBoundingClientRect().top+1;
       });
-      assert.equal(geometry,['expanded','dismissed'].includes(name)?name:true,name+' stays inside Scout and above its name');
+      assert.equal(geometry,name==='click-expand'?'expanded':['expanded','dismissed'].includes(name)?name:true,name+' stays inside Scout and above its name');
       await shot(p,name+'-'+theme);
     }
     console.log('PASS',name);
@@ -37,6 +37,29 @@ module.exports=async({h,g,join,chat,ask,say,shot,state,click,download,errors})=>
   await say(g,'Hey Scout, show us a dashboard of sales and orders.');
   await card(h).locator('.rv-panel').nth(1).waitFor();
   await capture('dashboard');
+  await g.click('#people-button');
+  await g.getByRole('button',{name:'Pin Scout in your view',exact:true}).waitFor();
+  await capture('pin-menu',g);
+  await click(g,'Pin Scout in your view');
+  assert.equal(await g.locator('#tiles .tile:visible').count(),1);
+  assert.equal(await h.locator('#tiles .tile:visible').count(),3);
+  await capture('pinned',g);
+  await click(g,'Unpin Scout in your view');
+  assert.equal(await g.locator('#tiles .tile:visible').count(),3);
+  await g.click('#chat-button');
+  await card(g).locator('.rv-graph button').first().click();
+  await g.locator('.rv-wide').waitFor();
+  assert.equal(await h.locator('.rv-wide').count(),0);
+  assert.equal(await card(g).locator('.rv-graph button').first().getAttribute('aria-pressed'),'true');
+  await capture('click-expand',g);
+  await g.keyboard.press('Escape');
+  await g.locator('#ms-tile .rv-card').waitFor();
+  await card(g).locator('h2').click();
+  await click(card(g),'Restore');
+  await card(g).locator('.rv-tabs button').nth(1).click();
+  await g.locator('#ms-tile .rv-graph[data-style=line]').first().waitFor();
+  await card(g).locator('.rv-tabs button').first().click();
+  console.log('PASS local pin/unpin, click chart and title to expand, private restore and tab controls');
   await chat(g,'Sales: Jun $58k');
   await card(h).getByText('$58,000',{exact:true}).first().waitFor();
   await capture('updated');

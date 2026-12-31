@@ -259,7 +259,8 @@ html[data-theme=light] .ms-field input{color-scheme:light}
 
 /* Keep the same card in Scout's cell and reserve its participant status line. */
 .ms-tile:has(>.rv-card:not([hidden])) .ms-glow{visibility:hidden}
-.ms-tile>.rv-card{box-shadow:none;border-radius:15px}
+.ms-tile>.rv-card{box-shadow:none;border-radius:15px;cursor:zoom-in}
+.ms-tile .rv-graph button{cursor:zoom-in}
 .ms-tile .rv-body{min-height:0;scrollbar-width:thin}
 .ms-tile :is(.rv-head,.rv-foot){flex:none}
 @container scout-tile (max-height:470px) or (max-width:510px){
