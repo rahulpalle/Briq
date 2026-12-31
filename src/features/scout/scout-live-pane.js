@@ -129,9 +129,30 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
       strip.append(node('div','pane-name',name));
       document.querySelector('body > main')?.prepend(strip);
     }
+    // Read each rendered day's key, including for occurrences spanning midnight.
+    // The native time, accessible label and event link stay in the calendar.
+    function agendaRows(){
+      const list=document.querySelector('.fc-listWeek-view tbody');
+      if(!list)return;
+      const focus=document.querySelector('.scout-week [aria-pressed=true]')?.dataset.date;
+      let upcoming='',hasUpcoming=false;
+      for(const row of list.rows){
+        if(row.classList.contains('fc-list-day')){
+          const key=row.dataset.date;
+          upcoming=key===focus?'':calendarDate(key).toLocaleDateString(undefined,{month:'short',day:'numeric'});
+          row.classList.toggle('scout-focus-day',!upcoming);
+          row.hidden=!!upcoming && hasUpcoming;
+          if(upcoming)hasUpcoming=true;
+        }else if(row.classList.contains('fc-list-event')){
+          if(upcoming)row.dataset.scoutDate=upcoming;
+          else delete row.dataset.scoutDate;
+        }
+      }
+    }
     let queued=false;
     function refresh(){
       queued=false;
+      if(name==='Calendar')agendaRows();
       const header=document.querySelector(nativeHeaders);
       if(header && !header.classList.contains('pane-head'))toolbar(header);
       else header?.paneSync?.();

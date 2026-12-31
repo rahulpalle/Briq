@@ -107,6 +107,27 @@ async function test(){
     await pane('Tasks').locator('.preview-task-row').first().waitFor();
     await pane('Calendar').locator('.fc-list-event').first().waitFor();
     await pane('Bots').locator('.agents-open').first().waitFor();
+    const agenda=pane('Calendar');
+    const weekStrip=agenda.getByRole('group',{name:'Agenda dates'});
+    await weekStrip.waitFor();
+    assert.equal(await weekStrip.getByRole('button').count(),7);
+    const today=weekStrip.locator('[aria-current=date]');
+    const date=await today.getAttribute('data-date');
+    assert.equal(await today.getAttribute('aria-pressed'),'true');
+    const other=weekStrip.locator('button[aria-pressed=false]').first();
+    const target=await other.getAttribute('data-date');
+    await other.click();
+    await weekStrip.locator('[data-date="'+target+'"][aria-pressed=true]').waitFor();
+    assert.equal(await frame('Calendar').evaluate(f=>f.contentDocument.querySelector('.calendar-period time').dateTime),target);
+    await today.click();
+    await agenda.locator('.fc-list-day.scout-focus-day[data-date="'+date+'"]').waitFor({state:'attached'});
+    const times=agenda.locator('.fc-list-event:not([data-scout-date]) .fc-list-event-time');
+    assert.equal(await times.count(),4);
+    assert.ok(await times.evaluateAll(nodes=>nodes.every(el=>{
+      const r=el.getBoundingClientRect();
+      return r.width>30 && r.right<=el.ownerDocument.documentElement.clientWidth && el.scrollWidth<=el.clientWidth+1;
+    })), 'Agenda times must fit inside the card');
+    console.log('PASS week selection, returning to today and full event time labels');
     await once('Search bots for research','Search applied in Bots');
     assert.deepEqual(await shown(),grid);
     await once('Highlight the first one in the bottom right','Check revised mobile screens');
@@ -217,7 +238,9 @@ async function test(){
     await once('Show previous week in calendar','Calendar · 20');
     assert.notEqual(await frame('Calendar').evaluate(f=>f.contentDocument.URL),week);
     await once('Show calendar month view','Calendar · Month');
+    await weekStrip.waitFor({state:'hidden'});
     await once('Show calendar agenda view','Calendar · Agenda');
+    await weekStrip.waitFor();
     await once('Go to 2027-02-30 in Calendar','couldn’t verify that date');
     await once('Go to today in calendar','Calendar · 20');
     await once('Search calendar for Product','Search applied in Calendar');

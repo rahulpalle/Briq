@@ -588,6 +588,37 @@ function renderMonthCalendar(host) {
   }
   const surface = element('section', '', 'calendar-surface');
   const calendarHost = element('div', '', 'calendar-grid');
+  // In Scout, the Hub-style week strip navigates the same calendar as the
+  // toolbar and voice commands. Keep the buttons mounted for keyboard focus.
+  const week = inScout ? element('div', '', 'scout-week') : null;
+  if (week) {
+    week.setAttribute('role','group');
+    week.ariaLabel = 'Agenda dates';
+    for (let i=0;i<7;i++) {
+      const day = button('',()=>calendar.gotoDate(day.dataset.date));
+      day.append(element('small'),element('span'));
+      week.append(day);
+    }
+    surface.append(week);
+  }
+  function syncScoutWeek(view) {
+    week.hidden = view.type !== 'listWeek';
+    if (week.hidden) return;
+    const focus = calendar.getDate(), today = localDayKey(new Date());
+    const monday = focus.getDate() - (focus.getDay()+6)%7;
+    const selected = localDayKey(focus);
+    for (const [i,day] of Array.from(week.children).entries()) {
+      const date = new Date(focus);
+      date.setDate(monday+i);
+      const key = localDayKey(date);
+      day.dataset.date = key;
+      day.ariaLabel = date.toLocaleDateString(undefined,{dateStyle:'full'});
+      day.ariaPressed = String(key===selected);
+      day.ariaCurrent = key===today ? 'date' : null;
+      day.firstChild.textContent = date.toLocaleDateString(undefined,{weekday:'short'});
+      day.lastChild.textContent = date.getDate();
+    }
+  }
   const agenda = element('aside', '', 'day-itinerary');
   agenda.setAttribute('aria-label','Daily agenda');
   agenda.id='calendar-daily-agenda';
@@ -728,16 +759,21 @@ function renderMonthCalendar(host) {
     firstDay:Number(briqPreferences.get('weekStart') || 0), initialView:calendarState.view, initialDate:calendarState.date || new Date(), headerToolbar:false,
     scrollTime:'00:00:00', height:'100%', editable:true, selectable:true, nowIndicator:false, allDaySlot:false, dayMaxEvents:3,
     navLinks:true, eventResizableFromStart:true, defaultTimedEventDuration:'00:30:00', forceEventDuration:true,
-    views: {multiMonthYear:{multiMonthMinWidth:240,multiMonthMaxColumns:4,dayMaxEvents:1,showNonCurrentDates:false}},
-    eventsSet(events){showDayAgenda(events,calendar.getDate())},
-    eventDidMount({event,el,view}){
-      if(!inScout || view.type!=='listWeek')return;
-      const palette=['#69ac99','#a18bd6','#6397d2','#d4a051'];
-      const color=event.backgroundColor || event.borderColor || palette[Array.from(event.id).reduce((sum,c)=>sum+c.charCodeAt(0),0)%palette.length];
-      el.style.setProperty('--event-mark',color);
+    views: {
+      multiMonthYear:{multiMonthMinWidth:240,multiMonthMaxColumns:4,dayMaxEvents:1,showNonCurrentDates:false},
+      // Start the agenda on the selected day, even across a week boundary.
+      ...(inScout ? {listWeek:{
+        duration:{days:7},dateAlignment:'day',dateIncrement:{weeks:1},
+        displayEventEnd:false,eventTimeFormat:{hour:'numeric',minute:'2-digit'}
+      }} : {})
     },
+    eventsSet(events){showDayAgenda(events,calendar.getDate())},
     dayHeaderContent(info) {
-      if(inScout && info.view.type==='listWeek')return info.date.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});
+      if(inScout && info.view.type==='listWeek'){
+        if(localDayKey(info.date)!==localDayKey(info.view.currentStart))return 'Upcoming';
+        if(localDayKey(info.date)===localDayKey(new Date()))return 'Today';
+        return info.date.toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'});
+      }
       if(info.view.type==='dayGridMonth'){
         const name=element('span',info.text,'month-day-full'),initial=element('span',info.date.toLocaleDateString(undefined,{weekday:'narrow'}),'month-day-initial');
         initial.title=info.date.toLocaleDateString(undefined,{weekday:'long'});return {domNodes:[name,initial]};
@@ -748,6 +784,7 @@ function renderMonthCalendar(host) {
       return {domNodes:[weekday,dateNumber]};
     },
     datesSet(info) {
+      if(week)syncScoutWeek(info.view);
       showDayAgenda(calendar.getEvents(),calendar.getDate());
       if(info.view.type==='multiMonthYear') {
         calendarHost.querySelectorAll('.fc-multimonth-title').forEach((title,index)=>{

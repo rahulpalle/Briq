@@ -112,7 +112,19 @@ async function test(){
           }
           if(labels.length<3)errors.push(name+' missing actions '+labels);
         }
-        if(area<box.width*box.height*.986)errors.push('Unused grid slot');
+        const gap=parseFloat(getComputedStyle(surface).gap);
+        if(gap!==10)errors.push('Unexpected card spacing');
+        for(const f of visible){
+          if(getComputedStyle(f).borderRadius!=='16px')errors.push('Missing card corners');
+          if(f.contentDocument.querySelector('.pane-name svg'))errors.push('Unexpected icon in title');
+        }
+        // Check the usable area, excluding the gutters. The primary card in
+        // the three-pane layout spans both rows and has no horizontal gap.
+        let expectedArea=box.width*box.height;
+        if(visible.length===2)expectedArea-=gap*(surface.classList.contains('stacked')?box.width:box.height);
+        if(visible.length===3)expectedArea-=gap*(box.height+rects[1].width);
+        if(visible.length===4)expectedArea=(box.width-gap)*(box.height-gap);
+        if(Math.abs(area-expectedArea)>box.width+box.height)errors.push('Unused grid slot');
         if(document.querySelector('#scout-voice footer').getBoundingClientRect().top<box.bottom-.5)errors.push('Footer overlap');
         return {errors,seen:visible.map(f=>f.dataset.scoutView)};
       });

@@ -293,10 +293,11 @@ const scoutLiveViews=(()=>{
       const w=surface.clientWidth,h=surface.clientHeight;
       // Never scale a page down. On narrow displays show a subset, keeping
       // every other page in the picker, with its document still mounted.
-      const columns=w>=760?2:1;
-      // Two 210px rows still leave room for the toolbar and several items
-      // when the browser's content area is 720px high.
-      const rows=h>=(columns===2?420:460)?2:1;
+      // Reserve the real card gap before deciding whether two native pages
+      // fit. Compact panes can be promoted without shrinking their controls.
+      const gap=parseFloat(getComputedStyle(surface).gap);
+      const columns=w>=760+gap?2:1;
+      const rows=h>=(columns===2?420:460)+gap?2:1;
       const capacity=columns*rows;
       displayed=active.slice(0,capacity);
       if(active.length<=capacity)promoted=null;
