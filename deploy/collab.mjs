@@ -10,7 +10,7 @@ import {upgradeFileIdentity} from './file-identity-upgrade.mjs';
 import {sharedFileAction} from './shared-files.mjs';
 import {readSharedFileLive,readSharedFilePeople,sharedFileLive} from './file-live.mjs';
 import {workspaceFileStore} from './workspace-storage.mjs';
-import {attachAgentSources,createScoutHandler} from '../server/scout/scout-server.mjs';
+import {attachAgentSources,createScoutHandler,hostedScoutModels} from '../server/scout/scout-server.mjs';
 import {scoutAccountUsage} from '../server/scout/scout-account-usage.mjs';
 import {createCalendarProviders} from '../server/integrations/calendar-providers.mjs';
 import {providerBrowserSession} from './provider-session.mjs';
@@ -1324,7 +1324,7 @@ const scout=createScoutHandler({
   apiKey:process.env.OPENAI_API_KEY,
   anthropicKey:process.env.ANTHROPIC_API_KEY || process.env.Claudekey,
   geminiKey:process.env.GEMINI_API_KEY,
-  models:(process.env.SYNCHRONOUS_MODELS || 'gpt-6.2-sol,claude-opus-5-5,claude-sonnet-5-5,gemini-3.8-flash,gpt-6-luna').split(',').map(value=>value.trim()).filter(Boolean),
+  models:hostedScoutModels(),
   secure:true
 });
 const defaultApi=createCollabApi();

@@ -15,7 +15,7 @@ const scoutLiveWorkflows=(()=>{
   const filePages={Doc:'Docs',Sheet:'Sheets',Slide:'Slides',Drawing:'Drawings',Chart:'Charts',Database:'Databases',
     Snippet:'Snippets',Note:'Notes',PDF:'PDFs',Form:'Forms',Folder:'Files',Chat:'Chats'};
   const rowSelectors={
-    Mail:'.mailbox-row',Tasks:'.preview-task-row',CRM:'.crm-entry',Calendar:'.fc-list-event,.fc-event:not(.fc-list-event)',
+    Mail:'.mailbox-row',Tasks:'.preview-task-row',CRM:'.crm-entry',Calls:'.crm-entry',Calendar:'.fc-list-event,.fc-event:not(.fc-list-event)',
     Bots:'.agents-open',Skills:'.agents-open',Triggers:'.agents-open',Automations:'.agents-open',
     Messages:'.message-section-row',Organizations:'.tool-open',Plugins:'.plugin-entry',
     Meetings:'.meeting-entry-title',

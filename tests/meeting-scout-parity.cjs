@@ -1,0 +1,238 @@
+// Real browser, room server, two independent profiles. Synthetic media and
+// model responses only. No requests leave loopback and no real invitations.
+const {chromium}=require('playwright');
+const {randomUUID}=require('node:crypto');
+const {mkdtemp,rm}=require('node:fs/promises');
+const assert=require('node:assert/strict');
+(async()=>{
+  const {createLocalMeeting}=await import('../meeting-scout-local.mjs');
+  const dir=await mkdtemp('/private/tmp/scout-room-e2e-');
+  const queries=[],sent=[],errors=[],voice=[];
+  const server=createLocalMeeting({voice:async text=>{voice.push(text);return null;},
+    apiKey:'test',models:['gpt-4.1-mini'],queryModel:async(url,init)=>{
+      const payload=JSON.parse(init.body);
+      if(!url.endsWith('/responses'))throw Error('Unexpected provider in test');
+      queries.push(payload);
+      return Response.json({output:[{type:'message',content:[{type:'output_text',text:'A stack uses last in, first out.'}]}]});
+    },meetingArchiveDirectory:dir,collabDirectory:dir+'/collab'});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const base='http://127.0.0.1:'+server.address().port,key=randomUUID(),secret=randomUUID(),url=base+'/call.html#'+key;
+  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required']});
+  let h,g,rooms=[{kind:'direct',id:randomUUID(),name:'Marta',members:['host','marta']}];
+  const join=async(name,waitForAdmission=false)=>{
+    const p=await browser.newPage({viewport:{width:1280,height:832},permissions:['microphone','camera']});
+    p.setDefaultTimeout(8500);
+    p.on('pageerror',e=>errors.push(e.stack?.slice(0,300)||e.message));
+    await p.context().route('**/*',r=>{
+      const u=new URL(r.request().url());
+      if(u.origin!==base)return r.abort();
+      if(u.pathname.endsWith('/transcribe')&&r.request().method()==='GET')
+        return r.fulfill({json:{available:false}}); // use injected captions, never transcribe the fake microphone
+      if(u.pathname==='/api/collab'){
+        const action=u.searchParams.get('action');
+        if(action==='inbox')return r.fulfill({json:{rooms}});
+        if(action==='send'){sent.push({room:u.searchParams.get('room'),...r.request().postDataJSON()});return r.fulfill({json:{ok:true}});}
+      }
+      return r.continue();
+    });
+    await p.addInitScript(()=>{
+      window.SpeechRecognition=window.MeetingCaptionEngine=class{start(){window.asr=this}abort(){window.asr=null}};
+      navigator.mediaDevices.getDisplayMedia=async()=>{
+        const stream=await navigator.mediaDevices.getUserMedia({video:true});
+        window.picked=stream.getVideoTracks()[0];
+        if(window.delayPicker)await new Promise(r=>{window.releasePicker=r;});
+        return stream;
+      };
+    });
+    await p.goto(url+(name==='Host'?'~'+secret:''));
+    await p.waitForFunction(()=>window.roomScout);
+    if(name==='Host')await p.click('#access-public');
+    else await p.fill('#name',name);
+    await p.click('#join-submit');
+    if(waitForAdmission)return p;
+    await p.locator('#stage').waitFor();
+    await p.click('#chat-button');
+    return p;
+  };
+  const ask=async(p,text)=>{
+    await p.fill('#message','@Scout '+text);await p.press('#message','Enter');
+  };
+  const caption=(p,text)=>p.evaluate(text=>request('caption',{text,participant:roomScout.sharing(),utterance:crypto.randomUUID(),revision:1}),text);
+  const click=(p,label)=>p.getByRole('button',{name:label,exact:true}).last().click();
+  const accept=p=>p.locator('.ms-control .ms-primary').click();
+  const gone=p=>p.locator('.ms-control').waitFor({state:'detached'});
+  const approve=async(p,text)=>{await ask(p,text);await accept(p);await gone(p);};
+  const preview=p=>p.locator('.ms-preview');
+  const close=p=>preview(p).getByRole('button',{name:'Close',exact:true}).click();
+  const notice=(p,re)=>p.locator('.ms-toast').filter({hasText:re}).waitFor();
+  try{
+    const result=await fetch(base+'/api/meetings/'+key+'/reserve',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({secret})});
+    assert.equal(result.status,200);
+    h=await join('Host');g=await join('Maya');
+    await approve(g,'show Home');await preview(g).waitFor();await close(g);
+    assert.equal(await h.locator('#ms-tile').count(),0);
+    await ask(h,'join');await g.locator('#ms-tile').waitFor();
+    await ask(g,'lock meeting');await notice(g,/Only the host/);
+    assert.equal(await h.locator('.ms-control').count(),0);
+    assert.equal(await g.evaluate(()=>request('lock',{enabled:true}).catch(e=>e.status)),403);
+    await ask(h,'lock meeting');await click(h,'Cancel');await gone(h);
+    assert.equal(await h.evaluate(()=>!!roomInfo.locked),false);
+    await approve(h,'lock meeting');await g.waitForFunction(()=>roomInfo.locked);
+    await approve(h,'unlock meeting');await g.waitForFunction(()=>!roomInfo.locked);
+    console.log('PASS denial, cancel, real host lock and unlock');
+    await approve(h,'enable waiting room');
+    await g.waitForFunction(()=>roomInfo.waitingRoom);
+    const visitor=await join('Nora',true);
+    await h.waitForFunction(()=>scoutWaitingGuests.some(t=>t.name==='Nora'));
+    await approve(h,'admit Nora');
+    await visitor.locator('#stage').waitFor();
+    await h.waitForFunction(()=>[...peers.values()].some(m=>m.name==='Nora'));
+    await approve(h,'remove Nora');
+    await visitor.locator('#stage').waitFor({state:'hidden'});
+    await visitor.close();
+    const waiting=await join('Sam',true);
+    await h.waitForFunction(()=>scoutWaitingGuests.some(t=>t.name==='Sam'));
+    await approve(h,'decline Sam');
+    await h.waitForFunction(()=>!scoutWaitingGuests.length);
+    await waiting.close();
+    await approve(h,'disable waiting room');await notice(h,/require host approval/);
+    assert.ok(await g.evaluate(()=>roomInfo.waitingRoom));
+    console.log('PASS waiting room, admit, remove and decline across separate profiles');
+    await approve(h,'start transcription');await g.waitForFunction(()=>roomInfo.transcribing);
+    await approve(h,'stop transcription');await g.waitForFunction(()=>!roomInfo.transcribing);
+    await approve(h,'start recording');await g.waitForFunction(()=>roomInfo.recording);
+    await approve(h,'stop recording');await g.waitForFunction(()=>!roomInfo.recording);
+    console.log('PASS shared transcription and recording state');
+    await ask(h,'What is a stack in computer science?');
+    await g.getByText(/last in, first out/).first().waitFor();
+    assert.equal(queries.length,1);assert.equal(queries[0].tools?.length||0,0);
+    assert.match(queries[0].instructions,/public meeting/);
+    await ask(h,'What is 18% of 2400?');await g.getByText('432',{exact:true}).first().waitFor();
+    await ask(g,'What is 7 times 9?');await h.getByText('63',{exact:true}).first().waitFor();
+    await ask(h,'Double that');await g.getByText('864',{exact:true}).first().waitFor();
+    console.log('PASS public shared Scout handler and per-speaker history');
+    await ask(h,'show dashboard');await h.locator('.ms-control').waitFor();
+    assert.equal(await h.locator('.ms-preview').count(),0);
+    assert.equal(await g.locator('.ms-control').count(),0);
+    await accept(h);await gone(h);
+    await h.frameLocator('iframe[title="Home in meeting"]').locator('body').waitFor();
+    await h.waitForFunction(()=>document.querySelector('.ms-preview iframe')?.contentWindow.location.pathname==='/home');
+    await h.waitForFunction(()=>document.querySelector('.ms-preview iframe').contentDocument.body.innerText.trim().length>10);
+    assert.equal(await h.evaluate(()=>state().screen),false);
+    await click(h,'Present…');await h.waitForFunction(()=>state().screen);
+    await g.waitForFunction(()=>[...peers.values()].some(m=>m.state.screen));
+    await click(h,'Stop presenting');await h.waitForFunction(()=>!state().screen);
+    await click(h,'Present…');await h.waitForFunction(()=>state().screen);
+    await close(h);
+    await h.waitForFunction(()=>!state().screen&&window.picked.readyState==='ended');
+    await approve(h,'open Calls and Meetings');
+    await h.waitForFunction(()=>document.querySelectorAll('.ms-preview iframe').length===2&&
+      [...document.querySelectorAll('.ms-preview iframe')].every(f=>f.contentDocument?.body?.innerText?.trim().length>6));
+    assert.equal(await preview(g).count(),0);
+    await close(h);
+    await approve(h,'Search CRM for Noah');
+    await notice(h,/Search applied in CRM/);
+    assert.equal(await h.frameLocator('.ms-preview iframe[data-scout-view="CRM"]').locator('input[type=search]:visible').first().inputValue(),'Noah');
+    assert.doesNotMatch(await g.locator('#messages').innerText(),/Noah/);
+    await close(h);
+    console.log('PASS dashboard, presentation to second peer and split Calls + Meetings');
+    await approve(g,'privately compare supplier bids for Acme');
+    const privateFrame=g.frameLocator('iframe[title="Scout in meeting"]');
+    assert.equal(await privateFrame.locator('#assistant-prompt').inputValue(),'compare supplier bids for Acme');
+    assert.doesNotMatch(await h.locator('#messages').innerText(),/Acme/);
+    await privateFrame.locator('#assistant-prompt').press('Enter');
+    await privateFrame.getByText(/last in, first out/).first().waitFor();
+    assert.ok(queries.some(q=>q.tools?.length),'private workspace has tools');
+    await click(g,'Minimize');await click(g,'Restore');await close(g);
+    console.log('PASS private prompt review, chat response and restore without disclosure');
+    await g.fill('#message','@Briq privately Create folder "Archive", then create note "Checklist", then move "Checklist" into the folder "Archive"');
+    await g.press('#message','Enter');await accept(g);await gone(g);
+    const worker=g.frames().find(f=>f.url().includes('/chat/new'));
+    await worker.evaluate(()=>setWorkspacePreference('assistantModel','local'));
+    await require('./delegate-scout.cjs')(worker);
+    assert.equal(await worker.evaluate(()=>files.some(f=>f.name==='Checklist')),false);
+    await privateFrame.locator('#assistant-prompt').press('Enter');
+    await worker.waitForFunction(()=>{
+      const folder=files.find(f=>f.name==='Archive'&&!f.trash);
+      return folder&&files.filter(f=>f.name==='Checklist'&&f.parent===folder.id&&!f.trash).length===1;
+    });
+    assert.doesNotMatch(await h.locator('#messages').innerText(),/Checklist/);
+    await close(g);
+    console.log('PASS authorized three-step private workflow with final file read-back');
+    await approve(h,'describe my screen');
+    await h.waitForFunction(()=>window.picked?.readyState==='ended');
+    const frame=h.frames().find(f=>f.url().includes('/chat/new'));
+    assert.equal(await frame.evaluate(()=>[...assistantAttachments.values()].some(a=>a.image?.startsWith('data:image/jpeg'))),true);
+    await close(h);
+    console.log('PASS one-frame visual input and capture cleanup');
+    await approve(h,'turn on my camera');await h.waitForFunction(()=>state().video);
+    await ask(h,'describe my camera');
+    await h.locator('.ms-context input').check();
+    await accept(h);await gone(h);
+    const cameraChat=h.frames().find(f=>f.url().includes('/chat/new'));
+    assert.ok(await cameraChat.evaluate(()=>[...assistantAttachments.values()].some(a=>a.image)));
+    assert.ok(await cameraChat.evaluate(()=>[...assistantAttachments.values()].some(a=>a.text.includes('computer science'))));
+    await close(h);
+    await approve(h,'turn off my camera');await h.waitForFunction(()=>!state().video);
+    await ask(h,'create a new meeting');await accept(h);
+    await h.getByText('Meeting lobby ready',{exact:true}).waitFor();
+    const lobby=h.waitForEvent('popup');
+    await click(h,'Open lobby');
+    const tab=await lobby;
+    await tab.locator('#join-submit').waitFor();
+    await tab.waitForFunction(()=>typeof room==='string'&&!!window.roomScout);
+    assert.notEqual(await tab.evaluate(()=>room),key);
+    await tab.close();
+    console.log('PASS own-camera snapshot with opt-in meeting context and new lobby');
+    await ask(h,'call Marta');await accept(h);
+    await h.getByText('Invite Marta?',{exact:true}).waitFor();
+    assert.equal(sent.length,0);await click(h,'Send invitation');await gone(h);
+    assert.equal(sent.length,1);assert.equal(sent[0].room,rooms[0].id);
+    assert.deepEqual(sent[0].call,{room:key,media:'audio'});
+    await ask(h,'invite Marta to this meeting');await accept(h);
+    await h.getByText('Invite Marta?',{exact:true}).waitFor();
+    rooms.push({...rooms[0],id:randomUUID()});
+    await click(h,'Send invitation');await notice(h,/unique direct/);assert.equal(sent.length,1);
+    console.log('PASS reviewed call invitation, ambiguous recipient rejected');
+    await approve(g,'unmute me');await g.waitForFunction(()=>roomScout.sharing()&&state().audio);
+    await caption(g,'Hey Scout, what is a stack in computer science?');
+    await h.waitForFunction(()=>document.getElementById('messages').innerText.match(/last in, first out/g)?.length>=2);
+    assert.match(voice.at(-1),/last in, first out/);
+    assert.match(queries.at(-1).instructions,/public meeting/);
+    assert.match(queries.at(-1).instructions,/live call/);
+    await caption(g,'Hey Briq, show Home');await g.locator('.ms-control').waitFor();
+    const scoutId=await g.evaluate(()=>roomScout.sharing());
+    await g.evaluate(id=>request('participant',{op:'consent',enabled:false,id}),scoutId);
+    await gone(g);assert.equal(await preview(g).count(),0);
+    await g.evaluate(id=>request('participant',{op:'consent',enabled:true,id}),scoutId);
+    await g.waitForFunction(()=>!!roomScout.sharing());
+    await caption(g,'Hey Scout, show Home');await accept(g);await preview(g).waitFor();
+    await close(g);
+    await approve(h,'mute Maya');await g.waitForFunction(()=>!state().audio);
+    console.log('PASS spoken activation, withdrawal, guest view and host muting');
+    await h.evaluate(()=>{window.delayPicker=true;});
+    await ask(h,'share my screen');await accept(h);
+    await h.waitForFunction(()=>window.releasePicker);
+    await h.evaluate(()=>request('participant',{op:'remove',id:roomScout.sharing()}));
+    await gone(h);await h.evaluate(()=>window.releasePicker());
+    await h.waitForFunction(()=>window.picked.readyState==='ended');
+    assert.equal(await h.evaluate(()=>state().screen),false);
+    await ask(h,'end meeting for everyone');await accept(h);
+    await h.getByRole('button',{name:'End meeting',exact:true}).filter({visible:true}).last().click();
+    await g.locator('#stage').waitFor({state:'hidden'});
+    console.log('PASS removal during screen picker discards captured tracks and host can end room');
+    await h.goto(base+'/recent');
+    await h.click('#assistant');
+    const split=h.frameLocator('iframe.live-tab-body:visible').last();
+    await split.locator('#assistant-prompt').fill('What is a stack in computer science?');
+    await split.locator('#assistant-prompt').press('Enter');
+    await split.getByText(/last in, first out/).first().waitFor();
+    assert.deepEqual(errors,[]);
+    console.log('PASS current split-view Scout chat sends and receives the same answer');
+  }catch(error){
+    for(const p of [h,g].filter(Boolean))console.log(await p.evaluate(()=>[document.querySelector('.ms-toast')?.innerText,document.querySelector('.ms-control')?.innerText,
+      document.getElementById('messages')?.innerText.slice(-150),[...document.querySelectorAll('iframe')].map(f=>[f.src,f.contentDocument?.body?.innerText.slice(0,65)])]).catch(()=>null));
+    console.log({errors,queries:queries.length});throw error;
+  }finally{await browser.close();server.closeAllConnections();server.close();await rm(dir,{recursive:true,force:true});}
+})().catch(error=>{console.error(error);process.exitCode=1;});

@@ -5,6 +5,8 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {once} from 'node:events';
+import {createServer} from 'node:http';
+import {createWorkspaceHandler} from '../server.mjs';
 const dir=await mkdtemp(join(tmpdir(),'scout-host-'));
 const proxy=randomUUID(),secret=randomUUID(),room=randomUUID();
 const child=spawn(process.execPath,['meeting-server.mjs'],{env:{PATH:process.env.PATH,
@@ -24,6 +26,35 @@ try{
   assert.equal((await post('participant-plan',{mode:'On demand'},auth)).status,200);
   assert.equal((await get('/api/meetings/'+room+'/participant')).status,403);
   console.log('PASS hosted meeting assets, capability, proxy and organizer-only invitation');
+  const workspace=createServer(createWorkspaceHandler({meetingOrigin:base,meetingProxySecret:proxy,apiKey:'',models:[],
+    anthropicKey:'',geminiKey:'',meetingArchiveDirectory:dir,collabDirectory:dir+'/collab'}));
+  await new Promise(resolve=>workspace.listen(0,'127.0.0.1',resolve));
+  try{
+    const origin='http://127.0.0.1:'+workspace.address().port;
+    assert.deepEqual(await (await fetch(origin+'/api/meeting-settings')).json(),{origin:base,participant:true});
+    assert.equal((await fetch(origin+'/participant.js')).status,200);
+    assert.equal((await fetch(origin+'/api/meetings/'+room+'/participant-plan')).status,403);
+    const path=origin+'/api/meetings/'+room+'/';
+    const headers={'Content-Type':'application/json'};
+    const send=async(action,data)=>{
+      const result=await fetch(path+action,{method:'POST',headers,body:JSON.stringify(data)});
+      assert.ok(result.ok,action+' '+result.status);
+      return result.json();
+    };
+    const peer=await send('join',{name:'Host',hostKey:secret,start:true});
+    assert.equal(peer.scoutControls,true);
+    headers.Authorization='Bearer '+peer.token;headers['X-Participant']=peer.id;
+    const {value:{id}}=await send('participant',{op:'invite'});
+    await send('participant',{op:'ask',id,question:'show Home'});
+    const events=await (await fetch(path+'events',{headers})).json();
+    const review=events.find(e=>e.type==='scout-control');
+    assert.equal(review.intent.kind,'views');
+    assert.equal(review.actor,peer.id);
+    assert.ok((await send('participant',{op:'approve',id,token:review.token})).approved);
+    assert.equal((await send('ask',{question:'What is 26 times 7?'})).answer,'182');
+    await send('leave',{});
+    console.log('PASS separate meeting service and workspace proxy from discovery through approval');
+  }finally{workspace.closeAllConnections();workspace.close();}
 }finally{
   if(child.exitCode===null){const stopped=once(child,'exit');child.kill();await stopped;}
   await rm(dir,{recursive:true,force:true});

@@ -12,6 +12,7 @@ import {createFsCollabStore} from './deploy/collab-fs.mjs';
 import { createShareService } from './server/services/share-service.mjs';
 import { createCalendarProviders } from './server/integrations/calendar-providers.mjs';
 import { createMeetingService, meetingNetwork } from './server/meetings/meeting-service.mjs';
+import {sharedMeetingAnswer} from './server/meetings/scout-room.mjs';
 import { createServer, request as requestHttp } from 'node:http';
 import { request as requestHttps } from 'node:https';
 import { readFile, stat } from 'node:fs/promises';
@@ -20,7 +21,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {createReportSources} from './server/integrations/report-data-sources.mjs';
 
-const assets = new Set(['snippets.js','database.js','database.css','crm.js','crm.css','workspace-tools.js','tool-controls.js','code-tools.js','simulations.js','agents.js','agent-events.js','agent-automation.js','agent-connect.js','trash-views.js','scout-apps.js','workspace-tools.css','pdf-reader.js','vendor/pdf/pdf.min.mjs','vendor/pdf/pdf.worker.min.mjs','vendor/pdf/LICENSE','rail-choices.js','rail-flyout.js','preview-shell.js','scout-live-views.js','scout-live-workflows.js','scout-live-pane.js','scout-live-views.css','scout-live-mail.js','scout-live-mail.css','scout-voice.js','scout-voice.css','voice-capture.js','briq-soft-light.svg','briq-soft-dark.svg','preview-shell.css','inbox-views.js','inbox-views.css','library-preview.css','communication-preview.css','agenda-preview.css',
+const assets = new Set(['participant.js','participant.css','snippets.js','database.js','database.css','crm.js','crm.css','workspace-tools.js','tool-controls.js','code-tools.js','simulations.js','agents.js','agent-events.js','agent-automation.js','agent-connect.js','trash-views.js','scout-apps.js','workspace-tools.css','pdf-reader.js','vendor/pdf/pdf.min.mjs','vendor/pdf/pdf.worker.min.mjs','vendor/pdf/LICENSE','rail-choices.js','rail-flyout.js','preview-shell.js','scout-live-views.js','scout-live-workflows.js','scout-live-pane.js','scout-live-views.css','scout-live-mail.js','scout-live-mail.css','scout-voice.js','scout-voice.css','voice-capture.js','briq-soft-light.svg','briq-soft-dark.svg','preview-shell.css','inbox-views.js','inbox-views.css','library-preview.css','communication-preview.css','agenda-preview.css',
   'shared-edit-merge.js','file-access.js','live-collab.js','scout-board.js','scout-finance.js','scout-file-edit.js','scout-drafts.js', 'scout-inline.js', 'attachment-cards.css','attachment-cards.js','scout-attachments.js','scout-utilities.js','scout-media.js', 'scout-agent.js','scout-audit.js','scout-runs.js','scout-activity.js','scout-changes.js','scout-editors.js','scout-review.js','scout-work.js','scout-notifications.js','scout-memory.js','scout-connectors.js','financial-planning.js',
   'messages.js', 'public-collab.js', 'whiteboards.js', 'office-connections.js', 'query-data.js', 'vendor/query/worker.js', 'vendor/scout/worker.js', 'slide-media.js', 'vendor/mail/postal-mime-4.2.1.js', 'vendor/mail/LICENSE.txt', 'vendor/mail/icloud.jpeg', 'vendor/mail/yahoo.jpeg', 'vendor/mail/proton.jpeg',
   'slide-templates.js', 'brand-kits.js', 'office/fonts.js',
@@ -82,7 +83,8 @@ export function createWorkspaceHandler({
   const collabApi=createCollabApi(createFsCollabStore(collabDirectory),{local:true,cookie:'synchronous-local-chat',secure:false,scout:assistant,agentScheduler,agentProviders,agentKey:loadKey,agentFetch});
   const collab=collabApi.handler;
   attachAgentSources(assistant,(req,ids,zone)=>collabApi.agentSchedules.sources(req.workspaceAccount || 'local',ids,zone,req));
-  const meetings = createMeetingService({...meetingNetworkConfig,archiveDirectory:meetingArchiveDirectory,apiKey,transcribeFetch:queryModel});
+  const meetings = createMeetingService({askShared:sharedMeetingAnswer(assistant,models,{apiKey,anthropicKey,geminiKey}),
+    ...meetingNetworkConfig,archiveDirectory:meetingArchiveDirectory,apiKey,transcribeFetch:queryModel});
   const remoteMeetings=meetingOrigin ? new URL(meetingOrigin) : null;
   if(remoteMeetings && (remoteMeetings.origin!==meetingOrigin ||
     !(remoteMeetings.protocol==='https:' || remoteMeetings.protocol==='http:' && ['127.0.0.1','localhost'].includes(remoteMeetings.hostname)) ||
@@ -111,12 +113,20 @@ export function createWorkspaceHandler({
     if (pathname.startsWith('/shared/') || pathname.startsWith('/api/shares/')) return shareService(request,response,pathname);
     if ((pathname.startsWith('/api/calendars/') || pathname.startsWith('/api/onenote/') || pathname.startsWith('/api/notion/') || pathname.startsWith('/api/accounts/'))) return calendars(request,response,pathname);
     if (pathname === '/api/meeting-settings' && request.method === 'GET') {
-      return reply(200,{origin:remoteMeetings?.origin || null});
+      let participant=!!meetingNetworkConfig.meetingParticipant;
+      if(remoteMeetings){
+        participant=false;
+        try{
+          const settings=await fetch(new URL('/api/meeting-settings',remoteMeetings),{redirect:'error',signal:AbortSignal.timeout(1800)});
+          participant=settings.ok&&(await settings.json()).participant===true;
+        }catch{ /* The meeting lobby still works without Scout. */ }
+      }
+      return reply(200,{origin:remoteMeetings?.origin || null,...(participant?{participant:true}:{})});
     }
     if (pathname.startsWith('/api/meetings/')) {
       if(remoteMeetings){
-        const organizer=/^\/api\/meetings\/[a-f0-9-]{36}\/(reserve$|archive(?:\/|$))/i.test(pathname);
-        const participant=/^\/api\/meetings\/[a-f0-9-]{36}\/(role|join|events|attendance|admission|cancel-admission|leave|state|signal|ice-servers|chat|caption|speech|transcribe|ask|notes|materials|lock|remove|recording|transcribing|waiting-room|admit|decline|mute|end|assets(?:\/[a-f0-9-]{36})?|recording-file\/[a-f0-9-]{36})$/i.test(pathname);
+        const organizer=/^\/api\/meetings\/[a-f0-9-]{36}\/(reserve$|participant-plan$|archive(?:\/|$))/i.test(pathname);
+        const participant=/^\/api\/meetings\/[a-f0-9-]{36}\/(participant(?:\/[a-f0-9-]{36})?|role|join|events|attendance|admission|cancel-admission|leave|state|signal|ice-servers|chat|caption|speech|transcribe|ask|notes|materials|lock|remove|recording|transcribing|waiting-room|admit|decline|mute|end|assets(?:\/[a-f0-9-]{36})?|recording-file\/[a-f0-9-]{36})$/i.test(pathname);
         if(!organizer && !participant)return reply(404,{error:'Unknown meeting request.'});
         const address=new URL(remoteMeetings.origin+pathname);
         if(address.pathname!==pathname)return reply(400,{error:'Invalid meeting request.'});

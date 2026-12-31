@@ -3,10 +3,11 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {createWorkspaceHandler} from './server.mjs';
+import {hostedScoutModels} from './server/scout/scout-server.mjs';
 import {synthesize,closeVoice} from './server/meetings/local-voice.mjs';
 export {synthesize};
 export function createLocalMeeting({voice=synthesize,enabled=true,apiKey='',...options}={}){
-  const handler=createWorkspaceHandler({apiKey,models:[],anthropicKey:'',geminiKey:'',meetingOrigin:null,
+  const handler=createWorkspaceHandler({apiKey,models:apiKey?hostedScoutModels():[],anthropicKey:'',geminiKey:'',meetingOrigin:null,
     meetingNetworkConfig:enabled?{meetingParticipant:{voice}}:{},...options});
   const server=createServer(async(req,res)=>{
     const host=req.headers.host||'';

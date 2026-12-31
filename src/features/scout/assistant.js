@@ -4253,6 +4253,21 @@ function addAssistantAttachment(name, text, {file,matrix,image,plugin,fileType,w
   return notice;
 }
 
+// Populate the real composer for review. Meeting evidence never becomes a command.
+async function prepareScoutMeetingTurn({prompt,context,image}){
+  const field=$('assistant-prompt');
+  if(!field||!isFullPageScout()||field.value.trim()||assistantAttachments.size)
+    throw Error('Finish your current Scout draft before adding another request.');
+  if(context)addAssistantAttachment('Shared meeting context.txt',context.slice(-12000));
+  field.value=prompt;
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+  if(image){
+    const file=new File([image],'Meeting snapshot.jpg',{type:'image/jpeg'});
+    await attachScoutUploads([file]);
+    if(!assistantAttachments.get('upload:'+file.name)?.image)throw Error('The snapshot could not be attached. Try a smaller view.');
+  }
+  field.focus({preventScroll:true});
+}
 function isFullPageScout(){
   return view==='Home'&&!folder&&!activeEditor;
 }

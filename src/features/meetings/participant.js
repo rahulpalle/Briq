@@ -198,7 +198,7 @@ window.roomScout=(()=>{
     const add=button('Add participants',addParticipants,'ms-add');
     add.prepend(meetingIcon('invite'));row.append(add);list.append(row);
     if(current)byId('people').append(node('li','ms-disclosure',sharing()?
-      'Scout transcribes unmuted speech for the meeting recap. Say “Hey Scout” to ask a question. Click Scout for the recap.':
+      'Scout transcribes unmuted speech for the meeting recap. Say “Hey Scout, show Home” or type “@Scout privately” followed by a task. Click Scout for the recap.':
       'Your speech is paused for Scout. Meeting captions and recording are separate.'));
   }
   let captured,source;
@@ -248,12 +248,15 @@ window.roomScout=(()=>{
     utterance.onend=done;utterance.onerror=retry;
     speechSynthesis.speak(utterance);
   }
+  const controls=meetingScoutControls({node,button,notify,host,workspace,addParticipants,
+    id:()=>current?.id??null,consent:sharing});
   function sync(next){
     const before=sharing();
     const joining=next&&current?.id!==next.id;
     if(!next||current?.id!==next.id){stopAudio();tile.remove();close();toast.hidden=true;}
     if(current&&next&&current.id===next.id&&next.version!==current.version)stopAudio();
     current=next;
+    controls.sync();
     if(current&&!tile.isConnected)byId('tiles').append(tile);
     if(joining){
       if(sharing())notify('Scout is here. Unmuted speech is transcribed for the recap.',button('Pause sharing',async()=>{
@@ -286,7 +289,7 @@ window.roomScout=(()=>{
       cmd('mute',{enabled:/^mute/i.test(request)}).catch(e=>notify(e.message));return true;
     }
     if(!current){
-      if(!/\b(?:e-?mail|mail|task|reminder|event|calendar|doc|document|sheet|spreadsheet|chart|graph|slides?|presentation|note|message|meeting|recap|summari[sz]e|discuss|decide|miss|agreed|next steps|action items)\b/i.test(text))return false;
+      if(!session?.scoutControls&&!/\b(?:e-?mail|mail|task|reminder|event|calendar|doc|document|sheet|spreadsheet|chart|graph|slides?|presentation|note|message|meeting|recap|summari[sz]e|discuss|decide|miss|agreed|next steps|action items)\b/i.test(text))return false;
       cmd('chat-only',{question:text}).catch(e=>notify(e.message));return true;
     }
     cmd('ask',{question:text}).catch(e=>notify(e.message));return true;
@@ -409,6 +412,9 @@ window.roomScout=(()=>{
     let busy=false;
     submit.onclick=async()=>{
       if(busy||submit.disabled||state.status!=='Draft')return;
+      // Validate locally before taking the shared claim. A round trip for an
+      // invalid recipient could overwrite the user's correction as they type.
+      if(submit.validate&&!submit.validate())return;
       busy=true;
       const snapshot=()=>JSON.stringify(Object.values(fields).map(el=>el.value));
       const reviewed=snapshot();
@@ -592,9 +598,7 @@ window.roomScout=(()=>{
       reveal();
     }
     void load();
-    send.onclick=async()=>{
-      const account=accounts[from.selectedIndex];
-      if(send.disabled||!account||session!==owner)return;
+    send.validate=()=>{
       const recipients=to.value.split(/[,;]/).map(v=>v.trim()).filter(Boolean);
       if(!recipients.length||recipients.length>100||recipients.some(v=>!/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(v))){
         status.textContent='Enter a valid recipient.';to.focus();return;
@@ -602,6 +606,13 @@ window.roomScout=(()=>{
       if(!subject.value.trim()||subject.value.length>998||!body.value.trim()||body.value.length>12000){
         status.textContent='Check the subject and message length.';return;
       }
+      return recipients;
+    };
+    send.onclick=async()=>{
+      const account=accounts[from.selectedIndex];
+      if(send.disabled||!account||session!==owner)return;
+      const recipients=send.validate();
+      if(!recipients)return;
       fields.forEach(el=>el.disabled=true);
       status.textContent='Saving draft…';
       let attempted=false;
@@ -636,7 +647,11 @@ window.roomScout=(()=>{
           readyWorkspace=null;frame.remove();reject(Error('Workspace unavailable. Try again.'));
         },30000);
         frame.onload=()=>{
-          if(!frame.contentWindow?.commitMeetingDraft)return;
+          if(!frame.contentWindow?.commitMeetingDraft){
+            clearTimeout(timer);readyWorkspace=null;frame.remove();
+            reject(Error('Open this room from your signed-in Briq workspace.'));
+            return;
+          }
           clearTimeout(timer);resolve(frame.contentWindow);
         };
         document.body.append(frame);
@@ -969,6 +984,7 @@ window.roomScout=(()=>{
     }
   }
   return {people:peopleRow,sharing,mention,renderReport,renderDraft,updateDraft,isInvite:meetingJoinIntent,
+    permissionsChanged:controls.sync,
     tracks(){
       if(playing&&source){
         if(!captured){
@@ -993,10 +1009,12 @@ window.roomScout=(()=>{
       try{remember((await request('participant',undefined,session,{signal:AbortSignal.timeout(1500)})).recap);}catch{}
     },
     leave(){
+      controls.clear();
       if(current)sync(null);
       toast.hidden=true;close();recapButton.hidden=!latest;
     },
     event(e){
+      if(e.type==='scout-control')return controls.propose(e);
       if(e.type==='scout-state')sync(e.value);
       if(e.type==='scout-request'&&host()&&!current){
         notify(e.name+' requested Scout.',button('Invite Scout',()=>invite('On demand')));
@@ -1005,8 +1023,328 @@ window.roomScout=(()=>{
       if(e.type==='scout-draft')updateDraft(e);
       if(!current||current.id!==e.id)return;
 
-      if(e.type==='scout-stop'){stopAudio();paint();}
+      if(e.type==='scout-stop'){if(e.clearReview)controls.dismiss();stopAudio();paint();}
       if(e.type==='scout-audio'&&e.version===current.version&&!current.muted)void play(e);
     }
   };
 })();
+
+// Each proposal belongs to one participant and one live Scout session. The
+// server consumes its token before any account access or meeting operation.
+function meetingScoutControls({node,button,notify,host,workspace,addParticipants,id,consent}){
+  let pending,panel,privateChat,navigation,previewTrack;
+  const same=(a,b)=>a.trim().normalize('NFC').toLowerCase()===b.trim().normalize('NFC').toLowerCase();
+  const trusted=e=>e.isTrusted&&!document.hidden;
+  const active=p=>session===p.owner&&p.id===id()&&(!p.spoken||consent()===p.id&&state().audio)&&(!p.intent.host||host());
+  const valid=p=>pending===p&&active(p)&&!p.signal.aborted&&Date.now()<p.expires;
+  function check(p){
+    if(!valid(p))throw Error('The meeting or permission changed. Ask again.');
+  }
+  function dismiss(){
+    if(!pending)return;
+    const p=pending;pending=null;
+    clearTimeout(p.timer);
+    p.controller.abort();
+    p.dialog.close();p.dialog.remove();
+  }
+  function clear(){
+    dismiss();closePanel();
+  }
+  function closePanel(){
+    navigation?.abort();navigation=null;
+    stopPreviewShare();
+    panel?.remove();panel=null;privateChat=null;
+  }
+  function stopPreviewShare(){
+    if(previewTrack&&sharing===previewTrack)void toggleScreen().catch(e=>notify(e.message));
+    previewTrack=null;
+  }
+  function sync(){
+    if(pending&&!active(pending))dismiss();
+    if(panel&&!active(panel.permission))clear();
+  }
+  const privateKinds=['views','navigate','chat','vision','call','invite','newMeeting','join'];
+  const targets=p=>{
+    const {kind,name}=p.intent;
+    if(!['mute','remove','muteAll','admit','decline'].includes(kind))return [];
+    const list=['admit','decline'].includes(kind)?scoutWaitingGuests:[...peers.values()];
+    const members=list.filter(m=>m.id!==p.owner.id&&(kind==='muteAll'||same(m.name,name)));
+    if(!members.length||(kind!=='muteAll'&&members.length!==1))
+      throw Error('Choose one matching participant in People. No one was changed.');
+    return members.map(({id,name})=>({id,name}));
+  };
+  function unchanged(p){
+    check(p);
+    const {kind,enabled}=p.intent;
+    if(privateKinds.includes(kind)&&sharing)throw Error('Stop presenting before opening private content.');
+    if(JSON.stringify(targets(p))!==JSON.stringify(p.targets))throw Error('Participants changed. Ask again.');
+    const current={screen:!!sharing,mic:state().audio,camera:state().video,lock:!!roomInfo.locked,waiting:!!roomInfo.waitingRoom,
+      transcribe:!!roomInfo.transcribing,record:!!roomInfo.recording};
+    if(Object.hasOwn(current,kind)&&current[kind]===enabled)throw Error('That setting is already in effect.');
+  }
+  function describe(p){
+    const {kind,name,enabled,command,share,camera,prompt,media}=p.intent;
+    const members=p.targets.map(m=>m.name).join(', ');
+    return ({
+      views:[share?'Preview before presenting':'Open a private view',command+'. Only you will see the preview. Presenting requires a separate screen selection.','Preview'],
+      navigate:['Navigate in your private preview',command+'. Results stay in this preview.','Allow once'],
+      mic:[enabled?'Unmute your microphone':'Mute your microphone','This changes your microphone for everyone in this meeting.'],
+      camera:[enabled?'Turn your camera on':'Turn your camera off','This changes your video for everyone in this meeting.'],
+      lock:[enabled?'Lock meeting':'Unlock meeting',enabled?'Block new participants.':'Allow new participants under the meeting’s admission settings.'],
+      waiting:[enabled?'Enable waiting room':'Disable waiting room',enabled?'New guests will need host approval.':'Allow guests to join without host approval.'],
+      screen:[enabled?'Present a screen':'Stop presenting',enabled?'Everyone in this meeting can see the surface you select.':'End your screen share.'],
+      muteAll:['Mute other participants',members],mute:['Mute participant',members],remove:['Remove participant',members],
+      admit:['Admit waiting guest',members],decline:['Decline waiting guest',members],
+      record:[enabled?'Start recording':'Stop recording','Applies to this room and its shared archive.'],
+      transcribe:[enabled?'Start transcription':'Stop transcription','Changes shared transcription for the whole room.'],
+      end:['End meeting for everyone','The meeting will close for all participants.','Review ending'],
+      chat:['Use private Scout',prompt||'Open your private chat. Review and send your request in Scout.','Open privately'],
+      vision:[camera?'Use one camera frame':'Choose a screen or tab',
+        'Preview one image in private Scout. Only include content you have permission to share. Nothing is sent until you submit the chat.','Choose image'],
+      link:['Invite people','Open sharing options for this meeting.','Review options'],
+      call:['Find '+name,'Look up this person in Briq Messages for a '+media+' call invitation to this meeting. Review before sending.','Find contact'],
+      invite:['Find '+name,'Look up this person in Briq Messages. Review before inviting them to this meeting.','Find contact'],
+      join:['Find meeting',name+'. You can open its lobby in another tab.','Find meeting'],
+      newMeeting:['Create a meeting lobby','Reserve a new room. You stay here until you choose to leave.','Create lobby']
+    })[kind];
+  }
+  function review(p,title,detail,label,run){
+    const d=p.dialog,heading=node('h2','',title),bar=node('div','ms-bar');
+    bar.append(node('i','ms-orb'),heading);
+    const cancel=button('Cancel',dismiss,'ms-wide');
+    const accept=button(label||'Allow once',async e=>{
+      if(!trusted(e))return;
+      try{
+        unchanged(p);
+        await run();
+      }catch(error){
+        if(pending===p){dismiss();notify(error.message);}
+      }
+    },'ms-primary');
+    d.setAttribute('aria-label',title);
+    d.replaceChildren(bar,node('p','ms-hint',detail));
+    if(['chat','vision'].includes(p.intent.kind)){
+      const row=node('label','ms-context');
+      p.context=node('input','');p.context.type='checkbox';
+      row.append(p.context,'Include shared notes, chat and captions in private Scout');
+      d.append(row);
+    }
+    d.append(cancel,accept);
+    if(!d.open)d.showModal();
+    cancel.focus();
+  }
+  function propose(event){
+    if(!session||event.actor!==session.id||event.id!==id())return;
+    if(event.error){notify(event.error);return;}
+    if(!event.intent||!event.token)return;
+    const controller=new AbortController();
+    const p={...event,owner:session,controller,signal:controller.signal,expires:Date.now()+60000};
+    if(!active(p))return;
+    dismiss();
+    pending=p;
+    p.dialog=node('dialog','ms-dialog ms-control');
+    p.dialog.oncancel=e=>{e.preventDefault();dismiss();};
+    document.body.append(p.dialog);
+    p.timer=setTimeout(()=>{if(pending===p)dismiss();},60000);
+    try{
+      p.targets=targets(p);
+      unchanged(p);
+      const spec=describe(p);
+      if(!spec)throw Error('Unknown meeting action.');
+      review(p,spec[0],spec[1],spec[2],async()=>{
+        const result=await request('participant',{op:'approve',id:p.id,token:p.token},p.owner,{signal:p.signal});
+        unchanged(p);
+        if(!result.approved)throw Error('Approval expired. Ask again.');
+        await execute(p);
+      });
+    }catch(error){dismiss();notify(error.message);}
+  }
+  async function snapshot(p){
+    let capture;
+    try{
+      const camera=p.intent.camera;
+      if(!camera){
+        if(!navigator.mediaDevices?.getDisplayMedia)throw Error('Screen selection is unavailable in this browser.');
+        capture=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
+        p.signal.addEventListener('abort',()=>capture.getTracks().forEach(t=>t.stop()),{once:true});
+      }
+      unchanged(p);
+      const track=camera?localTrack('video'):capture.getVideoTracks()[0];
+      if(track?.readyState!=='live')throw Error('Turn on your camera first.');
+      const video=node('video','');video.muted=true;video.playsInline=true;
+      video.srcObject=new MediaStream([track]);
+      await video.play();
+      unchanged(p);
+      const canvas=node('canvas','');
+      const ratio=Math.min(1,1600/Math.max(video.videoWidth,video.videoHeight));
+      canvas.width=video.videoWidth*ratio;canvas.height=video.videoHeight*ratio;
+      canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+      video.srcObject=null;
+      return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('No frame available.')),'image/jpeg',0.9));
+    }finally{capture?.getTracks().forEach(track=>track.stop());}
+  }
+  function makePanel(p){
+    if(!panel){
+      panel=node('section','ms-preview');
+      panel.setAttribute('aria-label','Meeting workspace');
+      const bar=node('div','ms-preview-bar'),body=node('div','ms-preview-body');
+      panel.append(bar,body);
+      document.body.append(panel);
+    }
+    panel.permission=p;panel.classList.remove('ms-mini');
+    return panel;
+  }
+  function showPanel(p,views,chat){
+    navigation?.abort();
+    const box=makePanel(p),[bar,body]=box.children;
+    const label=node('strong','',chat?'Private Scout':views.map(v=>v.name).join(' · '));
+    const fold=button('Minimize',e=>{
+      if(!trusted(e))return;
+      if(box.classList.contains('ms-mini')&&sharing)throw Error('Stop presenting before opening private content.');
+      const hidden=box.classList.toggle('ms-mini');
+      if(hidden)stopPreviewShare();
+      fold.textContent=hidden?'Restore':'Minimize';
+    });
+    bar.replaceChildren(label);
+    const frames=[];
+    for(const view of views){
+      const url=new URL(view.href,location.origin);
+      if(url.origin!==location.origin)throw Error('Open this meeting in Briq to access the workspace.');
+      let frame=chat?privateChat:view.pane&&[...body.children].find(f=>f.dataset.scoutView===view.name);
+      if(!frame){
+        frame=node('iframe','');frame.title=view.name+' in meeting';frame.referrerPolicy='no-referrer';
+        if(view.pane)frame.dataset.scoutView=view.name;
+        frame.src=url.href;body.append(frame);
+        if(chat)privateChat=frame;
+      }
+      frame.style.order=String(frames.length);frames.push(frame);
+    }
+    for(const frame of [...body.children]){
+      if(frame===privateChat)frame.hidden=!chat;
+      else if(!frames.includes(frame))frame.remove();
+    }
+    body.dataset.count=String(frames.length);
+    if(!chat){
+      const present=button('Present…',async e=>{
+        if(!trusted(e)||!active(p)||panel!==box||box.permission!==p)return;
+        const stillAllowed=()=>panel===box&&box.permission===p&&active(p)&&!box.classList.contains('ms-mini');
+        await toggleScreen('browser',stillAllowed,track=>{previewTrack=track;});
+        present.textContent=sharing?'Stop presenting':'Present…';
+      });
+      present.classList.add('ms-present');
+      present.title='Choose the tab, window or screen everyone in this meeting can see.';
+      bar.append(present);
+    }
+    bar.append(fold,button('Close',closePanel));
+    return frames[0];
+  }
+  function navigate(p,w){
+    const controller=new AbortController(),{signal}=controller;
+    const panes=()=>[...panel?.querySelectorAll('iframe[data-scout-view]')||[]].sort((a,b)=>a.style.order-b.style.order);
+    const frame=name=>panes().find(f=>f.dataset.scoutView===name);
+    const canRead=()=>!signal.aborted&&panel?.permission===p&&active(p)&&!sharing&&!panel.classList.contains('ms-mini');
+    const visible=name=>canRead()&&!!frame(name);
+    const views={get active(){return panes().map(f=>f.dataset.scoutView);},get displayed(){return this.active;},frame,visible,reveal:visible};
+    const status=line=>{if(line&&canRead())notify(line);};
+    const workflow=w.scoutMeetingNavigation({views,canRead,signal,status,point:async(el,validate)=>{
+      validate();
+      el.scrollIntoView({block:'nearest',inline:'nearest'});
+      el.animate([{outline:'3px solid #6276ff'},{outline:'3px solid transparent'}],{duration:1400});
+    }});
+    const plan=workflow.plan(p.intent.command);
+    if(!plan?.actions?.length||!plan.views.length||plan.views.length>4)
+      throw Error('Name a view and a navigation step, or ask Scout privately for a workflow.');
+    showPanel(p,w.scoutMeetingViews(p.intent.command,plan.views),false);
+    navigation=controller;
+    for(const f of panes()){
+      const listen=()=>{
+        for(const type of ['pointerdown','keydown','wheel'])
+          f.contentDocument?.addEventListener(type,()=>controller.abort(),{capture:true,once:true,signal});
+      };
+      listen();f.addEventListener('load',listen,{once:true,signal});
+    }
+    dismiss();
+    workflow.execute(plan,status);
+  }
+  async function openPrivateChat(p,image){
+    const frame=showPanel(p,[{name:'Scout',href:'/chat/new'}],true);
+    const until=Date.now()+20000;
+    while(!frame.contentWindow?.prepareScoutMeetingTurn||frame.contentDocument?.readyState!=='complete'){
+      if(Date.now()>until)throw Error('Open this meeting from your signed-in Briq workspace.');
+      await new Promise(resolve=>setTimeout(resolve,100));unchanged(p);
+    }
+    const context=p.context.checked?meetingScoutContext()?.text:'';
+    if(image||context||p.intent.prompt)await frame.contentWindow.prepareScoutMeetingTurn({prompt:p.intent.prompt,context,image});
+    check(p);
+    dismiss();
+  }
+  async function contact(p,w){
+    const workspace=w.currentMessagesWorkspace(),media=p.intent.media||'video';
+    const lookup=async()=>{
+      const {rooms}=await w.collabRequest('inbox',{workspace},undefined,p.signal);
+      unchanged(p);
+      if(workspace!==w.currentMessagesWorkspace())throw Error('Workspace changed. Ask again.');
+      const found=rooms.filter(r=>r.kind==='direct'&&same(r.name,p.intent.name));
+      if(found.length!==1)throw Error('Choose a unique direct conversation in Messages. No invitation was sent.');
+      return found[0];
+    };
+    const target=await lookup();
+    review(p,'Invite '+target.name+'?', 'Send a '+media+' call invitation through Briq Messages to join this meeting.','Send invitation',async()=>{
+      const current=await lookup();
+      if(current.id!==target.id||JSON.stringify(current.members)!==JSON.stringify(target.members))
+        throw Error('Recipient changed. Ask again.');
+      await w.collabRequest('send',{workspace,room:target.id},{id:crypto.randomUUID(),call:{room,media}},p.signal);
+      if(pending===p){dismiss();notify('Invitation sent to '+target.name+'.');}
+    });
+  }
+  async function execute(p){
+    const {kind,enabled,name}=p.intent;
+    if(kind==='chat'||kind==='vision'){
+      const image=kind==='vision'?await snapshot(p):null;
+      unchanged(p);return openPrivateChat(p,image);
+    }
+    if(privateKinds.includes(kind)){
+      const w=await workspace();
+      unchanged(p);
+      if(kind==='navigate')return navigate(p,w);
+      if(kind==='views'){
+        showPanel(p,w.scoutMeetingViews(p.intent.command),false);
+        dismiss();return;
+      }
+      if(kind==='call'||kind==='invite')return contact(p,w);
+      const href=new URL(await w.scoutMeetingLobby(name,p.signal),location.origin);
+      unchanged(p);
+      if(href.origin!==location.origin||w.meetingRoomId(href.href.split('~')[0])===room)
+        throw Error('Choose another Briq meeting.');
+      return review(p,'Meeting lobby ready',name||'New meeting','Open lobby',()=>{
+        const tab=window.open('about:blank','_blank');
+        if(!tab)throw Error('Allow pop-ups to open the lobby.');
+        tab.opener=null;tab.location.replace(href.href);dismiss();
+      });
+    }
+    if(kind==='link'){dismiss();return addParticipants();}
+    if(kind==='end'){dismiss();byId('end-meeting').click();return;}
+    const allowed=()=>valid(p)&&!document.hidden;
+    if(kind==='record'){
+      if(byId('record').disabled||!!recording!==!!roomInfo.recording)throw Error('Use the recording control when available.');
+      await toggleRecording(allowed);
+    }else if(kind==='screen'){
+      if(enabled&&panel&&!panel.classList.contains('ms-mini'))throw Error('Minimize private content or use Present in its preview.');
+      await toggleScreen('browser',()=>valid(p));
+    }else if(kind==='camera'||kind==='mic'){
+      const device=kind==='camera'?'video':'audio';
+      await toggleDevice(device,false,()=>allowed()&&!localTrack(device));
+    }else if(p.targets.length){
+      for(const target of p.targets){
+        check(p);
+        await request(kind==='muteAll'?'mute':kind,{id:target.id},p.owner);
+      }
+    }else if(['lock','waiting','transcribe'].includes(kind)){
+      const action={lock:'lock',waiting:'waiting-room',transcribe:'transcribing'}[kind];
+      const result=await request(action,{enabled},p.owner);
+      if(session===p.owner&&result.room)roomControls(result.room);
+    }
+    if(pending===p)dismiss();
+  }
+  return {propose,sync,clear,dismiss};
+}

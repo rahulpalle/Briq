@@ -2716,6 +2716,44 @@ function setupMeetingScoutInvite(guests,record){
 }
 
 // Called from the meeting review dialog after the host chooses a destination.
+// Called only after the requester approves access inside the same-origin meeting.
+function scoutMeetingNavigation(options){
+  return scoutLiveWorkflows.create(options);
+}
+function scoutMeetingViews(command,destinations){
+  const text=command.replace(/^(?:take me to|go to|switch to) /i,'show ');
+  const plan=destinations?{views:destinations}:scoutLiveViews.plan(text);
+  const mail=/^(?:open|show|pull up|bring up)(?: me)? (?:my |the )?(?:mail|email|inbox)$/i.test(text);
+  const views=mail?['Mail']:plan?.views;
+  if(!views?.length||plan?.review){
+    const named=/^(?:show|open|pull up|bring up)(?: me)? (?:my |the )?(.+?) dashboard$/i.exec(text);
+    if(named){
+      const matches=files.filter(f=>!f.trash&&['Chart','Sheet'].includes(f.type)&&
+        [named[1],named[1]+' dashboard'].some(name=>f.name.toLowerCase()===name.toLowerCase()));
+      if(matches.length===1)return [{name:matches[0].name,href:workspaceRoute.hrefFromParams({file:matches[0].id})}];
+      throw Error('I couldn’t identify one dashboard. Open Charts or Sheets to choose it.');
+    }
+    throw Error(plan?.notice||'Name up to four views, such as Home, Calls, Meetings or Calendar.');
+  }
+  return views.map(name=>{
+    const params=scoutLiveViews.params(name);
+    if(!params)throw Error('Unknown workspace view.');
+    if(name==='Mail')params.mailFolder='inbox';
+    return {name,pane:true,href:workspaceRoute.hrefFromParams(params)};
+  });
+}
+async function scoutMeetingLobby(name,signal){
+  if(!name){
+    const record={url:await createSynchronousRoom()};
+    signal.throwIfAborted();
+    await reserveScheduledRoom(record,signal);
+    return organizerMeetingLink(record);
+  }
+  const matches=workspaceRecords.filter(r=>r.type==='meeting'&&!r.trash&&r.title?.trim().toLowerCase()===name.toLowerCase()
+    &&meetingRoomId(r.url)&&safeMeetingUrl(r.url)&&new URL(r.url).origin===location.origin);
+  if(matches.length!==1)throw Error('Choose a unique Briq meeting name or open Meetings.');
+  return organizerMeetingLink(matches[0]);
+}
 async function openMeetingFollowUp(kind,title,body) {
   if(kind==='task'){
     sourceTaskDialog();

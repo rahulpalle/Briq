@@ -1,9 +1,10 @@
 import {randomUUID} from 'node:crypto';
 import {answerMeetingQuestion,meetingCalculation} from './meeting-ask.mjs';
+import {roomIntent} from './scout-room.mjs';
 
 const stop=/^(?:hey\s+)?(?:scout[, ]+)?(?:please )?(?:stop(?: talking| speaking)?|quiet|pause|hold on|be quiet)[.! ]*$/i;
-const wake=/^hey[\s,!.:-]+scout\b[,.:!?\s-]*/i;
-const action=/^(?:please |can you |could you |would you )*(?:add|remind|create|make|schedule|send|email|draft|research|build|find|search|generate|assign|book|write|prepare|graph|plot)\b/i;
+const wake=/^hey[\s,!.:-]+(?:scout|briq)\b[,.:!?\s-]*/i;
+const action=/^(?:please |can you |could you |would you )*(?:(?:add|create|make|draft|generate|write|prepare)\b.*\b(?:task|note|reminder|event|calendar|appointment|meeting|doc|document|sheet|spreadsheet|slides?|deck|presentation|message|chart|graph|e-?mail|mail)\b|(?:remind|schedule|send|email|assign|book|graph|plot)\b)/i;
 const decision=/\b(?:decided|agreed|approved|confirmed|settled on|we.ll go with|decision)\b/i;
 const task=/\b(?:will|i.ll|please|needs? to|follow up|action item|by (?:tomorrow|monday|tuesday|wednesday|thursday|friday))\b/i;
 const clip=(text,n=500)=>text.length>n?text.slice(0,n-1)+'…':text;
@@ -11,7 +12,7 @@ export function recap(lines){
   const format=a=>a.slice(-30).map(e=>e.name+' · '+clip(e.text,320));
   return {highlights:format(lines.slice(-5)),decisions:format(lines.filter(e=>decision.test(e.text))),tasks:format(lines.filter(e=>task.test(e.text)&&!e.text.trim().endsWith('?')))};
 }
-export function participantService({broadcast,deliver,shareEntry,apiKey,askModel,transcribeFetch,voice}){
+export function participantService({broadcast,deliver,shareEntry,apiKey,askModel,askShared,transcribeFetch,voice}){
   // Generate one room-scoped reply. Local meeting previews supply their own voice.
   if(!voice&&apiKey&&transcribeFetch)voice=async(text,signal)=>{
     const res=await transcribeFetch('https://api.openai.com/v1/audio/speech',{
@@ -29,14 +30,23 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     return s?{id:s.id,mode:s.mode,muted:s.muted,thinking:s.thinking,sharing:[...s.sharing],version:s.version,listening:[...s.sharing].some(id=>room.get(id)?.state.audio)}:null;
   }
   function publish(room){broadcast(room,null,{type:'scout-state',value:state(room)});}
-  function cancel(room,s){
-    clearTimeout(s.timer);
-    s.pending=null;
+  function clearPending(s,id){
+    clearTimeout(s.pending.get(id)?.timer);
+    s.pending.delete(id);
+    s.queue=s.queue.filter(turn=>turn.who!==id);
+  }
+  function cancel(room,s,all=true){
+    clearTimeout(s.drain);
+    if(all){
+      for(const id of s.pending.keys())clearPending(s,id);
+      s.queue=[];
+      for(const peer of room.values())delete peer.scoutReview;
+    }
     s.version++;
     s.thinking=false;
     s.audio=null;
     s.controller?.abort();
-    broadcast(room,null,{type:'scout-stop',id:s.id});
+    broadcast(room,null,{type:'scout-stop',id:s.id,clearReview:all});
   }
   function remove(room){
     const s=rooms.get(room);
@@ -48,10 +58,17 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   }
   function revoke(peer,s){
     s.sharing.delete(peer.id);
-    if(s.pending?.who===peer.id)cancel(peer.room,s);
-    if(s.requestedBy===peer.id&&s.thinking)cancel(peer.room,s);
+    delete peer.scoutReview;
+    clearPending(s,peer.id);
+    s.histories.delete(peer.id);
+    if(s.requestedBy===peer.id&&(s.thinking||s.audio)){
+      cancel(peer.room,s,false);
+      nextTurn(peer.room,s);
+    }
   }
   function left(peer){
+    peer.scoutQuestion?.abort();
+    delete peer.scoutReview;
     for(const e of peer.room.chat||[]){
       if(e.draft?.status==='Working'&&e.draft.actor===peer.id)
         updateDraft(peer,{messageId:e.messageId,revision:e.draft.revision,change:'finish',result:'Unconfirmed'});
@@ -59,10 +76,17 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     const s=rooms.get(peer.room);
     if(!s)return;
     if(peer.room.host===peer.id)return remove(peer.room);
-    if(s.sharing.has(peer.id)){revoke(peer,s);publish(peer.room);}
+    revoke(peer,s);publish(peer.room);
   }
   function message(room,text,report){
-    shareEntry(room,'chat',100,{type:'chat',id:'scout',name:'Scout',scout:true,report,text:clip(text,3950),at:Date.now()});
+    // Preserve long explanations across chat entries without breaking a Unicode character.
+    const characters=Array.from(text);
+    for(let i=0;i<characters.length;){
+      let end=i,size=0;
+      while(end<characters.length&&(size+=characters[end].length)<=3950)end++;
+      shareEntry(room,'chat',100,{type:'chat',id:'scout',name:'Scout',scout:true,report:i?undefined:report,text:characters.slice(i,end).join(''),at:Date.now()});
+      i=end;
+    }
   }
   function lines(room,s){
     const ordered=[...new Set([...s.important,...(room.chat||[]).filter(e=>!e.scout&&!e.scoutPrompt),...s.speech])].sort((a,b)=>a.at-b.at);
@@ -123,7 +147,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   }
   async function respond(room,s,question,spoken){
     if(rooms.get(room)!==s)return;
-    cancel(room,s);
+    cancel(room,s,false);
     const version=s.version;
     const current=()=>s.version===version&&rooms.get(room)===s;
     const abort=new AbortController();
@@ -133,8 +157,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     try{
       const entries=lines(room,s);
       if(room.notes?.text)entries.push({name:'Shared notes',text:room.notes.text});
-      // A short follow-up belongs to the last speaker, never a different attendee.
-      const history=s.lastAnsweredBy===s.requestedBy?s.history:[];
+      const history=s.histories.get(s.requestedBy)||[];
       const computed=meetingCalculation(question,history);
       let answer,report;
       if(computed!==undefined){
@@ -150,7 +173,11 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       }else if(action.test(question)){
         review(room,room.get(s.requestedBy),question,entries);
         return;
-      }else if(apiKey&&entries.length){
+      }else if(askShared){
+        try{
+          answer=await askShared({question,history,entries,spoken,signal:AbortSignal.any([abort.signal,AbortSignal.timeout(30000)])});
+        }catch{ /* Shared transcript fallback below. */ }
+      }else if(apiKey&&entries.length&&question.length<=500){
         try{
           const deadline=AbortSignal.any([abort.signal,AbortSignal.timeout(6000)]);
           answer=await answerMeetingQuestion({apiKey,model:askModel,question:clip(question),history,
@@ -159,11 +186,10 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       }
       if(!current())return;
       answer=answer||fallback(question,entries);
-      s.lastAnsweredBy=s.requestedBy;
-      s.history=[...history,{role:'user',content:question},{role:'assistant',content:answer}].slice(-8);
+      s.histories.set(s.requestedBy,[...history,{role:'user',content:question},{role:'assistant',content:clip(answer,12000)}].slice(-8));
       message(room,answer,report);
       if(!spoken||s.muted)return;
-      const text=clip(answer,550);
+      const text=answer.length>550?clip(answer,500)+' The rest is in the meeting chat.':answer;
       const token=randomUUID();
       let bytes;
       try{bytes=await voice?.(text,abort.signal);}catch{}
@@ -177,24 +203,61 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       if(!current()||s.muted)return;
       s.audio={token,bytes,text,echoUntil:Date.now()+(bytes?.length/44.1||text.length*75)+1200,until:Date.now()+60000};
       broadcast(room,null,{type:'scout-audio',id:s.id,version,token,text,wav:!!bytes});
-    }finally{if(current()){s.thinking=false;publish(room);}}
+    }finally{if(current()){s.thinking=false;publish(room);nextTurn(room,s);}}
+  }
+  function nextTurn(room,s){
+    if(s.thinking||rooms.get(room)!==s)return;
+    clearTimeout(s.drain);
+    // A second, already queued voice question must not cut off the first
+    // reply. Fresh speech can still interrupt playback immediately.
+    if(s.queue[0]?.spoken&&s.audio?.echoUntil>Date.now()){
+      s.drain=setTimeout(()=>nextTurn(room,s),s.audio.echoUntil-Date.now());
+      s.drain.unref?.();
+      return;
+    }
+    while(s.queue.length){
+      const {who,q,spoken}=s.queue.shift();
+      if(!room.has(who)||spoken&&(!s.sharing.has(who)||!room.get(who).state.audio))continue;
+      s.requestedBy=who;
+      void respond(room,s,q,spoken).catch(()=>{});
+      break;
+    }
+  }
+  function propose(peer,s,question,spoken){
+    delete peer.scoutReview;
+    const intent=roomIntent(question);
+    if(!intent)return false;
+    const id=s?.id??null,actor=peer.id;
+    if(intent.host&&peer.room.host!==actor){
+      deliver(peer,{type:'scout-control',id,actor,error:'Only the host can do that in this meeting.'});
+      return true;
+    }
+    const token=randomUUID();
+    peer.scoutReview={id,token,spoken,host:intent.host,expires:Date.now()+60000};
+    deliver(peer,{type:'scout-control',id,actor,token,intent,spoken});
+    return true;
   }
   function ask(room,s,q,spoken,who){
     if(stop.test(q)){cancel(room,s);publish(room);return;}
+    const peer=room.get(who);
+    if(spoken&&propose(peer,s,q,true))return;
     const now=Date.now();
-    s.turns=s.turns.filter(t=>now-t<60000);
-    if(s.turns.length>=12){message(room,'Please wait a moment before asking again.');return;}
-    s.requestedBy=who;s.turns.push(now);
-    void respond(room,s,q,spoken).catch(()=>{});
+    s.turns=s.turns.filter(t=>now-t.at<60000);
+    if(s.turns.length>=60||s.turns.filter(t=>t.who===who).length>=24||s.queue.length>=8){
+      deliver(peer,{type:'scout-control',id:s.id,actor:who,error:'Scout is busy. Please try again shortly.'});return;
+    }
+    s.turns.push({who,at:now});
+    s.queue.push({who,q,spoken});
+    nextTurn(room,s);
   }
-  function settle(room,s){
-    clearTimeout(s.timer);
-    if(!s.pending?.text)return;
-    s.timer=setTimeout(()=>{
-      if(rooms.get(room)!==s||!s.pending)return;
-      const {who,text}=s.pending;
-      s.pending=null;
-      if(!s.sharing.has(who)||!room.get(who)?.state.audio)return;
+  function settle(room,s,turn){
+    clearTimeout(turn.timer);
+    if(!turn.text)return;
+    turn.timer=setTimeout(()=>{
+      const {who,text}=turn;
+      if(rooms.get(room)!==s||s.pending.get(who)!==turn)return;
+      s.pending.delete(who);
+      if(!s.sharing.has(who)||!room.get(who)?.state.audio||Date.now()-turn.until>4000)return;
       ask(room,s,text,true,who);
     },Math.max(0,s.quietAfter-Date.now()));
   }
@@ -212,35 +275,65 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       const normalize=t=>t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
       if(normalize(text)&&normalize(s.audio.text).includes(normalize(text)))return;
     }
-    if(speaking||(direct&&s.thinking)){cancel(room,s);publish(room);}
+    if(speaking||(direct&&s.thinking&&s.requestedBy===peer.id)){
+      cancel(room,s,false);publish(room);nextTurn(room,s);
+    }
     s.quietAfter=now+(interim?1800:800);
-    if(interim){settle(room,s);return;}
+    if(interim){for(const turn of s.pending.values())settle(room,s,turn);return;}
     s.lastKey=key;s.lastText=text;
-    const continuing=s.pending?.who===peer.id&&s.pending.until>now;
+    const pending=s.pending.get(peer.id),continuing=pending?.until>now;
     if(direct||continuing){
-      const previous=continuing&&!direct&&s.pending.key!==key?s.pending.text:'';
-      s.pending={who:peer.id,key,text:clip([previous,q].filter(Boolean).join(' ')),until:now+(q?2000:8000)};
+      const previous=continuing&&!direct&&pending.key!==key?pending.text:'';
+      clearTimeout(pending?.timer);
+      const full=[previous,q].filter(Boolean).join(' ');
+      if(full.length>4000){s.pending.delete(peer.id);return;}
+      s.pending.set(peer.id,{who:peer.id,key,text:full,until:now+(q?2000:8000)});
     }else{
       s.speech=s.speech.filter(e=>e.key!==key).slice(-149);
       const item={key,name:peer.name,text,at:entry.at};
       s.speech.push(item);retain(room,item);
     }
-    settle(room,s);
+    for(const turn of s.pending.values())settle(room,s,turn);
   }
   function command(peer,data){
     const room=peer.room,host=room.host===peer.id;
     let s=rooms.get(room);
     const {op}=data;
+    if(op==='approve'){
+      const review=peer.scoutReview;
+      if(!review||review.token!==data.token||review.id!==(s?.id??null)||review.expires<=Date.now()||
+        (review.host&&!host)||(review.spoken&&(!s?.sharing.has(peer.id)||!peer.state.audio)))
+        return {error:'This request expired or permissions changed. Ask Scout again.'};
+      delete peer.scoutReview;
+      return {approved:true};
+    }
+    if((op==='ask'||op==='chat-only')&&typeof data.question==='string'&&data.question.length>4000)
+      return {error:'Use up to 4,000 characters or open private Scout chat.'};
     if(op==='draft')return updateDraft(peer,data);
     if(op==='chat-only'&&!s&&typeof data.question==='string'&&data.question.trim()){
-      const question=clip(data.question.trim());
+      const question=data.question.trim();
+      if(propose(peer,s,question,false))return {};
       const entries=[...(room.chat||[]).filter(e=>!e.scout&&!e.scoutPrompt),...(room.transcript||[]).filter(e=>e.type==='caption')].sort((a,b)=>a.at-b.at);
       if(room.notes?.text)entries.push({name:'Shared notes',text:room.notes.text});
       shareEntry(room,'chat',100,{type:'chat',id:peer.id,name:peer.name,text:'@Scout '+question,at:Date.now(),scoutPrompt:true});
-      const computed=meetingCalculation(question);
-      if(computed!==undefined)message(room,computed);
+      const history=peer.scoutHistory||[];
+      const computed=meetingCalculation(question,history);
+      const finish=text=>{
+        message(room,text);
+        peer.scoutHistory=[...history,{role:'user',content:question},{role:'assistant',content:clip(text,12000)}].slice(-8);
+      };
+      if(computed!==undefined)finish(computed);
       else if(action.test(question))review(room,peer,question,entries);
-      else message(room,fallback(question,entries));
+      else if(askShared){
+        peer.askWindow=(peer.askWindow||[]).filter(at=>Date.now()-at<60000);
+        if(peer.scoutQuestion||peer.askWindow.length>=24)return {error:'Please wait for Scout before asking again.'};
+        peer.askWindow.push(Date.now());
+        const controller=peer.scoutQuestion=new AbortController();
+        const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]);
+        void askShared({question,history,entries,signal}).catch(()=>null).then(answer=>{
+          if(!controller.signal.aborted&&room.get(peer.id)===peer)finish(answer||fallback(question,entries));
+        }).finally(()=>{if(peer.scoutQuestion===controller)delete peer.scoutQuestion;});
+      }else finish(fallback(question,entries));
       return {};
     }
     if(op==='invite'&&s)return {value:state(room)};
@@ -254,8 +347,14 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       return {requested:!s};
     }
     if(op==='invite'&&host&&!s){
-      s={id:randomUUID(),mode:'On demand',sharing:new Set([...room.keys()].filter(id=>!room.get(id).scoutPaused)),muted:false,thinking:false,speech:[],important:[],history:[],turns:[],version:0,quietAfter:0};
-      for(const member of room.values())delete member.lastInvite;
+      s={id:randomUUID(),mode:'On demand',sharing:new Set([...room.keys()].filter(id=>!room.get(id).scoutPaused)),muted:false,thinking:false,speech:[],important:[],histories:new Map(),pending:new Map(),queue:[],turns:[],version:0,quietAfter:0};
+      for(const member of room.values()){
+        delete member.lastInvite;
+        delete member.scoutReview;
+        member.scoutQuestion?.abort();
+        if(member.scoutHistory)s.histories.set(member.id,member.scoutHistory);
+        delete member.scoutHistory;
+      }
       rooms.set(room,s);
       publish(room);
       return {value:state(room)};
@@ -267,7 +366,8 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       else revoke(peer,s);
     }else if(op==='stop')cancel(room,s);
     else if(op==='ask'&&typeof data.question==='string'&&data.question.trim()){
-      const question=clip(data.question.trim());
+      const question=data.question.trim();
+      if(propose(peer,s,question,false))return {};
       shareEntry(room,'chat',100,{type:'chat',id:peer.id,name:peer.name,text:'@Scout '+question,at:Date.now(),scoutPrompt:true});
       ask(room,s,question,false,peer.id);
       return {};
@@ -282,7 +382,8 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     joined:peer=>rooms.get(peer.room)?.sharing.add(peer.id),
     muted(peer){
       const s=rooms.get(peer.room);
-      if(s?.pending?.who===peer.id){clearTimeout(s.timer);s.pending=null;}
+      if(s)clearPending(s,peer.id);
+      if(peer.scoutReview?.spoken)delete peer.scoutReview;
     },
     consent:peer=>rooms.get(peer.room)?.sharing.has(peer.id),
     audio:(room,id)=>{const a=rooms.get(room)?.audio;return a?.until>Date.now()&&a.token===id?a.bytes:null;},

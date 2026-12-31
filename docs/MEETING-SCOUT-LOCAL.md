@@ -20,21 +20,43 @@ Open http://127.0.0.1:18476/meetings in Chrome. Use a second profile on the same
 - In the lobby choose Invite teammates → Scout. Mid-call choose Participants → Add participants → Invite Scout or type “@Scout could you join us?” Guest requests go to the host.
 - Scout automatically transcribes unmuted participants for the meeting recap when recognition is available. An arrival notice and Participants → Pause sharing let each participant opt out. Muting cuts off new microphone input. Existing meeting recording and captions are separate.
 - Say “Hey Scout, what did we decide?” or “Hey Scout stop”. Scout waits for a pause before responding and yields to detected speech. It stays silent during unaddressed conversation. Use @Scout for text-only replies. The host can type @Scout mute, @Scout unmute or @Scout leave. Select Scout under Participants for the recap.
-- Ask @Scout to draft an email with next steps. The host gets a private inline card in meeting chat. It uses extracted decisions and commitments or explicit wording after “saying”. Check the content and recipients before sending. Only Send writes to a connected mailbox. Cards are excluded from chat exports. The host’s workspace automatically saves the draft under Meetings → select the meeting → Artifacts. Closing a card leaves the saved copy in place.
+- Ask @Scout to draft an email with next steps. The inline draft is shared with the room. For private work, type “@Scout privately” followed by your request. It uses extracted decisions and commitments or explicit wording after “saying”. Check the content and recipients before sending. Only Send writes to a connected mailbox. Cards are excluded from chat exports. The host’s workspace automatically saves the draft under Meetings → select the meeting → Artifacts. Closing a card leaves the saved copy in place.
 - The file preview shows its title and status. Draft becomes Sent after successful delivery or Created after successful creation. An ambiguous mail response is marked Unconfirmed. Check your mailbox before trying again. Email, message, task and event cards use document snapshots. Editing a snapshot does not send, reschedule or update the original. Documents, notes, presentations, sheets and charts use their own editors. Scout’s chat reports also save as sheets and charts. A standalone call without a meeting entry saves files in the workspace until the room is associated with a meeting.
 - Ask for a task, event, document, note, spreadsheet, presentation, chart or meeting message. Quoted names become titles. Review the inline card. A task can use a new or existing folder. An event uses local time and saves guests without emailing invitations. A chart counts decisions and actions by speaker. A spreadsheet lists the extracted entries. Presentations use one slide per line after the cover. Message sends to the current meeting as the host. Only the host gets the draft, but the original @Scout request is shared in chat.
 - Use Recap → Continue in Scout and select a destination. Tasks, calendar and mail open editable forms. Mail requires a connected account. Create document saves local content when clicked. The Scout draft is unsent. Recap is tab session data with manual export.
+
+## Review and permissions
+
+Type `@Scout` or `@Briq` in meeting chat. For voice, invite Scout and say “Hey Scout” or “Hey Briq” with speech sharing enabled. Other participants can hear spoken requests. Captions and recordings can also contain them. Type sensitive requests privately.
+
+| Example | What happens after review |
+| --- | --- |
+| Show the dashboard | The Home dashboard opens for you. A named dashboard must identify one chart or spreadsheet. |
+| Open Calls and Meetings | Calls opens the CRM call list. Meetings opens the meeting hub. You can preview up to four views. |
+| Search CRM for Noah | Scout uses the same navigation controls as fullscreen Call. Search results stay in the preview. |
+| Present Home | Preview the page first. Choose **Present…** and select the surface the room should see. Check for sensitive information before sharing. |
+| Privately create a folder then make a note | Your workspace opens the normal Scout composer with the request ready for review. You can include meeting context. Send to start, then use your normal approval settings. Minimize to keep the chat open. |
+| Describe my camera | Scout attaches one still from your active camera to a private draft. “Describe my screen” opens the browser picker and releases the capture after one image. |
+| Mute Maya, admit Nora, lock meeting, start transcription | Each command requires a host review. Names must match a single participant. Existing room rules still apply. |
+| Call Marta | A host reviews a matching direct conversation and confirms a Briq invitation to the current meeting. This does not dial a phone number. |
+| Create a new meeting | Reserve a new room and choose whether to open its lobby. Your existing call stays connected. |
+
+The meeting service directs reviews to the requester. Each token can be used once, expires after a minute and is scoped to the participant and Scout session. The service rechecks host status and voice permissions. The client verifies the reviewed participant list again. The room server enforces host permissions on the actual controls.
 
 ## Boundaries
 
 The participant uses shared chat, notes and consented caption events. It synthesizes one clip per spoken turn. A persistent macOS worker warms up on server start. Slow synthesis falls back to the browser after 1.6 seconds for short replies or 3.5 seconds above 100 characters. The timeout excludes recognition, question answering, audio device startup and transport. Voice quality depends on the platform. The service does not provide full-duplex audio streaming.
 
-The preview uses local extraction without a model key. An optional MEETING_SCOUT_KEY enables the existing meeting Q&A provider for active Scout and provider transcription where supported. That sends meeting data to the provider. Tests use fixtures and never require a key. This is separate from full workspace intelligence. Automated tests use fake media devices and simulated recognition results. They establish software playback, not physical audibility or live recognition accuracy.
+Without a key, meeting answers use local calculations and extracts. The optional `MEETING_SCOUT_KEY` enables model answers and provider transcription in the preview. This sends shared data to the provider. The hosted meeting process uses its own provider credentials and `SYNCHRONOUS_MODELS` list. A configured `SYNCHRONOUS_MEETING_ASK_MODEL` overrides that list on the meeting server. Align provider access and model configuration with the workspace for comparable automatic routing.
+
+Public answers use the shared Scout handler with tools disabled. Each speaker has a separate history of up to four exchanges. Removing Scout or leaving clears this follow-up history. Room chat, transcripts and archived materials have their own retention. Private tools need a signed-in, same-origin workspace. Private chat history follows normal Scout settings. Automated tests use simulated recognition, model responses and media devices. A real meeting is needed to evaluate microphone recognition, device prompts and audio quality.
 
 ## Tests
 
 Set CHROME_PATH to the Chrome executable and run each test separately with Node. For screenshot captures, set SHOTS to an existing directory. In capture mode the test holds one reply for the Thinking view. Run without SHOTS for timings.
 
+- tests/meeting-scout-commands.mjs checks shared routing, speaker separation, overlapping captions, one-use approvals and revocation.
+- tests/meeting-scout-parity.cjs opens separate host and guest profiles with synthetic media. It checks private previews, presentation, admission, moderation, private task completion, camera review, invitation handling, removal during capture and split-view Chat. Outbound invitations use a fixture.
 - tests/participant-service.mjs covers room permissions, revocation, long discussions, interruptions and the model adapter.
 - tests/participant-voice.mjs measures warm and cold synthesis on macOS.
 - tests/participant-plan.mjs checks organizer authorization and persistence.

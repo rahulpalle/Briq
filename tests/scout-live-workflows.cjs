@@ -73,14 +73,16 @@ async function test(){
       assert.deepEqual(await shown(),names);
     };
     const names=await page.evaluate(()=>scoutLiveViews.names);
-    assert.equal(names.length,32);
+    assert.equal(names.length,33);
+    assert.ok(names.includes('Calls'));
+    assert.deepEqual(await page.evaluate(()=>scoutLiveViews.params('Calls')),{view:'CRM',crmKind:'call'});
     for(let i=0;i<names.length;i+=4){
       await show(names.slice(i,i+4));
       await page.waitForFunction(()=>[...document.querySelectorAll('.scout-live iframe:not([hidden])')].every(f=>
         f.contentDocument?.readyState==='complete' && f.contentWindow.tabNavigationController && f.contentDocument.body.innerText.trim()));
       assert.equal(page.url(),parent);
     }
-    console.log('PASS all 32 native destinations opened in groups of four');
+    console.log('PASS all 33 native destinations opened in groups of up to four');
     await show(['Mail','CRM','Calendar','Tasks']);
     await pane('CRM').locator('.crm-entry').first().waitFor();
     await once('Search CRM for Noah','Search applied in CRM',true);

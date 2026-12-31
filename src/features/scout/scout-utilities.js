@@ -2324,6 +2324,44 @@ const scoutUtilities=(()=>{
     if(question?.role==='user' && reply?.role==='assistant')
       return followUp(prompt,reply.content,question.content);
   }
-  return {answer,followUp,concise,answerTurn};
+  function routeOptions(model,options,complex,reasoningLevelsByModel,busyUntil=new Map()){
+    const provider=id=>/^claude-/.test(id)?'anthropic':/^gemini-/.test(id)?'google':
+      /^(?:gpt-|o[134](?:-|$))/.test(id)?'openai':null;
+    const family=provider(model);
+    if(!family)return [model];
+    options=options.filter(id=>provider(id)===family);
+    const capacity=id=>/-(?:mini|nano|flash)(?:-|$)/.test(id)?0:
+      /-(?:opus|pro)(?:-|$)/.test(id)||reasoningLevelsByModel[id]?.includes('xhigh')?2:1;
+    const ready=options.filter(id=>!(busyUntil.get(id)>Date.now()));
+    if(!ready.length)return [model];
+    return complex?ready.sort((a,b)=>capacity(b)-capacity(a)):ready.sort((a,b)=>capacity(a)-capacity(b));
+  }
+
+  // Route by the work requested, including dictated numbers and corrections.
+  // Keep this pure so a call or a queued prompt cannot inherit the composer's files.
+  function scoutNeedsReasoning(prompt,count=0) {
+    if(prompt.length>1800 || count>=3)return true;
+    const quantitative=/\b(?:how (?:many|much|long|old|fast|far)|what (?:date|percent|fraction)|calculate|total|average|probability|ratio|perimeter|discount|remainder|velocity|distance|acceleration|increase|decrease|per (?:hour|second|minute))\b/i.test(prompt);
+    if(quantitative && (prompt.match(/\d+(?:[.,]\d+)*|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|half|quarter|twice|dozen)\b/gi)||[]).length>=2)return true;
+    return /\b(?:trace|predict|find|what|fix|test|optimi[sz]e|review|explain|rewrite|port|why)\b[\s\S]*\b(?:output|return value|exception|code|runtime|stack trace|unit tests?|race condition|python|javascript|typescript|sql|[a-z]+ function|regression|compile|returns?|prints?|throws?)\b/i.test(prompt) ||
+      /(?:\x60{3}(?:js|py|ts|sql|java|rust|go|c\+\+)|(?:^|\n)\s*(?:def|function)\s+\w+\s*\()/i.test(prompt) ||
+      /\b(?:evaluate|compare|contrast|analy[sz]e|explain|infer|weigh|identify)\b[\s\S]*\b(?:evidence|mechanisms?|causes?|consequences|trade[- ]?offs?|alternatives|hypothes[ie]s|scenarios|conflicting|uncertainty|risks?)\b/i.test(prompt) ||
+      /\b(?:verify|test|check|validate)\b[\s\S]*\b(?:fix|repair|revise|correct|retry|rerun)\b|\b(?:fix|repair|revise|correct)\b[\s\S]*\b(?:verify|test|validate|rerun)\b/i.test(prompt) ||
+      /\b(?:prove|derive|solve|refactor|implement|algorithm|complexity|differential equation|probability|physics|chemistry|historical|history of|explain why)\b/i.test(prompt) ||
+      /\b(deep research|in depth|board (?:pack|meeting)|independent review|due diligence|thoroughly|comprehensive|multi-step|reconcile|audit|debug|root cause|sensitivity analysis|forecast scenarios|cross-check)\b/i.test(prompt) ||
+      (prompt.match(/\b(?:compare|analy[sz]e|calculate|extract|draft|build|create|schedule|verify|summari[sz]e|update|review)\b/gi)||[]).length>=3;
+  }
+
+  function turnRoute(prompt,attachmentCount=0,prior){
+    const continuation=prior && prompt.length<=320 &&
+      /^(?:(?:please|actually|wait|okay|ok|so|no)[,. ]+)*(?:(?:do|run|try|calculate|use|check|revise|verify|recalculate|explain|compare|test) (?:it|this|that|those|them|the same|again|instead)|(?:and |now )?(?:what (?:if|about)|how about)|(?:now )?(?:redo|recalculate|recompute|recheck|rerun)|why (?:is that|did that)|same (?:thing|calculation)|(?:now |but )?(?:use|with|assuming|change)\b.*\binstead)\b/i.test(prompt);
+    const complex=scoutNeedsReasoning(prompt,attachmentCount) || Boolean(continuation && scoutNeedsReasoning(prior));
+    let index;
+    if(complex)index=2;
+    else if(!prompt.trim() || prompt.length>200 || attachmentCount || /\b(analy[sz]e|compare|research|plan|review|create|schedule|build|edit|convert|summari[sz]e)\b/i.test(prompt))index=1;
+    else index=0;
+    return {complex,index,reasoningEffort:['low','medium','high'][index]};
+  }
+  return {answer,followUp,concise,answerTurn,turnRoute,routeOptions};
 })();
 if(typeof module!=='undefined' && module.exports)module.exports=scoutUtilities;

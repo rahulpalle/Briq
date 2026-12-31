@@ -403,20 +403,20 @@ async function updateCamera(){
   if(source)local.addTrack(effect?.track || source);
   await broadcastTrack('video');await syncState();
 }
-async function toggleCamera(change){
+async function toggleCamera(change,allowed=()=>true){
   if(rawCamera && !change)stopCamera();
   else{
     const id=byId('cameras').value,version=cameraVersion;
     const stream=await navigator.mediaDevices.getUserMedia({video:id?{deviceId:{exact:id}}:true});
     const track=stream.getVideoTracks()[0];
-    if(version!==cameraVersion){track.stop();return;}
+    if(version!==cameraVersion||!allowed()){track.stop();return;}
     stopCamera();rawCamera=track;
     track.onended=()=>{if(rawCamera===track)toggleCamera(false).catch(e=>say(e.message));};
   }
   await updateCamera();await refreshDevices();
 }
-async function toggleDevice(kind,change=false) {
-  if(kind==='video')return toggleCamera(change);
+async function toggleDevice(kind,change=false,allowed=()=>true) {
+  if(kind==='video')return toggleCamera(change,allowed);
   const old = localTrack(kind);
   if (!old || change) {
     const media = navigator.mediaDevices;
@@ -424,7 +424,7 @@ async function toggleDevice(kind,change=false) {
     const select = byId(kind === 'audio' ? 'mics' : 'cameras'), before = generation;
     const chosen=kind==='audio' ? microphoneConstraints() : (select.value ? {deviceId:{exact:select.value}} : true);
     const stream = await media.getUserMedia({[kind]:chosen});
-    if (generation !== before) { stream.getTracks().forEach(t => t.stop()); return; }
+    if (generation !== before||!allowed()) { stream.getTracks().forEach(t => t.stop()); return; }
     const track = stream.getTracks()[0]; local.addTrack(track);
     track.onended = async () => { local.removeTrack(track); try { await broadcastTrack(kind); await syncState(); } catch(e) { say(e.message); } };
   }
@@ -437,16 +437,19 @@ async function toggleDevice(kind,change=false) {
     maybeStartCaptions();
   }
 }
-async function toggleScreen(surface) {
+async function toggleScreen(surface,allowed=()=>true,onStart) {
   if (sharing) { sharing.stop(); sharing = null; }
   else {
     if (!navigator.mediaDevices?.getDisplayMedia) throw Error('Screen sharing is unavailable in this browser.');
     const before = generation;
     const capture = await navigator.mediaDevices.getDisplayMedia({video:surface?{displaySurface:surface}:true});
-    if (generation !== before) { capture.getTracks().forEach(t => t.stop()); return; }
+    if (generation !== before || sharing || !allowed()) { capture.getTracks().forEach(t => t.stop()); return; }
     sharing = capture.getVideoTracks()[0];
+    onStart?.(sharing);
     sharing.onended = () => { if (sharing) toggleScreen().catch(e => say(e.message)); };
   }
+  const present=document.querySelector('.ms-preview .ms-present');
+  if(present)present.textContent=sharing?'Stop presenting':'Present…';
   await broadcastTrack('video'); await syncState();
 }
 function updateSpeechPreferences() {
@@ -1325,6 +1328,7 @@ function roomControls(info) {
     say('Scout is taking notes. Turn caption sharing on to include your speech in AI notes.');
   }
   roomInfo = info;
+  window.roomScout?.permissionsChanged?.();
   const host = Boolean(session && info.host === session.id);
   const access=byId('meeting-access-status');
   access.hidden=!session;
@@ -1353,21 +1357,22 @@ function roomControls(info) {
   renderTranscriptControls();
   people();
 }
-async function toggleRecording() {
+async function toggleRecording(allowed=()=>true) {
   if(recordingStarted)return recordingStarted;
   if(recording || pendingRecording){await saveStoppedRecording();return;}
   if(!session)return;
-  recordingStarted=startRecording(session).finally(()=>{recordingStarted=null;});
+  recordingStarted=startRecording(session,allowed).finally(()=>{recordingStarted=null;});
   return recordingStarted;
 }
-async function startRecording(owner) {
-  let stopped;
+async function startRecording(owner,allowed) {
+  let stopped,discard=false;
   recordingStopped=new Promise(resolve=>{stopped=resolve;});
   try {
     recording = await captureMeeting(() => [...byId('tiles').querySelectorAll('.tile')],
       () => [...local.getAudioTracks(), ...(window.roomScout?.tracks()||[]), ...[...peers.values()].flatMap(peer => peer.tile.querySelector('video').srcObject?.getAudioTracks() || [])],
       (blob,picture) => {
         recording = null;
+        if(discard){stopped();recordingStopped=null;return;}
         if(session===owner && blob && owner.archiveEnabled){
           pendingRecording={owner,blob,picture,id:crypto.randomUUID(),offset:0};
         }else if(session===owner)request('recording',{enabled:false}).catch(e=>say(e.message));
@@ -1375,7 +1380,7 @@ async function startRecording(owner) {
         recordingStopped=null;
         say(blob ? 'Recording ready to download.' : 'No recording data was captured.');
       });
-    if(session!==owner){recording.stop();return;}
+    if(session!==owner||!allowed()){discard=true;recording.stop();return;}
     const result=await request('recording',{enabled:true},owner);
     if(session===owner && result.room)roomControls(result.room);
   } catch(error) {
@@ -1679,7 +1684,9 @@ transcriptButton.id='transcript-button';
 transcriptButton.setAttribute('aria-pressed','false');
 control('notes','Meeting notes',() => panel('notes'),'room-controls').id = 'notes-button';
 control('assets','Assets',() => panel('assets'),'room-controls').id = 'assets-button';
+let scoutWaitingGuests=[];
 function renderWaitingRoom(guests){
+  scoutWaitingGuests=guests;
   const list=byId('waiting-list'),door=byId('lobby-mode');
   list.replaceChildren();
   if(guests.length)door.dataset.waiting=guests.length;
@@ -2029,7 +2036,7 @@ byId('meeting-conversation-tabs').onkeydown=event=>{
   if(selectedPanel!==next)panel(next);
   byId('meeting-'+next+'-tab').focus();
 };
-const meetingScoutMentionToken=/(^|[\s])@scout(?![a-z0-9_-]|\.[a-z0-9])/i;
+const meetingScoutMentionToken=/(^|\s)@(?:scout|briq)(?![a-z0-9_-]|\.[a-z0-9])/i;
 let meetingScoutHistory=[], meetingScoutBusy=false, meetingScoutPending=null;
 function meetingScoutContext(){
   if(!session)return null;
@@ -2060,7 +2067,7 @@ function meetingScoutParts(value){
   const match=meetingScoutMentionToken.exec(text);
   if(!match)return null;
   const start=match.index+(match[1]?match[1].length:0);
-  let end=start+6;
+  let end=match.index+match[0].length;
   if(text[end]===' ')end+=1;
   return {rest:text.slice(0,start)+text.slice(end)};
 }
@@ -2198,6 +2205,10 @@ function takeMeetingScoutAsk(field){
   if(!field._scoutMention)return false;
   const question=String(field.value || '').trim();
   if(!question)return true;
+  if(/\b(?:privately|private chat|private scout|in my workspace)\b/i.test(question)&&(!session?.scoutControls||!window.roomScout)){
+    say('Private Scout is unavailable in this room. Your message has not been shared.');
+    return true;
+  }
   if(meetingScoutBusy&&!window.roomScout?.isInvite(question))return true;
   clearMeetingScoutMention(field,true);
   if(!window.roomScout?.mention(question))void beginMeetingScoutAsk(question,crypto.randomUUID());

@@ -91,3 +91,23 @@ html[data-theme=light] .ms-field input{color-scheme:light}
 .ms-invites .ms-contact:disabled{opacity:.55}
 .ms-invites svg,#people .ms-add svg{width:20px;height:20px;flex:none}
 #messages .ms-card .ms-save[hidden]{display:none}
+
+/* Permission review and private workspace stay separate from the shared chat. */
+.ms-control .ms-hint{overflow-wrap:anywhere;white-space:pre-wrap;max-height:40dvh;overflow:auto}
+.ms-context{display:flex;align-items:center;gap:10px;padding:12px 0;font-size:14px;line-height:1.4}
+.ms-context input{flex:none;width:17px;height:17px}
+.ms-preview{position:fixed;inset:4dvh 4vw 96px;z-index:92;display:flex;flex-direction:column;background:var(--raised);color:var(--text);border:1px solid var(--line);box-shadow:0 12px 65px #0004;border-radius:18px;overflow:hidden}
+.ms-preview-bar{display:flex;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.ms-preview-bar strong{flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:14px}
+.ms-preview-bar button{flex:none;padding:8px 12px;border-radius:18px;background:var(--bg);color:inherit;border:1px solid var(--line);font-size:13px}
+.ms-preview-body{display:grid;flex:1;min-height:0;grid-auto-rows:minmax(0,1fr);grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+.ms-preview-body[data-count="1"]{grid-template-columns:minmax(0,1fr)}
+.ms-preview-body iframe{border:0;width:100%;height:100%;min-height:0;min-width:0}
+.ms-preview.ms-mini{inset:12px auto auto 12px;max-width:calc(100vw - 24px)}
+.ms-mini .ms-preview-body,.ms-preview-body iframe[hidden]{display:none}
+@media(max-width:680px){
+  .ms-preview{inset:4px 4px 90px}
+  .ms-preview-body{grid-template-columns:minmax(0,1fr);overflow:auto;grid-auto-rows:minmax(320px,1fr)}
+  .ms-preview-bar{padding:7px;gap:4px}
+  .ms-preview-bar button{padding:7px 9px;font-size:12px}
+}
