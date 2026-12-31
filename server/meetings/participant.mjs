@@ -12,6 +12,17 @@ export function recap(lines){
   return {highlights:format(lines.slice(-5)),decisions:format(lines.filter(e=>decision.test(e.text))),tasks:format(lines.filter(e=>task.test(e.text)&&!e.text.trim().endsWith('?')))};
 }
 export function participantService({broadcast,deliver,shareEntry,apiKey,askModel,transcribeFetch,voice}){
+  // Generate one room-scoped reply. Local meeting previews supply their own voice.
+  if(!voice&&apiKey&&transcribeFetch)voice=async(text,signal)=>{
+    const res=await transcribeFetch('https://api.openai.com/v1/audio/speech',{
+      method:'POST',headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
+      body:JSON.stringify({model:'gpt-4o-mini-tts',voice:'alloy',input:text,response_format:'wav'}),
+      signal:AbortSignal.any([signal,AbortSignal.timeout(9000)])
+    });
+    if(!res.ok)return;
+    const wav=Buffer.from(await res.arrayBuffer());
+    if(wav.length>44&&wav.toString('ascii',0,4)==='RIFF'&&wav.toString('ascii',8,12)==='WAVE')return wav;
+  };
   const rooms=new WeakMap();
   function state(room){
     const s=rooms.get(room);

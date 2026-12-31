@@ -215,13 +215,14 @@ window.roomScout=(()=>{
     stopAudio();
     const v=version;
     const done=()=>{if(v===version)stopAudio();};
-    const retry=()=>{if(v===version)notify('Scout audio paused.',button('Play reply',()=>{toast.hidden=true;return play(event);}));};
+    const retry=()=>{if(v===version)notify('Scout audio paused.',button('Play reply',()=>{toast.hidden=true;if(v===version){speakingContext?.resume().catch(()=>{});return play(event);}}));};
     if(event.wav){
       try{
         const response=await meetingResponse('participant/'+event.token,session);
         const blob=await response.blob();
         if(v!==version)return;
         const ctx=speakingContext;
+        if(ctx?.state==='suspended')void ctx.resume().catch(()=>{});
         if(ctx?.state==='running'&&!byId('speakers').value){
           const decoded=await ctx.decodeAudioData(await blob.arrayBuffer());
           if(v!==version)return;

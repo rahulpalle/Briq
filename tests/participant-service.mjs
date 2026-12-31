@@ -134,3 +134,23 @@ console.log('PASS shared Scout calculations, previous-speaker isolation, spoken 
   assert.ok(change({...late,room:{chat:[]}},'edit',{fields:{body:'wrong room'}}).error);
   console.log('PASS shared edits, private field rejection, stale and duplicate submits, guest action and room isolation');
 }
+
+{
+  const replies=[],requests=[];
+  const hosted=participantService({apiKey:'fixture',broadcast:(_,__,event)=>replies.push(event),
+    shareEntry:(room,key,limit,e)=>room.chat.push(e),transcribeFetch:async(url,init)=>{
+      assert.equal(url,'https://api.openai.com/v1/audio/speech');
+      requests.push(JSON.parse(init.body));
+      return new Response('RIFFxxxxWAVE'+'x'.repeat(50));
+    }});
+  const {id}=hosted.command(h,{op:'invite'}).value;
+  hosted.caption(g,{type:'caption',text:'Hey Scout, what is 12 times 3?',at:Date.now()},{participant:id});
+  await delay(1100);
+  const audio=replies.find(e=>e.type==='scout-audio');
+  assert.equal(audio.wav,true);
+  assert.equal(hosted.audio(room,audio.token).length,62);
+  assert.deepEqual(requests.map(r=>r.input),['36']);
+  hosted.command(h,{op:'mute',id,enabled:true});
+  assert.ok(!hosted.audio(room,audio.token));
+  console.log('PASS hosted voice generates one shared clip and revokes it on mute');
+}
