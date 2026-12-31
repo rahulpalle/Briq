@@ -1,3 +1,11 @@
+// Only project results that have already passed the original read checks.
+// Do not send provider ids, OAuth state or raw service responses to a pane.
+function scoutCallPreview(request,title,items,note,workspace=false){
+  const live=request.submission?.voice?.live;
+  if(!live?.step || request.signal.aborted || request.thread?.agentRun)return;
+  live.step('preview',{title,items,note,workspace});
+}
+
 // Discover capabilities, never content, from the signed-in user's live status.
 // A folder, selection or restricted run still needs explicitly attached apps.
 async function scoutDiscoverApps(sources,request,automatic){
@@ -87,6 +95,8 @@ async function scoutAccountAnswer(prompt,scope,request){
     scoutCheckReading(request);
     if(request.discoveryFailed&&!extra.length)throw Error('I couldn’t verify account connections. Try again.');
     const names=[...scoutConnectionNames(apps,request),...extra.map(app=>scoutSourceText(app.name)+(app.name===app.service?'':' ('+app.service+')'))];
+    scoutCallPreview(request,'Connected accounts',names.map(name=>({name})),
+      request.discoveryFailed||request.dataDiscoveryFailed?'Some connections could not be verified.':undefined);
     if(request.discoveryFailed||request.dataDiscoveryFailed)return (names.length?'I can check '+names.join(', ')+'. ':'')+'I couldn’t verify all account connections.';
     return names.length?'Connected accounts I can check here include **'+names.join('**, **')+'**.':'I found no connected mail, calendar, file or note accounts.';
   }
@@ -273,6 +283,8 @@ async function scoutFileConnector(action,request){
   await scoutApprove(request,(importing?'Save a new copy of “'+name+'” in Briq':'Read “'+name+'” with Scout')+' from '+(result.account || provider)+'?',importing?'Import copy':'Read file',{allowAuto:true});
   if(importing)scoutCheckRequest(request);
   else scoutCheckReading(request);
+  if(!pluginAccounts[provider]?.connected || pluginAccounts[provider].email!==result.account)
+    throw Error('The account changed. Search again before opening the file.');
   if(provider==='notion'){
     const table=item.kind==='database';
     const data=await notionRequest((table?'table':'content')+'?id='+encodeURIComponent(item.id),undefined,request.signal);
@@ -286,8 +298,8 @@ async function scoutFileConnector(action,request){
     const {html}=await oneNoteRequest('content?id='+encodeURIComponent(item.id),undefined,request.signal);
     const template=document.createElement('template');
     template.innerHTML=html;
-    const text=template.content.textContent.trim().slice(0,12000);
-    if(!importing)return {name,text};
+    const content=template.content.textContent.trim(),text=content.slice(0,12000);
+    if(!importing)return {name,text,truncated:content.length>text.length};
     const plan=await request.execute([{action:'create_note',name,text,destination:''}]);
     return {message:plan.text,file:scoutStoredFile(plan.links[0].id)};
   }
@@ -297,9 +309,11 @@ async function scoutFileConnector(action,request){
   if(!Object.hasOwn(officeExtensions,ext))throw Error('Choose an Office document supported by this drive.');
   const bytes=await response.blob(),type=officeExtensions[ext];
   if(!importing){
-    const text=type==='Sheet'?await scoutWorkbookExcerpt(bytes):(await officeContext(bytes,type)).officeExcerpt;
+    const inCall=!!request.submission?.voice?.live;
+    const text=type==='Sheet'?await scoutWorkbookExcerpt(bytes,inCall):(await officeContext(bytes,type)).officeExcerpt;
     if(!text)throw Error('No readable text was found in the file.');
-    return {name,text:text.slice(0,12000)};
+    return {name,text:text.slice(0,12000),truncated:text.length>12000,
+      previewBook:inCall && type==='Sheet' && bytes.size<=24*1024*1024?bytes:undefined};
   }
   const parent=request.destination;
   if(parent && !files.some(f=>f.id===parent && !f.trash && isContainer(f)))throw Error('Choose a current destination folder.');
@@ -323,8 +337,11 @@ async function scoutPluginDirectory({operation,query},request){
   const exact=pluginApps.filter(app=>app.name.toLowerCase()===term);
   if(operation==='search'){
     const results=exact.length?exact:pluginApps.filter(app=>[app.name,app.group,app.description].some(v=>v?.toLowerCase().includes(term)));
-    return results.slice(0,20).map(({name,description})=>({name,description,
-      connector:fileConnectors.get(name)?.account || pluginAccountKeys.get(name) || 'shortcut only'}));
+    if(request.submission?.voice?.live)
+      scoutCallPreview(request,'Plugin directory',results.map(app=>({name:app.name,text:app.description+' · '+pluginStatus(app)})));
+    return results.slice(0,20).map(app=>({name:app.name,description:app.description,
+      connector:fileConnectors.get(app.name)?.account || pluginAccountKeys.get(app.name) ||
+        (pluginServers.isServer(app)?'self-hosted server in Briq':pluginTransferLabel(app) || 'shortcut only')}));
   }
   scoutCheckRequest(request);
   if(exact.length!==1)throw Error('Use the exact name of a single plugin.');
@@ -334,7 +351,12 @@ async function scoutPluginDirectory({operation,query},request){
   await scoutApprove(request,label+' for “'+app.name+'” in Briq? This does not change access to your external account.',label);
   scoutCheckRequest(request);
   const owner=scoutHost();
+  const live=request.submission?.voice?.live;
   if(operation==='details'){
+    if(live){
+      live.step('catalog',{name:app.name});
+      return {requested:app.name};
+    }
     owner.openPluginDetail(app);
     return {opened:app.name};
   }
@@ -346,6 +368,7 @@ async function scoutPluginDirectory({operation,query},request){
     throw Error('Could not confirm the shortcut change.');
   request.applied=true;
   request.notificationTarget={type:'Plugin',plugin:app.name};
+  live?.step('catalog',{name:app.name});
   return {name:app.name,shortcut:add};
 }
 
@@ -542,5 +565,6 @@ async function scoutReferenceAnswer(prompt,request,scope,model,last){
       }catch{scoutCheckReading(request);replies.push('I couldn’t verify the data from '+label+'. Check its access or try again later.');}
     }
   }
+  if(replies.length)scoutCallPreview(request,'Connected apps',replies.map(text=>({text:text.replaceAll('**','')})));
   return replies.join('\n\n');
 }

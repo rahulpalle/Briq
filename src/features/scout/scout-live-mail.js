@@ -103,7 +103,8 @@ function scoutMailIntent(input,open){
     // Leave generative writing to the conversational agent.
     if(!m[2] || m[3])return {kind:'compose',to:m[1],subject:m[2],body:m[3] && m[3]+text.slice(cmd.length)};
   }
-  if((open || mail) && (m=/^(?:search(?: for)?|find|look for|show(?: me)?)(?: (?:in |my |the )*(?:inbox|mail|emails?|messages?))? (?:for |from |about |containing |with )(.+)$/i.exec(cmd)))return {kind:'search',term:m[1]};
+  if((open || mail) && (m=/^(?:search(?: for)?|find|look for|show(?: me)?)(?: (?:in |my |the )*(inbox|mail|emails?|messages?))? (?:for |from |about |containing |with )(.+)$/i.exec(cmd)))
+    return {kind:'search',term:m[2],...(/^inbox$/i.test(m[1])?{folder:'inbox'}:{})};
   if(open && (m=/^(?:search(?: for)?|find) (.+)$/i.exec(cmd)))return {kind:'search',term:m[1]};
   if(open && /^(?:clear (?:the )?(?:search|filters?)|refresh(?: the)?(?: inbox| mail)?|show all(?: messages| emails)?)$/i.test(cmd))return {kind:'search',term:''};
   if(open && (m=/^sort(?: by)? (subject|newest|date|subject descending)$/i.exec(cmd)))return {kind:'sort',sort:/descending/i.test(cmd)?2:/subject/i.test(cmd)?1:0};
@@ -145,7 +146,7 @@ function scoutCallMailRead(part,focus){
   if(intent?.kind==='folder' && intent.folder!=='tags')return intent;
 }
 
-window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hidePanel,stopSpeaking,say,status}){
+window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,reduced,hidePanel,stopSpeaking,say,status}){
   const stage=dialog.querySelector('.voice-stage');
   const make=(tag,cls,label)=>{
     const el=document.createElement(tag);
@@ -192,7 +193,7 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
     confirm.hidden=true;
     summary.textContent='';
   }
-  const views=scoutLiveViews.create({dialog,surface,stage,pointer,closeButton,signal,
+  const views=scoutLiveViews.create({dialog,surface,stage,pointer,closeButton,signal,showFileMode,
     change:action=>{
       if(!inCall() || chat.status().away || busy || chat.status().decision)return;
       if(dialog.dataset.view==='Minimize')showReview();
@@ -212,7 +213,8 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
     },
     discarded:name=>{if(name==='Mail'){frame=null;position=mentioned=null;}}
   });
-  const workflow=scoutLiveWorkflows.create({views,point,status,signal,mailRead:scoutCallMailRead,openMail:chainMail,canRead:()=>canRead() && !chat.status().away});
+  const workflow=scoutLiveWorkflows.create({views,point,status,signal,mailRead:scoutCallMailRead,openMail:chainMail,
+    presented:()=>dialog.dispatchEvent(new Event('scout-output-shown')),canRead:()=>canRead() && !chat.status().away});
   function close(discard=false){
     ++turn;
     workflow.reset();
@@ -853,5 +855,12 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
     if(dialog.dataset.view==='Minimize')invalidate();
     if(views.open)views.resize();
   }
-  return {route,stop,snapshot,close,sync,suspend,resume,resize,rememberMail,get open(){return views.open;}};
+  function showing(reply){
+    const panes=views.displayed.map(name=>views.frame(name)?.contentWindow);
+    const links=reply.links || [];
+    if(!links.every(link=>!link.record && !link.taskId && panes.some(win=>win?.scoutFileContext?.()?.id===link.id)))return false;
+    return links.length>0 || !!reply.id && panes.some(win=>win?.document.querySelector('.scout-output-inline')?.dataset.reply===reply.id);
+  }
+  return {route,stop,snapshot,close,sync,suspend,resume,resize,rememberMail,showing,
+    exitFile:views.exitFile,restoreFile:views.restoreFile,get open(){return views.open;}};
 };

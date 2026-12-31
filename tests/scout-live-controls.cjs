@@ -131,17 +131,23 @@ async function test(){
     await call.locator('.voice-restore').waitFor();
     resume();
     await page.waitForFunction(()=>document.querySelector('.voice-caption').textContent==='Finished.');
-    assert.deepEqual(await visible(),['Calendar']);
+    assert.equal(await call.getAttribute('data-view'),'Miniplayer');
+    assert.deepEqual(await visible(),['Calendar','Tasks']);
     await call.locator('.voice-restore').click();
     await call.locator('.voice-full').click();
     await pane('Calendar').locator('.calendar-controls').waitFor();
     assert.deepEqual(await visible(),['Calendar','Tasks']);
     console.log('PASS selected record, automatic screen choices and background answer');
+    const taskSearch=pane('Tasks').locator('input[placeholder="Search tasks"]');
+    await taskSearch.evaluate(input=>{
+      input.value='Unrelated previous search';input.dispatchEvent(new Event('input',{bubbles:true}));
+    });
     await type('Prepare a project with tasks and a calendar event for the findings');
     await call.locator('.voice-caption').filter({hasText:'QA release'}).waitFor();
     await pane('Tasks').getByText('Share findings',{exact:true}).first().waitFor();
     await pane('Calendar').locator('.fc-list-event:visible').filter({hasText:'Review findings'}).waitFor();
     assert.equal(await filter.inputValue(),'All');
+    assert.equal(await taskSearch.inputValue(),'');
     await type('Show tasks and calendar');
     assert.deepEqual(await visible(),['Calendar','Tasks']);
     assert.equal(await pane('Tasks').locator('.preview-task-row').filter({hasText:'Share findings'}).count(),1);

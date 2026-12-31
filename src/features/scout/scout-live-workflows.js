@@ -13,7 +13,20 @@ const scoutLiveWorkflows=(()=>{
   const sources={calendar:'Calendar',google:'Calendar',microsoft:'Calendar',messages:'Messages',meeting_materials:'Meetings',
     deals:'CRM',people:'CRM',companies:'CRM',calls:'CRM',tasks:'Tasks',issues:'Code',agents:'Bots',simulations:'Simulations'};
   const filePages={Doc:'Docs',Sheet:'Sheets',Slide:'Slides',Drawing:'Drawings',Chart:'Charts',Database:'Databases',
-    Snippet:'Snippets',Note:'Notes',PDF:'PDFs',Form:'Forms',Folder:'Files',Chat:'Chats'};
+    Snippet:'Snippets',Note:'Notes',PDF:'PDFs',Form:'Forms',Folder:'Files',Space:'Space',Chat:'Chats'};
+  // Resolve whole catalog names from Briq's own directory. A shortcut
+  // opens its local detail page, never its external URL or Connect button.
+  function catalogCommand(text){
+    if(typeof pluginApps==='undefined')return;
+    const match=/^(?:open|show|pull up|bring up|display) (?:me )?(?:the |my )?(.+)$/i.exec(text);
+    if(!match)return;
+    const label=match[1];
+    const named=/^(?:plugin|integration|app)(?: (?:called|named))? (.+)$|^(.+?) (?:plugin|integration)$|^(.+?) (?:in|under) (?:my )?plugins$/i.exec(label);
+    const term=clean(named?.[1] || named?.[2] || named?.[3] || label).replace(/^["“](.+)["”]$/,'$1').toLowerCase();
+    if(!named && (identify(term) || /^(gmail|microsoft outlook|google calendar|slack|discord|microsoft teams)$/.test(term)))return;
+    const app=pluginApps.find(a=>a.name.toLowerCase()===term);
+    if(app)return {name:'Plugins',kind:'catalog',term:app.name};
+  }
   const rowSelectors={
     Mail:'.mailbox-row',Tasks:'.preview-task-row',CRM:'.crm-entry',Calls:'.crm-entry',Calendar:'.fc-list-event,.fc-event:not(.fc-list-event)',
     Bots:'.agents-open',Skills:'.agents-open',Triggers:'.agents-open',Automations:'.agents-open',
@@ -27,9 +40,10 @@ const scoutLiveWorkflows=(()=>{
   const nouns=/\b(?:calendar|calender|availability|agenda|events?|appointments?|meetings?|calls|tasks?|to-dos?|crm|contacts?|deals?|sales pipeline|companies|inboxes|inbox|mailbox|mail|emails?|gmail|outlook|shared files|starred files|chat history|chats|activity|trash|bots?|agents?|automations?|triggers?|skills?|messages|docs?|documents?|sheets?|spreadsheets?|slides|presentations?|notes?|files?|folders?|forms?|drawings?|charts?|databases?|snippets?|pdfs?|organizations?|simulations?|scenarios?|plugins?|issues?|(?:home|space|shared|starred|code)(?=[?.!,]*$| (?:app|page|tab|view|and|with|alongside|versus|against)\b))\b/gi;
   // Normalize spoken navigation only. Preserve dictated text and never
   // reinterpret confirmation, delivery, or edit commands.
+  const spokenPreface=/^(?:(?:hey|hi|scout|please|now|ok(?:ay)?)[ ,.!]+|(?:can|could|would|will) (?:you|u) (?:please )?)+/i;
   function normalize(input,displayed=[]){
     const command=clean(input)
-      .replace(/^(?:(?:hey|hi|scout|please|now|ok(?:ay)?)[ ,.!]+|(?:can|could|would|will) (?:you|u) (?:please )?)+/i,'')
+      .replace(spokenPreface,'')
       .replace(/^(?:(?:can|could|may) i see|let me see|let['’]s (?:look at|see)|i (?:want|need) to see|put up|bring up|pull up|display|take me to|switch (?:this )?chat to) /i,'show ')
       .replace(/^(show|open)(?: me)? (?:the |a )?(?:screen|page|view|app) (?:for|with|of|showing) /i,'$1 ')
       .replace(/^(show|open|switch to)(?: me)? (.+?) (?:on (?:my |the |this )?screen|on here|in (?:this|the) call|screen|page|app)(?: too| as well)?[.?!]*$/i,
@@ -73,6 +87,10 @@ const scoutLiveWorkflows=(()=>{
   }
   function infer(input){
     const text=clean(normalize(input)).toLowerCase();
+    // A delivery request can suggest a pane, never a recipient or a send.
+    // Ignore the dictated content, including any page names it contains.
+    if(!noScreens(text) && /^(?:(?:hey )?scout[ ,]+|please |(?:can|could|would|will) (?:you|u) )*(?:send (?:a |an |the )?(?:direct |slack |discord )?(?:text(?: message)?|message|dm) to |(?:dm|text) [\p{L}@])/u.test(text))
+      return ['Messages'];
     if(!/^(?:(?:hey )?scout[ ,]+|please |(?:can|could|would|will) (?:you|u) )*(?:plan|organize|prepare|schedule|book|reschedule|take|check|review|read|look up|go over|go through|show|compare|find|search|list|create|make|add|update|set up|draft|write|summari[sz]e|what|when|which|how many|are there|do i|move|turn|use|build|open|who|where|any|anything|catch me up|brief me|can i|am i|is there|see if|block|remind me|pull up)\b/.test(text) ||
        /\b(?:except|without|do not|don['’]t|never|no screens?|chat only)\b/.test(text) ||
        /^(?:what (?:is|are)|what['’]s) (?:a|an) \w+\??$/.test(text))return [];
@@ -133,6 +151,8 @@ const scoutLiveWorkflows=(()=>{
     const relative=/ (?:in (?:a )?split[- ]?(?:screen|view)|next to it|beside it|alongside it|side by side)$/i.test(s);
     s=s.replace(/ (?:in (?:a )?split[- ]?(?:screen|view)|next to it|beside it|alongside it|side by side)$/i,'');
     s=s.replace(/^(?:click(?: on| into)?|open up) /i,'open ');
+    const plugin=catalogCommand(s);
+    if(plugin)return {...plugin,relative};
     if(/^(?:next|previous)(?: one| item| result)?$/i.test(s))s='open '+s;
     if(/^(?:open|select|highlight|read) /i.test(s) && !/["“]|\b(?:called|named|from|about|titled)\b/i.test(s))
       s=s.replace(/ (?:in here|in this (?:pane|view|call)|here)$/i,'');
@@ -200,7 +220,7 @@ const scoutLiveWorkflows=(()=>{
   const rows=(root,name)=>Array.from(root.querySelectorAll(rowSelectors[name] || '.space-file-name')).filter(visible);
   const wait=ms=>new Promise(done=>setTimeout(done,ms));
   function fail(userNotice){throw Object.assign(Error(userNotice),{userNotice});}
-  function create({views,point,status,canRead,signal,mailRead,openMail}){
+  function create({views,point,status,canRead,signal,mailRead,openMail,presented}){
     let last,selection,failed,controller,revision=0,following,overdue=false;
     const focus=()=>views.active.includes(last)?last:views.displayed[0];
     const cancel=()=>{
@@ -259,6 +279,26 @@ const scoutLiveWorkflows=(()=>{
       const active=views.active;
       if(noScreens(input))return;
       const short=clean(input).replace(/[.!?]+$/,'');
+      // Resolve quoted names before splitting multi-clause instructions.
+      const explicit=short.replace(spokenPreface,'');
+      const exact=catalogCommand(explicit);
+      if(exact)return {views:active.includes('Plugins')?active:['Plugins'],actions:[exact]};
+      // A file can live in a nested folder and be outside every visible
+      // library page. Never guess which duplicate the user meant.
+      const named=/^(?:open|show|pull up) (?:me )?(?:the |my )?(?:(?:workspace )?(file|folder|space) (?:called |named |titled )?(.+)|["“](.+)["”])$/i.exec(explicit);
+      if(named && canRead?.() && typeof files!=='undefined'){
+        const term=clean(named[2] || named[3]).replace(/^["“](.+)["”]$/,'$1');
+        const kind=named[1]?.toLowerCase() || 'file';
+        // Briq stores newly created Spaces as folders. Legacy Space
+        // records can still be present in the same library.
+        const matches=files.filter(f=>!f.trash && !f.assistantChat && isContainer(f)===(kind!=='file') &&
+          f.type!=='Chat' && filePages[f.type] && clean(f.name).toLowerCase()===term.toLowerCase());
+        if(matches.length>1)return {notice:'More than one '+kind+' has that name. Please choose the exact '+kind+'.'};
+        if(matches.length===1){
+          const file=matches[0],name=kind==='space'?'Space':kind==='folder'?'Files':filePages[file.type];
+          return {views:active.includes(name)?active:[name],actions:[{name,kind:isContainer(file)?'container':'item',verb:'open',term,fileId:file.id}]};
+        }
+      }
       if(active.length){
         const alongside=/^(?:put|show|open|bring|move) (?:this|it|that)(?: one| pane| screen)? (?:alongside|beside|next to|with) (.+)$/i.exec(short);
         const also=/^(?:and|also|what about|how about) (.+?)(?: too| as well)?$/i.exec(short);
@@ -354,6 +394,14 @@ const scoutLiveWorkflows=(()=>{
       const explicit=source && (kinds[source] || identify(source));
       const reference=explicit || (references.test(request)?current()?.name || focus():null);
       const pages=targets.length?targets:layout.views;
+      // Keep the user's current comparison in place for ordinary edits.
+      // An explicit request to switch views still takes precedence above.
+      if((!reference || pages.some(page=>Object.values(filePages).includes(page))) &&
+          /^(?:(?:hey )?scout[ ,]+|please |(?:can|could|would|will) (?:you|u) )*(?:create|make|build|add|update|schedule|book|reschedule|send|text|dm)\b/i.test(request)){
+        const combined=unique(pages.length===1?[...views.active,...pages]:[...pages,...views.active]);
+        if(combined.length>4)return {notice:'Up to four views fit at once. Which four should I use?'};
+        return {views:combined,review:true};
+      }
       // Keep an explicit source and any requested panes. If they are all
       // already displayed, a follow-up question should leave the grid intact.
       const keep=reference && views.active.includes(reference) && pages.every(name=>views.active.includes(name));
@@ -393,6 +441,40 @@ const scoutLiveWorkflows=(()=>{
       };
       last=name;
       if(kind==='view')return;
+      if(name==='Plugins'){
+        const win=frame.contentWindow;
+        if(kind==='catalog'){
+          const title=win.scoutOpenPlugin?.(action.term);
+          if(!title || title.textContent!==action.term)fail('I couldn’t open that plugin in Briq.');
+          selection={name,node:title,doc,title:action.term,url:doc.URL,open:true};
+          await point(title,valid,false,frame,false);
+          return 'Showing '+action.term+' in Plugins.';
+        }
+        if(kind==='search')win.scoutOpenPlugin?.();
+      }
+      if(kind==='container' || (kind==='item' && action.verb==='open' && action.term &&
+          !['Chats','Files','Space'].includes(name) && Object.values(filePages).includes(name))){
+        // The list may be covered by the last result. Only an exact,
+        // unique file name can bypass a visible library selection.
+        const matches=files.filter(file=>!file.trash && !file.assistantChat &&
+          (kind==='container'?isContainer(file):filePages[file.type]===name) &&
+          clean(file.name).toLowerCase()===clean(action.term).toLowerCase());
+        if(action.fileId && (matches.length!==1 || matches[0].id!==action.fileId))
+          fail('That file changed. Choose it again.');
+        if(matches.length>1)fail('More than one file has that name. Choose it in '+name+'.');
+        if(matches.length===1){
+          const file=matches[0];
+          const node=kind==='container'?
+            await frame.contentWindow.scoutOpenContainer(file.id,file.name,()=>{valid();return true;}):
+            await frame.contentWindow.scoutShowOutput({fileId:file.id,type:file.type},()=>{valid();return true;});
+          valid();
+          if(!node || (kind!=='container' && frame.contentWindow.scoutFileContext()?.id!==file.id))
+            fail('I couldn’t open that file here. Check '+name+' for an unfinished edit.');
+          selection={name,node,doc,title:file.name,url:doc.URL,open:true};
+          await point(node,valid,false,frame,false);
+          return 'Opened '+file.name+'.';
+        }
+      }
       if(kind==='scroll'){
         const inside=rows(root,name)[0];
         const scrollable=el=>el.scrollHeight>el.clientHeight+1 && /auto|scroll/.test(doc.defaultView.getComputedStyle(el).overflowY);
@@ -576,7 +658,7 @@ const scoutLiveWorkflows=(()=>{
     }
     function follow(input,source){
       // A new user turn, manual input or a closed call invalidates this bridge.
-      // Only transient titles and pane names cross the chat boundary.
+      // Page context is resolved again for each turn and workspace scope.
       failed=null;
       const stamp=++revision;
       const valid=()=>revision===stamp && !signal.aborted && canRead();
@@ -584,12 +666,26 @@ const scoutLiveWorkflows=(()=>{
       const selected=(source || references.test(request))?current():null;
       // Retain only the topic across a date follow-up. Recount on each turn.
       overdue=views.active.includes('Tasks') && (dateFollowUp(input)?overdue:/\b(?:overdue|past due)\b/.test(request));
+      const filePanes=()=>valid()?views.displayed.flatMap(name=>{
+        const owner=views.frame(name)?.contentWindow;
+        const file=owner?.scoutFileContext?.();
+        return file?[{name,owner,...file}]:[];
+      }):[];
+      function editor(id){
+        const open=filePanes().find(f=>f.id===id)?.owner.scoutEditorHere?.();
+        if(open?.routeFile?.id===id)return open;
+      }
       const context=()=>{
         const apps=views.displayed;
         if(!valid() || !apps.length)return;
         const item=selected && current()===selected?{pane:selected.name,title:selected.title}:undefined;
-        return {pageLabel:'Scout call · '+apps.join(', '),liveOverdue:overdue,
-          text:JSON.stringify({visiblePanes:apps,focusedPane:focus(),selectedItem:item})};
+        const shown=filePanes();
+        const sheet=/\b(?:spreadsheet|workbook|worksheet|sheet|cell [a-z]{1,3}\d+|(?:set|change|update) [a-z]{1,3}\d+)\b/i.test(request);
+        const file=(sheet && shown.find(f=>f.name==='Sheets')) || shown.find(f=>f.name===focus()) ||
+          (shown.length===1 && /\b(?:it|this|that|these|the data|chart|graph|plot|rows?|columns?)\b/.test(request)?shown[0]:null);
+        return {pageLabel:'Scout call · '+apps.join(', '),liveOverdue:overdue,fileId:file?.id,worksheet:file?.worksheet,selectedCell:file?.cell,
+          text:JSON.stringify({visiblePanes:apps,focusedPane:focus(),selectedItem:item,
+            openFiles:shown.length?shown.map(({name,id,worksheet,cell})=>({pane:name,id,worksheet,cell})):undefined})};
       };
       function targets(){
         if(!valid())return [];
@@ -599,7 +695,7 @@ const scoutLiveWorkflows=(()=>{
              doc.querySelector('dialog[open]') || name==='Home')return [];
           const owner=frame.contentWindow;
           // Editors and email delivery use their dedicated typed tools.
-          if(owner.scoutEditorHere?.())return [];
+          if(owner.scoutEditorHere?.() || doc.querySelector('.scout-output'))return [];
           const root=doc.querySelector('#workspace-content');
           if(!visible(root))return [];
           return [{name,root,owner,url:doc.URL,frame}];
@@ -637,6 +733,22 @@ const scoutLiveWorkflows=(()=>{
             pending.delete(name);
             if(!pane)continue;
             const {root,doc,frame}=pane;
+            if(data.catalog && name==='Plugins'){
+              const node=frame.contentWindow.scoutOpenPlugin?.(data.catalog);
+              if(node && visible(node)){last=name;presented?.();}
+              continue;
+            }
+            if(data.fileId || data.inline || data.preview){
+              const anchor=await frame.contentWindow.scoutShowOutput?.(data,valid);
+              check();
+              if(anchor && visible(anchor) && views.visible(name) && frame.contentDocument===doc){
+                last=name;
+                selection=null;
+                presented?.();
+                await point(anchor,check,false,frame,false);
+              }
+              continue;
+            }
             let day;
             if(name==='Calendar'){
               const targetDay=/^\d{4}-\d\d-\d\d$/.test(data.day)?data.day:requestedDay;
@@ -660,18 +772,42 @@ const scoutLiveWorkflows=(()=>{
             await wait(125);check();
             const title=clean(data.title).toLowerCase();
             const matches=el=>data.taskId?el.closest('[data-task-id]')?.dataset.taskId===data.taskId:
+              data.roomId?el.dataset.conversationId===data.roomId:
               title && textOf(el).toLowerCase().includes(title);
-            let item=rows(root,name).find(matches);
+            const findItem=()=>{
+              if(data.roomId && data.messageId){
+                const sent=root.querySelector('[data-room="'+CSS.escape(data.roomId)+'"] [data-source-message="'+CSS.escape(data.messageId)+'"]');
+                if(visible(sent))return sent;
+              }
+              return rows(root,name).find(matches);
+            };
+            let item=findItem();
             if(!item && data.taskId && name==='Tasks' && !doc.querySelector('dialog[open],.task-detail-layout')){
+              const search=root.querySelector('input[placeholder="Search tasks"]');
+              if(search?.value && !clean(data.title).toLowerCase().includes(search.value.trim().toLowerCase())){
+                search.value='';
+                search.dispatchEvent(new doc.defaultView.Event('input',{bubbles:true}));
+                item=findItem();
+              }
               // A newly saved task can be hidden by a previous section filter.
               // Switch the list, without changing the chosen account.
               const picker=root.querySelector('.pane-location select[aria-label="Show tasks"]');
-              if(visible(picker) && !['All','Stream'].includes(picker.value)){
+              if(!item && visible(picker) && !['All','Stream'].includes(picker.value)){
                 picker.value='All';
                 picker.dispatchEvent(new doc.defaultView.Event('change',{bubbles:true}));
                 await wait(100);check();
                 item=rows(root,name).find(matches);
               }
+            }
+            // A confirmed write may beat the matching storage event or GET.
+            // Wait only for its rendered row. Never repeat the underlying write.
+            if(data.taskId || data.roomId || (name==='Calendar' && data.day && title)){
+              for(let n=0;!item && n<20;n++){
+                await wait(75);check();
+                if(pending.has(name) || frame.contentDocument!==doc || doc.querySelector('dialog[open]'))break;
+                item=findItem();
+              }
+              if(pending.has(name) || frame.contentDocument!==doc || doc.querySelector('dialog[open]'))continue;
             }
             const dateRow=day && root.querySelector('.fc-list-day[data-date="'+day+'"]');
             const node=item || dateRow || root.querySelector('.pane-name,.agents-bar,.tool-header,h1,h2') || rows(root,name)[0];
@@ -686,8 +822,53 @@ const scoutLiveWorkflows=(()=>{
           if(valid())pending.clear();
         }finally{painting=false;}
       }
+      const revisions=new Map();
+      let preview;
+      function previewSource(id,tab){preview={id,tab};}
+      const handlesFile=file=>!!filePages[file.type] && !['Chat','Folder','Space'].includes(file.type);
+      // A multi-step plan can return a workbook followed by a chart with
+      // the same dataset. Use Briq's normal worksheet link only for an
+      // exact, unambiguous match within the files created by this request.
+      async function linkChart(plan){
+        if(!valid() || /\b(?:snapshot|independent|separate data|unlinked|static)\b/i.test(input))return;
+        const made=plan.files.filter(f=>!f.trash && plan.createdIds.has(f.id));
+        const books=made.filter(f=>f.type==='Sheet');
+        const charts=made.filter(f=>f.type==='Chart' && !scoutStoredFile(f.id) && f.content?.rows?.length);
+        if(books.length!==1 || !charts.length)return;
+        const sheet=books[0];
+        try{
+          const book=await chartWorkbook(sheet,undefined,scoutCallCalculate);
+          if(book.names.length!==1 || !valid())return;
+          const tab=book.names[0],data=chartDataset(book.read(tab));
+          for(const {content} of charts){
+            const source=content.prepBase || content;
+            if(sameScoutValue(data.columns,source.columns) && sameScoutValue(data.rows,source.rows))
+              content.source={sheetId:sheet.id,name:sheet.name,tab,stamp:sheet.officeBlob || String(sheet.updated)};
+          }
+        }catch{} // An incompatible dataset stays a standalone chart.
+      }
+      function saved(file,edit){
+        if(!valid() || !file?.id || !handlesFile(file))return;
+        const name=filePages[file.type];
+        const version=file.officeBlob || file.updated;
+        if(revisions.get(file.id)===version && revisions.has(file.id) && !edit)return;
+        revisions.set(file.id,version);
+        if(edit && name==='Sheets')window.scoutDataChanged?.({app:'Sheets'});
+        pending.set(name,{fileId:file.id,type:file.type,edit});
+        void flush();
+      }
       function step(action,result){
-        if(stamp!==revision || signal.aborted || !result || result.error)return;
+        if(!valid() || !result || result.error)return;
+        if(action==='preview' || action==='catalog'){
+          const page=action==='preview' && result.workspace?'Files':'Plugins';
+          pending.set(page,action==='catalog'?{catalog:result.name}:{preview:result});
+          void flush();
+          return;
+        }
+        if(action==='import_cloud_file' && result.file?.id){
+          const file=scoutStoredFile(result.file.id);
+          if(file && file.type===result.file.type)saved(file);
+        }
         const target=result?.appTarget || result?.notificationTarget;
         const source=action?.source || result?.source;
         const name=sources[source] || (target?.type==='Plugin'?'Plugins':target?.type) ||
@@ -696,8 +877,30 @@ const scoutLiveWorkflows=(()=>{
           if(page!=='Mail' && scoutLiveViews.names.includes(page))pending.set(page,data);
         };
         if(name)add(name,{section:target?.section || ({deals:'deal',people:'person',companies:'company',calls:'call'})[source],
-          day:target?.day,title:result?.items?.[0]?.name || result?.items?.[0]?.title || target?.label});
+          roomId:target?.roomId,messageId:target?.messageId,day:target?.day,
+          title:result?.items?.[0]?.name || result?.items?.[0]?.title || target?.label ||
+            (name==='Calendar' && result?.calendarReceipts?.at(-1)?.title)});
+        if(action==='reply'){
+          for(const link of result.changes || []){
+            if(link.action!=='Removed' && handlesFile(link)){
+              const file=scoutStoredFile(link.id);
+              if(file)saved(file);
+            }
+          }
+          // Display-only answers use the existing safe chat renderer. No
+          // workspace file is created from a preview or from reply text.
+          const kind=result.inlineKind || /^\s*\x60{3}(chart|bar|table)\b/m.exec(result.text)?.[1];
+          if(['chart','bar','table'].includes(kind)){
+            const page=kind==='table'?'Sheets':'Charts';
+            if(!pending.has(page))pending.set(page,{inline:{text:result.text,kind,id:result.id,preview}});
+          }
+        }
         for(const item of Array.isArray(result.outputs)?result.outputs:[]){
+          if(item?.id && handlesFile(item)){
+            const file=scoutStoredFile(item.id);
+            if(file && file.type===item.type)saved(file);
+            continue;
+          }
           if(item?.type==='Folder' && views.active.includes('Tasks'))continue;
           add(filePages[item?.type] || (item?.when?'Calendar':null),{title:item?.name || item?.title,day:typeof item?.when==='string'?item.when.slice(0,10):null});
         }
@@ -712,7 +915,8 @@ const scoutLiveWorkflows=(()=>{
           if(link.taskId || link.showTasks){
             const task=file?.tasks?.find(t=>link.taskId?t.id===link.taskId:plan.createdIds.has(t.id));
             pending.set('Tasks',{title:task?.title,taskId:task?.id});
-          }else if(file)outputs.push({type:file.type,name:file.name});
+          }else if(file && handlesFile(file))saved(file);
+          else if(file)outputs.push({type:file.type,name:file.name});
         }
         step('commit',{outputs});
       }
@@ -721,7 +925,7 @@ const scoutLiveWorkflows=(()=>{
         try{fn(...args);}catch{pending.clear();}
       };
       if(pending.size)void flush();
-      following={get panes(){return !!views.active.length;},context,targets,indicate,
+      following={get panes(){return !!views.active.length;},context,editor,targets,indicate,handlesFile,linkChart,previewSource,saved:visual(saved),
         step:visual(step),committed:visual(committed),flush};
       return following;
     }

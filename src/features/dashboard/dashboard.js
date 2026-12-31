@@ -315,19 +315,54 @@ const workspaceDashboard=(()=>{
     if(!active || !active.root.hidden)return false;
     active.root.hidden=false;active.dialog.classList.add('hub-resting');active.find.focus({preventScroll:true,focusVisible:false});return true;
   }
-  async function reload(){
+  // Call panes share the underlying files but connected widgets have
+  // independent snapshots. Refresh only the affected cards after a save.
+  const affected={
+    Calendar:['Calendar','Scheduled','Meetings','Drafts'],
+    Mail:['Mail','Drafts'],Messages:['Messages'],
+    Files:['Tasks','Review','Deadlines','Recents','Starred','Folders','Chats','Notes','Docs','Sheets','Slides','Drawings','Charts','Forms','PDFs','Databases','Code']
+  };
+  function refresh(key){
+    const state=active;
+    if(!state || !affected[key])return;
+    state.timers??={};
+    clearTimeout(state.timers[key]);
+    state.timers[key]=setTimeout(()=>{
+      if(state!==active)return;
+      if(key==='Files')redrawCards(affected[key]);
+      else void reload(key);
+    },60);
+  }
+  async function reload(only){
+    // The regular reload is also a DOM event listener.
+    if(typeof only!=='string')only=null;
     const state=active;
     if(!state)return;
-    const token=state.token=Symbol();
+    if(!only){
+      state.token=Symbol();
+      state.reads=new Map();
+      state.failures=new Set();
+      state.pending=true;
+      state.events=localRecordsFor('Scheduled').filter(visibleCalendarRecord);
+      draw();
+    }
+    const {token,failures}=state;
     const current=()=>state===active && state.token===token;
-    const failures=state.failures=new Set();
-    state.pending=true;
-    state.events=localRecordsFor('Scheduled').filter(visibleCalendarRecord);
-    draw();
     async function load(key,fetchData,update){
-      try{const data=await fetchData();if(current())update(data);}
-      catch{failures.add(key);}
-      if(current())draw();
+      if(only && only!==key)return;
+      const ticket=Symbol();
+      state.reads.set(key,ticket);
+      const latest=()=>current() && state.reads.get(key)===ticket;
+      try{
+        const data=await fetchData();
+        if(!latest())return;
+        failures.delete(key);
+        update(data);
+      }catch{if(latest())failures.add(key);}
+      if(latest()){
+        if(only)redrawCards(affected[key]);
+        else draw();
+      }
     }
     await Promise.all([
       load('Shared',async()=>{
@@ -342,15 +377,16 @@ const workspaceDashboard=(()=>{
             const {items}=await mailPage(a,folder,'');
             return items.map(item=>({...item,account:a,pinned:pins.some(pin=>pin.id===item.id)}));
           }));
-          if(pages.some(p=>p.status==='rejected'))failures.add(folder==='inbox'?'Mail':'Drafts');
-          return pages.flatMap(p=>p.value||[]).sort((a,b)=>stamp(b.date)-stamp(a.date));
+          return {failed:pages.some(p=>p.status==='rejected'),items:pages.flatMap(p=>p.value||[]).sort((a,b)=>stamp(b.date)-stamp(a.date))};
         }
         const [mail,drafts]=await Promise.all([readFolder('inbox'),readFolder('drafts')]);
         return {boxes,mail,drafts};
       },data=>{accounts=data.boxes;
         sources=new Set(accountChoices().map(([key])=>key).filter(key=>sources.has(key)));
         if(state.accountMenu.panel.matches(':popover-open'))state.accountMenu.refresh();
-        state.mail=data.mail;state.drafts=data.drafts;notify();}),
+        if(data.mail.failed)failures.add('Mail');
+        if(data.drafts.failed)failures.add('Drafts');else failures.delete('Drafts');
+        state.mail=data.mail.items;state.drafts=data.drafts.items;notify();}),
       load('Messages',()=>collabRequest('inbox'),data=>{
         state.rooms=(data.rooms||[]).filter(r=>r.kind!=='board'&&!r.archived&&!r.trash).sort((a,b)=>stamp(b.updated)-stamp(a.updated));
         acknowledgeInbox(currentMessagesWorkspace(),state.rooms);
@@ -359,7 +395,7 @@ const workspaceDashboard=(()=>{
       layout.includes('Usage')&&load('Storage',()=>workspaceStorageSummary(),data=>{state.storage=data;}),
       layout.includes('Usage')&&load('Usage',()=>workspaceUsageSummary(7),data=>{state.usage=data;})
     ]);
-    if(current()){state.pending=false;draw();}
+    if(current() && !only){state.pending=false;draw();}
   }
   function matches(item,day){
     switch(filter){
@@ -425,6 +461,19 @@ const workspaceDashboard=(()=>{
     if(id==='Usage')return openWorkspaceSettings('usage');
     active.visit({name:id,glyph,open:()=>window.showTabRoute(page)});
   }
+  function fillCard(body,id,now){
+    renderWidget(body,id,now);
+    if(!body.childElementCount)body.append(element('p',active.failures.has(id)?'Could not load '+id.toLowerCase():active.pending?'Loading…':filter==='Hub'?({Review:'No tasks to review',Shared:'No shared files yet',Scheduled:'Nothing scheduled'}[id]||'No '+id.toLowerCase()+' yet'):'No matching items','hub-empty'));
+  }
+  function redrawCards(ids){
+    const now=new Date();
+    for(const body of active.grid.querySelectorAll('.hub-content')){
+      if(!ids.includes(body.dataset.card))continue;
+      body.replaceChildren();
+      fillCard(body,body.dataset.card,now);
+    }
+    active.filterWidgets();
+  }
   function draw(){
     if(!active || active.dragging)return;
     const {grid,reorder}=active;
@@ -459,9 +508,9 @@ const workspaceDashboard=(()=>{
         header.append(more,menu);
       }
       const body=element('div','','hub-content');
+      body.dataset.card=id;
       card.append(header,body);grid.append(card);
-      renderWidget(body,id,now);
-      if(!body.childElementCount)body.append(element('p',active.failures.has(id)?'Could not load '+id.toLowerCase():active.pending?'Loading…':filter==='Hub'?({Review:'No tasks to review',Shared:'No shared files yet',Scheduled:'Nothing scheduled'}[id]||'No '+id.toLowerCase()+' yet'):'No matching items','hub-empty'));
+      fillCard(body,id,now);
     }
     active.filterWidgets();
     if(!visible.length)grid.append(button(layout.length?'No matching widgets · Show Hub':'Add a widget',()=>{if(!layout.length)return chooseWidget();filter='Hub';sources.clear();notify();draw();},'hub-empty'));
@@ -688,5 +737,5 @@ const workspaceDashboard=(()=>{
       meter('Credits',Number.isFinite(usage?.credits)?usage.credits.toLocaleString():pending);
     }
   }
-  return {mount,unmount,navigation,shortcuts,search,hideSearch};
+  return {mount,unmount,navigation,shortcuts,search,hideSearch,refresh};
 })();

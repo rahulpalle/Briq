@@ -200,18 +200,20 @@ async function scoutApplyHere(file,edit,request,root){
   }
   return scoutCommitContent(file,{...file,content:scoutPatchContent(file,edit),updated:Date.now()});
 }
-function scoutEditPreview(file,edit){
+function scoutEditPreview(file,edit,inCall=false){
   const change=String(edit.operation || 'edit').replaceAll('_',' ');
   const target=[edit.worksheet,edit.range || edit.startCell || edit.find].filter(Boolean).join(' · ');
   let detail=change[0].toUpperCase()+change.slice(1)+(target?' · '+target:'');
   if(edit.operation==='replace_text')detail='“'+edit.find+'” → “'+edit.text+'”';
+  else if(inCall && edit.operation==='set_formula')detail='Set '+target+' to '+edit.text;
   else if(edit.operation==='append_text')detail='Add “'+edit.text+'”';
   else if(edit.operation==='set_cells' && edit.rows?.length===1 && edit.rows[0].length===1)
     detail='Set '+target+' to “'+edit.rows[0][0]+'”';
   return 'Edit “'+file.name+'”?\n'+detail;
 }
 async function scoutApplyEdit(file,edit,request,root){
-  if(!request.createdIds?.has(file.id))await scoutApproveChange(request,scoutEditPreview(file,edit),file.name);
+  const preview=scoutEditPreview(file,edit,!!request.submission?.voice?.live);
+  if(!request.createdIds?.has(file.id))await scoutApproveChange(request,preview,file.name);
   else scoutCheckRequest(request);
   const owner=scoutOwner(file.id);
   const editor=owner.scoutEditorHere();
@@ -231,9 +233,10 @@ async function scoutApplyEdit(file,edit,request,root){
     (!scoutEditableOfficeFile(updated) && JSON.stringify(saved.content)!==JSON.stringify(updated.content)))
     throw Error('The updated file could not be verified.');
   const receipt=edit.operation==='create_table' && request.tableRange?'I added a table to “'+updated.name+'” ('+request.tableRange+').':'I updated “'+updated.name+'”.';
-  const detail=edit.operation==='create_table'?receipt:scoutEditPreview(file,edit).split('\n').slice(1).join('\n');
+  const detail=edit.operation==='create_table'?receipt:preview.split('\n').slice(1).join('\n');
   if(!writeAssistantMessage(assistantConversation(request.thread.id),'assistant',receipt,{edits:[{before:file,after:saved,detail}],links:[{id:updated.id,name:updated.name}]}))
     throw Error('The file was saved, but the chat receipt could not be saved.');
+  request.submission?.voice?.live?.saved?.(saved,{worksheet:edit.worksheet,range:request.tableRange});
   if(window.betaAccount)await betaFlush();
   return updated;
 }
@@ -1032,8 +1035,10 @@ async function scoutExternal(a,request,included,messageFiles){
 }
 
 // Quoted commands also work without a model connection.
-function scoutLiteralEdit(prompt,file){
-  const text=prompt.trim().replace(/^(?:(?:please|(?:can|could|would) (?:you|u))\s+)+/i,'');
+function scoutLiteralEdit(prompt,file,callSheet){
+  let text=prompt.trim().replace(/^(?:(?:please|(?:can|could|would) (?:you|u))\s+)+/i,'');
+  if(callSheet?.cell && /^[A-Z]{1,3}[1-9]\d*$/.test(callSheet.cell))
+    text=text.replace(/^(set|change|update) (?:this|the selected|that) cell (?=to |= )/i,'$1 '+callSheet.cell+' ');
   const table=/^(?:(?:can|could|would) (?:you|u) )?(?:please )?(?:edit (?:this|the|my|the attached) (?:sheet|spreadsheet|file|workbook) and )?(?:add|insert|create|make) (?:a |an? excel )?table(?: (?:to|in|on|from|using) (?:this|the|my|the attached|the current) (?:sheet|spreadsheet|file|workbook|data))?(?: (?:in |on )?(?:worksheet |tab )?["“]([^"”]+)["”])?(?: (?:for |from |at |using |in )?([a-z]{1,3}\d+:[a-z]{1,3}\d+))?[.!?]*$/i.exec(text);
   if(file.type==='Sheet' && table)return {operation:'create_table',worksheet:table[1] || '',range:table[2] || ''};
   const replace=/^replace ["“]([^"”]+)["”] with ["“]([^"”]*)["”](?: in (?:this|the current) (?:doc(?:ument)?|file|presentation|note|drawing|snippet|code))?[.!?]?$/i.exec(text);
@@ -1042,4 +1047,14 @@ function scoutLiteralEdit(prompt,file){
   if(append)return {operation:'append_text',text:append[1]};
   const cell=/^set (?:cell )?([a-z]{1,3}\d+) to ["“]([^"”]*)["”][.!?]?$/i.exec(text);
   if(cell && file.type==='Sheet')return {operation:'set_cells',startCell:cell[1],worksheet:'',rows:[[cell[2]]]};
+  if(callSheet && file.type==='Sheet'){
+    const numeric=/^(?:set|change|update) (?:cell )?([a-z]{1,3}[1-9]\d*) (?:to|=) (-?(?:0|[1-9]\d*)(?:\.\d+)?)[.!?]?$/i.exec(text);
+    if(numeric && numeric[2].replace(/\D/g,'').length<=15)
+      return {operation:'set_cells',startCell:numeric[1].toUpperCase(),worksheet:'',rows:[[Number(numeric[2])]]};
+    const formula=/^(?:set|change|update) (?:cell )?([a-z]{1,3}[1-9]\d*) to (=.+)$/i.exec(text);
+    if(formula){
+      scoutFormula(formula[2]);
+      return {operation:'set_formula',startCell:formula[1].toUpperCase(),worksheet:'',text:formula[2]};
+    }
+  }
 }

@@ -472,7 +472,13 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
       // A page lookup may lead to another tool before the final answer.
       // Carry only URLs resolved by the reader across that round trip.
       const telemetry=payload.runMetrics===true?agentMeter():null;
-      const success=data=>reply(200,telemetry?{...data,runUsage:telemetry.meter}:data);
+      // The call can attribute its answer to a successful connector read.
+      // Keep raw tool results and connection identifiers on the server.
+      const callSources=new Set();
+      const success=data=>{
+        if(callSources.size)data={...data,callSources:[...callSources]};
+        return reply(200,telemetry?{...data,runUsage:telemetry.meter}:data);
+      };
       const respond=data=>success(pageCitations.size?{...data,webCitations:
         [...pageCitations].map(([url,title])=>({url,title,...(data.text?{after:data.text.length}:{})}))}:data);
       let chatSources=[],chatPages=null;
@@ -777,6 +783,13 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
             try{args=JSON.parse(call.arguments) || {};}catch{}
             const again=turns.repeat(call);
             const found=again?again.result:call.name==='read_web_page'?await pageResult(args,{fetchPage,signal,guard:chatPages,retry:research?'Answer from the web research.':'Use request_web_search with continueTask true to find the page.'}):bounded(await appResult(chatSources,args));
+            if(!again && call.name==='read_app' && payload.voiceCall===true){
+              const source=chatSources.find(app=>app.key===args.app);
+              try{
+                const result=JSON.parse(found);
+                if(source && result && !result.error)callSources.add(source.name);
+              }catch{} // Never attribute an incomplete response.
+            }
             if(!again && call.name==='read_web_page'){
               // Use only an address the public page reader actually resolved.
               try{

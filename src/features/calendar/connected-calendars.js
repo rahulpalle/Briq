@@ -41,6 +41,8 @@ async function cloudCalendarRequest(path,method='GET',data) {
     headers:{'Content-Type':'application/json','X-Workspace-Calendar':'1'},body:data ? JSON.stringify(data) : undefined});
   const result = await response.json();
   if (!response.ok) throw Error(result.error || 'Calendar request failed.');
+  if(method!=='GET' && result.ok===true && /^(google|microsoft)\/events$/.test(path))
+    window.scoutDataChanged?.({app:'Calendar',provider:path.split('/')[0]});
   return result;
 }
 async function calendarAccounts() {

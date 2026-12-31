@@ -385,7 +385,10 @@ window.installScoutVoice=function(logo){
       if(!signal.aborted)listen(c,'I couldn’t process that. Please try again.')
     }).finally(turn.release)
   }
+  let outputReady
+  dialog.addEventListener('scout-output-shown',()=>outputReady?.())
   function hidePanel(){
+    outputReady=null
     panel.hidden=true
     panel.classList.remove('voice-receipt')
     panel.replaceChildren()
@@ -427,8 +430,24 @@ window.installScoutVoice=function(logo){
       if(c.live?.open){
         // Charts, linked files and receipts have their own controls. Keep
         // these usable, with a way back to the live screen in one click.
-        if(content.querySelector('.attachment-group,.scout-file-card,.scout-data,.voice-sources'))
-          actions.prepend(button('Back to screen',()=>{hidePanel();c.live.sync(c.chat.status())}))
+        if(content.querySelector('.attachment-group,.scout-file-card,.scout-data,.voice-sources')){
+          const back=button('Back to screen',()=>{hidePanel();c.live.sync(c.chat.status())})
+          actions.prepend(back)
+          // A receipt can arrive before the saved file loads. Keep its
+          // controls available unless the exact results are visible.
+          if(!reply.generatedMedia && !reply.deliveries?.length && !reply.webCitations?.length){
+            outputReady=()=>{
+              if(c!==active || !back.isConnected)return
+              if(c.live.showing(reply)){
+                outputReady=null
+                back.remove()
+                panel.classList.add('voice-receipt')
+                c.live.sync(c.chat.status())
+              }
+            }
+            outputReady()
+          }
+        }
         else panel.classList.add('voice-receipt')
       }
       panel.hidden=false
@@ -542,7 +561,8 @@ window.installScoutVoice=function(logo){
     if(ownsFullscreen && document.fullscreenElement)document.exitFullscreen().catch(()=>{})
     ownsFullscreen=false
   }
-  function setView(mode){
+  function setView(mode,fileTransition=false){
+    if(!fileTransition)active?.live?.exitFile?.()
     dialog.removeAttribute('data-call-chat')
     toggleViews(false)
     const compact=mode==='Miniplayer'||mode==='Minimize'
@@ -565,7 +585,10 @@ window.installScoutVoice=function(logo){
   document.addEventListener('fullscreenchange',()=>{
     if(ownsFullscreen && !document.fullscreenElement){
       ownsFullscreen=false
-      if(active)renderView('Window')
+      if(active){
+        const origin=active.live?.exitFile?.()
+        setView(origin==='Miniplayer'?origin:'Window',true)
+      }
     }
   })
   for(const mode of ['Fullscreen','Window','Miniplayer','Minimize']){
@@ -620,7 +643,7 @@ window.installScoutVoice=function(logo){
       }).catch(()=>false).finally(()=>{opening=null})
     }
     c.live=window.createScoutLiveMail?.({
-      dialog,showReview:()=>setView('Window'),chat:{status:()=>c.chat.status(),mailAccess:()=>c.chat.mailAccess()},signal:lifecycle.signal,reduced,hidePanel,
+      dialog,showReview:()=>setView('Window'),showFileMode:mode=>setView(mode,true),chat:{status:()=>c.chat.status(),mailAccess:()=>c.chat.mailAccess()},signal:lifecycle.signal,reduced,hidePanel,
       stopSpeaking:()=>{interrupt(c);listen(c)},
       say:line=>{c.last=line;listen(c,line);return speak(c,line)},
       status:line=>listen(c,line)
@@ -672,7 +695,7 @@ window.installScoutVoice=function(logo){
     submit(active,text,snapshot(active))
   }
   el('.end-voice').onclick=end
-  dialog.oncancel=e=>{e.preventDefault();end()}
+  dialog.oncancel=e=>{e.preventDefault();if(!active?.live?.restoreFile?.())end()}
   dialog.addEventListener('keydown',e=>{
     e.stopPropagation()
     if(e.key==='Escape' && !views.hidden){

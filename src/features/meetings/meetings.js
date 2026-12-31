@@ -2670,6 +2670,7 @@ function renderMeetings(host) {
     }
     if(page.isConnected)setTimeout(refreshDirectoryPresence,5000);
   }
+  accountsMenu.trigger.addEventListener('scout-calendar-refresh',()=>refresh());
   search.oninput = draw;refresh();
   if(workspaceHasServer || window.briqNativeMeetings)setTimeout(refreshDirectoryPresence,0);
   importFinishedMeetingArchives().catch(()=>{});
