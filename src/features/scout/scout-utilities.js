@@ -84,27 +84,37 @@ const scoutUtilities=(()=>{
     const q=text.toLowerCase().replace(/['’]s\b/g,' is').replace(/[?.]$/,'')
       .replace(/^(?:calculate|compute|what is|estimate|work out) (?:the |our |my )?/,'');
     const money='\\$((?:\\d{1,3}(?:,\\d{3}){1,3}|\\d{1,12})(?:\\.\\d{1,2})?)';
-    const dollars=s=>Number(s.replaceAll(',',''));
-    const format=(n,min=0)=>n.toLocaleString('en-US',{minimumFractionDigits:min,maximumFractionDigits:2});
+    const cents=s=>{
+      const [whole,part='']=s.replaceAll(',','').split('.');
+      return BigInt(whole+part.padEnd(2,'0'));
+    };
+    // Round once at display precision. Integer division avoids cancelling
+    // close amounts and preserves half-cent and half-basis-point ties.
+    function ratio(value,divisor,fixed=false){
+      const magnitude=value<0n?-value:value;
+      const rounded=(100n*magnitude+divisor/2n)/divisor;
+      const fraction=String(rounded%100n).padStart(2,'0');
+      const digits=fixed?fraction:fraction.replace(/0+$/,'');
+      return (value<0n && rounded?'-':'')+(rounded/100n).toLocaleString('en-US')+(digits?'.'+digits:'');
+    }
     const pair=(metric,first,second)=>q.match(new RegExp('^(?:'+metric+') (?:with|for|on) '+money+' (?:in |of )?(?:'+first+') (?:and|on|with|at) '+money+' (?:in |of )?(?:'+second+')$'));
     const cac=q.match(new RegExp('^(?:cac|customer acquisition cost) (?:with|for|on) '+money+' (?:in |of )?(?:acquisition costs?|marketing spend|spend) (?:and|for) (\\d{1,9}) new customers?$'));
-    if(cac&&+cac[2])return '$'+format(dollars(cac[1])/Number(cac[2]),2)+' per new customer, using only the costs provided.';
+    if(cac&&+cac[2])return '$'+ratio(cents(cac[1]),100n*BigInt(cac[2]),true)+' per new customer, using only the costs provided.';
     const ads=pair('roas|return on ad spend','attributed revenue|ad revenue','ad spend');
-    if(ads&&dollars(ads[2]))return format(dollars(ads[1])/dollars(ads[2]))+'× return on ad spend, before costs and fees.';
+    if(ads&&cents(ads[2]))return ratio(cents(ads[1]),cents(ads[2]))+'× return on ad spend, before costs and fees.';
     const cash=pair('(?:cash )?runway','cash|cash on hand','monthly net burn|net burn per month|monthly burn');
-    if(cash&&dollars(cash[2]))return format(dollars(cash[1])/dollars(cash[2]))+' months of runway if monthly net burn stays constant.';
+    if(cash&&cents(cash[2]))return ratio(cents(cash[1]),cents(cash[2]))+' months of runway if monthly net burn stays constant.';
     const profit=pair('gross profit','revenue|net sales','cost of goods sold|cogs');
     if(profit){
-      const cents=amount=>Math.round(dollars(amount)*100);
       const net=cents(profit[1])-cents(profit[2]);
-      return (net<0?'-$':'$')+format(Math.abs(net)/100,net%100?2:0)+' gross profit, before operating expenses.';
+      return (net<0n?'-$':'$')+ratio(net<0n?-net:net,100n,net%100n!==0n)+' gross profit, before operating expenses.';
     }
     const margin=pair('gross margin','revenue|net sales','cost of goods sold|cogs');
-    if(margin&&dollars(margin[1]))return format(100*(1-dollars(margin[2])/dollars(margin[1])))+'% gross margin, before operating expenses.';
+    if(margin&&cents(margin[1]))return ratio(100n*(cents(margin[1])-cents(margin[2])),cents(margin[1]))+'% gross margin, before operating expenses.';
     const capacity=q.match(/^utilization (?:with|for) (\d{1,9}) (?:booked|occupied) (slots|beds|hours|seats) (?:of|out of) (\d{1,9})(?: available)?(?: \2)?$/);
-    if(capacity&&+capacity[3]&&+capacity[1]<=+capacity[3])return format(100*capacity[1]/capacity[3])+'% utilization, with '+(capacity[3]-capacity[1])+' unallocated.';
+    if(capacity&&+capacity[3]&&+capacity[1]<=+capacity[3])return ratio(100n*BigInt(capacity[1]),BigInt(capacity[3]))+'% utilization, with '+(capacity[3]-capacity[1])+' unallocated.';
     const rate=q.match(/^conversion rate (?:with|for) (\d{1,9}) (?:conversions|signups|new customers) (?:from|out of) (\d{1,9}) (?:visits|visitors|leads|trials)$/);
-    if(rate&&+rate[2]&&+rate[1]<=+rate[2])return format(100*rate[1]/rate[2])+'% conversion rate.';
+    if(rate&&+rate[2]&&+rate[1]<=+rate[2])return ratio(100n*BigInt(rate[1]),BigInt(rate[2]))+'% conversion rate.';
   }
 
   // Discount explicit annual end-of-period flows only. Never infer fees,
@@ -1261,7 +1271,11 @@ const scoutUtilities=(()=>{
         if(op==='length'){n=values.length;break;}
         expect('(');
         if(op==='at')n=values.at(literal());
-        else if(op==='slice'){
+        else if(op==='indexOf'||op==='lastIndexOf'){
+          const target=literal();
+          const start=take(',')?literal():(op==='indexOf'?0:values.length-1);
+          n=op==='indexOf'?values.indexOf(target,start):values.lastIndexOf(target,start);
+        }else if(op==='slice'){
           const start=literal(),end=take(',')?literal():undefined;
           values=values.slice(start,end);
         }else{
@@ -1269,13 +1283,16 @@ const scoutUtilities=(()=>{
           if(op==='filter')values=values.filter(fn);
           else if(op==='map')values=values.map((v,i)=>integer(fn(v,i)));
           else if(op==='findIndex')n=values.findIndex(fn);
+          else if(op==='findLastIndex')n=values.findLastIndex(fn);
+          else if(op==='find')n=values.find(fn);
+          else if(op==='findLast')n=values.findLast(fn);
           else if(op==='reduce'){
             expect(',');
             n=values.reduce((sum,v,i)=>integer(fn(sum,v,i)),literal());
           }else return;
         }
         expect(')');
-        if(op==='at'||op==='findIndex'||op==='reduce')break;
+        if(op!=='map'&&op!=='filter'&&op!=='slice')break;
       }
       take(';');
       if(pos===tokens.length && Number.isSafeInteger(n) && !Object.is(n,-0))return {n};

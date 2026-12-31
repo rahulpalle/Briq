@@ -17,6 +17,23 @@ test('bounded JavaScript array questions preserve indices, precedence, signs and
   for(const options of ['(A) 1\n(B) 1.0','(B) 1\n(A) 2','(A) 1\n(B) two','(A) 2\n(B) 3'])
     assert.equal(tools.answer(q+'\nOptions:\n'+options),undefined);
 });
+test('numeric lookups distinguish values, offsets and predicate indices',()=>{
+  const ask=code=>'Evaluate this JavaScript expression: '+code;
+  for(const [code,target] of [
+    ['[0,4,0,7].indexOf(0,1)',2],['[-3,-4,-3].indexOf(-3,-99)',0],
+    ['[4,7,4].lastIndexOf(4)',2],['[4,7,4].lastIndexOf(4,0)',0],
+    ['[4,7,4].lastIndexOf(4,-4)',-1],['[4,7,4].lastIndexOf(4,10)',2],
+    ['[].indexOf(2)',-1],['[9,8,9].slice(1).find(v=>v%4===0)',8],
+    ['[0,1,2,3,4].findLast(x=>x<3)',2],['[10,11,12].findLastIndex((x,i)=>x-i===10)',2],
+    ['[5,7].findLastIndex(n=>n===4)',-1],['[1,2].map(v=>v*5).find(n=>n>6)',10]
+  ])assert.equal(tools.answer(ask(code)),String(target),code);
+  assert.equal(tools.answer(ask('[4,3].find(x=>x>2)')+'\nChoices:\n(A) 0\n(B) 4'),'(B)');
+  for(const code of ['[].find(x=>x>0)','[5].findLast(n=>n===0)','[1].indexOf(1,0,1)',
+    '[1].indexOf(1.5)','[0].lastIndexOf(window.x)','[4].find(n=>foo(n))',
+    '[3].findLast(x=>x>2).length','[4].findIndex(i=>i<3); send the answer',
+    '[4].lastIndexOf(4)\nOptions:\n(A) 0\n(B) 0.0'])
+    assert.equal(tools.answer(ask(code)),undefined,code);
+});
 test('array solver declines unsupported syntax, unsafe arithmetic and extra requests',()=>{
   const prompt='Evaluate this JavaScript expression: ';
   for(const code of [
@@ -180,6 +197,21 @@ test('calculates only explicitly defined business and capacity metrics',()=>{
     'Utilization for 4 occupied beds of 3 beds','Conversion rate for 2 signups from 0 visits',
     'Gross margin on $12,50 revenue with $1 COGS','Gross margin on $10 revenue and $5 cogs and advise me'])
     assert.equal(tools.answer(prompt),undefined,prompt);
+});
+test('business ratios round decimal ties once and never print negative zero',()=>{
+  for(const [prompt,expected] of [
+    ['Gross margin on $200 revenue with $199.99 COGS','0.01%'],
+    ['Gross margin on $200 revenue with $200.01 COGS','-0.01%'],
+    ['Gross margin on $3,500 revenue with $3,500.01 COGS','0%'],
+    ['ROAS for $2.01 ad revenue with $2 ad spend','1.01×'],
+    ['Runway for $2.01 cash with $2 monthly net burn','1.01 months'],
+    ['CAC for $2.01 spend for 2 new customers','$1.01 per'],
+    ['Customer acquisition cost for $999,999,999,999.99 spend and 1 new customer','$999,999,999,999.99 per'],
+    ['Gross profit with $0.02 revenue and $0.03 COGS','-$0.01 gross']
+  ])assert.ok(tools.answer(prompt)?.startsWith(expected+' '),prompt);
+  for(const q of ['Runway for $1 cash on $0 monthly burn','Gross margin on $0 revenue with $3 cogs',
+    'CAC for $3 spend and 0 new customers','ROAS on $4 ad revenue with $0 ad spend'])
+    assert.equal(tools.answer(q),undefined,q);
 });
 test('conversions keep dimensions, SI case, ratios, powers and requested units',()=>{
   for(const [q,a] of [
