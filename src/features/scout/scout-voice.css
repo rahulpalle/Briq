@@ -60,6 +60,11 @@ body.workspace-shell > dialog#scout-voice[open]{background:var(--bg)!important}
   #scout-voice:is([data-view=Miniplayer],[data-view=Minimize]){--inset:10px;--frame-width:280px;--frame-height:188px}
 }
 #scout-voice[open][data-view=Minimize]{--frame-height:40px;display:flex;align-items:center;padding:0 6px;justify-content:space-between}
+/* Keep the call available without covering the right pane's chat composer. */
+.tab-body-split #scout-voice[data-call-chat][data-view=Minimize]{
+  --frame-width:212px;
+  right:min(calc(var(--right-pane-width) + var(--inset)),100vw - var(--frame-width) - var(--inset));
+}
 #scout-voice[data-view=Minimize] :is(time,.voice-stage,output){display:none}
 #scout-voice[data-view=Miniplayer] .voice-glow{height:65%;max-height:150px}
 #scout-voice[data-view=Miniplayer] time{right:12px;font-size:12px}

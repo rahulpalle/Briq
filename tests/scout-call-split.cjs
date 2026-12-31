@@ -1,0 +1,82 @@
+const assert=require('node:assert/strict');
+const {createServer}=require('node:http');
+const {chromium}=require('playwright');
+
+(async()=>{
+  const {createWorkspaceHandler}=await import('../server.mjs');
+  const table='| Team | Status |\n| --- | --- |\n| Design | Ready |';
+  const server=createServer(createWorkspaceHandler({apiKey:'fixture',models:['fixture'],anthropicKey:'',geminiKey:'',
+    queryModel:async()=>Response.json({output:[{type:'message',content:[{type:'output_text',text:table}]}]})}));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  let browser;
+  try{
+    browser=await chromium.launch({channel:'chrome',args:['--mute-audio']});
+    for(const start of ['app','chat','split']){
+      const page=await browser.newPage({viewport:{width:1512,height:982}});
+      page.setDefaultTimeout(15000);
+      const errors=[];
+      page.on('pageerror',e=>errors.push(e.message));
+      await page.addInitScript(()=>{
+        window.scoutVoiceEnabled=true;
+        navigator.mediaDevices.getUserMedia=async()=>new AudioContext().createMediaStreamDestination().stream;
+      });
+      const turns=[];
+      page.on('request',r=>{
+        if(r.method()==='POST' && r.url().endsWith('/api/assistant'))turns.push(r.postDataJSON());
+      });
+      await page.route('https://**/*',r=>r.abort());
+      await page.route('**/api/scout-voice',r=>{
+        const wav=Buffer.alloc(3244);
+        Buffer.from('52494646a40c000057415645666d74201000000001000100803e0000007d00000200100064617461800c0000','hex').copy(wav);
+        return r.fulfill({json:{sound:wav.toString('base64')}});
+      });
+      await page.goto('http://127.0.0.1:'+server.address().port+(start==='chat'?'/chat/new':'/tasks'),{waitUntil:'domcontentloaded',timeout:45000});
+      if(start==='split')await page.evaluate(()=>synchronousTheme.set('light'));
+      const right='iframe.live-tab-body[data-side=right]:not([hidden])';
+      if(start==='split')await page.locator('#assistant').click();
+      const owner=start==='split'?page.frameLocator(right):page;
+      if(start!=='app')await owner.locator('#assistant-prompt').fill('Unsent chat text');
+      const launch=page.locator('#scout-voice-launch'),call=page.locator('#scout-voice');
+      await launch.click();
+      await call.locator('.voice-key').click();
+      const ask=async prompt=>{
+        await call.locator('form input').fill(prompt);
+        await call.locator('form input').press('Enter');
+        try{await call.getByText('View in chat',{exact:true}).click();}
+        catch(error){console.error(start,errors,turns.length,await call.innerText(),page.frames().map(f=>f.url()));throw error;}
+      };
+      await ask('Display a table of the team status for Design.');
+      await page.locator('body.tab-body-split').waitFor();
+      const chat=start==='chat'?page:page.frameLocator(right);
+      const history=chat.locator('#assistant-thread');
+      await history.getByText('Design',{exact:true}).first().waitFor();
+      assert.equal(await page.locator('#scout-chat-drawer:visible,.assistant-open:not(.preview-scout) #assistant-panel:visible').count(),0);
+      assert.equal(await page.locator('body.native-body-right').count(),start==='chat'?1:0);
+      assert.equal(await page.locator('iframe.live-tab-body').count(),1);
+      if(start!=='app')assert.equal(await chat.locator('#assistant-prompt').inputValue(),'Unsent chat text');
+      else assert.equal(await page.evaluate(()=>view),'Tasks');
+      const first=await history.evaluate(el=>el.ownerDocument.defaultView.scoutChatVisible());
+      assert.ok(first);
+      const rightTab=page.locator('#right-pane-tabs');
+      assert.ok(await rightTab.isVisible());
+      const bar=await call.boundingBox();
+      assert.ok(bar.x+bar.width<=(await rightTab.boundingBox()).x,'The call should leave the chat unobstructed');
+      if(process.env.SCOUT_PROOF)await page.screenshot({path:process.env.SCOUT_PROOF+'/split-'+start+'.png'});
+      await chat.locator('#assistant-prompt').fill('What is the status in that table?');
+      await chat.locator('#assistant-prompt').press('Enter');
+      await history.getByText('Design',{exact:true}).nth(1).waitFor();
+      await call.locator('.voice-restore').click();
+      if(!await call.locator('form input').isVisible())await call.locator('.voice-key').click();
+      await ask('Show that table again with the team.');
+      await history.getByText('Design',{exact:true}).nth(2).waitFor();
+      assert.equal(await page.locator('iframe.live-tab-body').count(),1);
+      assert.equal(turns.length,3);
+      assert.ok(turns[2].messages.some(m=>m.content.includes('What is the status in that table?')));
+      await call.locator('.end-voice').click();
+      await history.getByText('Design',{exact:true}).nth(2).waitFor();
+      assert.deepEqual(errors,[]);
+      console.log('PASS',start,'native right chat, same thread on repeat, draft and history after hangup');
+      await page.close();
+    }
+  }finally{await browser?.close();server.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

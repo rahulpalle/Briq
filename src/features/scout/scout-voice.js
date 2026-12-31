@@ -243,6 +243,20 @@ window.installScoutVoice=function(logo){
       return
     }
     if(c.live?.route(text,start))return
+    if(c.openChat){
+      // Retain the original turn snapshot while the native tab starts.
+      // A later approval must never be accepted by this earlier input.
+      listen(c,'Opening chat…')
+      c.openChat().then(ready=>{
+        if(c!==active)return
+        if(!ready)return listen(c,'Couldn’t open chat. Please try again.')
+        sendTurn(c,text,start)
+      })
+      return
+    }
+    sendTurn(c,text,start)
+  }
+  function sendTurn(c,text,start){
     const note=c.chat.send(text,start)
     if(!c.displayed && !note)hidePanel()
     listen(c,note==='Queued'?'':note || text)
@@ -376,7 +390,8 @@ window.installScoutVoice=function(logo){
     return b
   }
   function showChat(c){
-    setView('Miniplayer')
+    setView('Minimize')
+    dialog.setAttribute('data-call-chat','')
     c.chat.show()
   }
   function answer(c,reply){
@@ -505,6 +520,7 @@ window.installScoutVoice=function(logo){
     ownsFullscreen=false
   }
   function setView(mode){
+    dialog.removeAttribute('data-call-chat')
     toggleViews(false)
     const compact=mode==='Miniplayer'||mode==='Minimize'
     if(mode!=='Fullscreen')exitFull()
@@ -560,17 +576,24 @@ window.installScoutVoice=function(logo){
     if(active)return setView("Window")
     if(realtime && !window.confirm('Start a voice call? Detected speech goes to OpenAI for transcription and replies go to OpenAI for spoken playback. API charges may apply.'))return
     const ctx=new AudioContext({sampleRate:16000})
-    const drawer=document.querySelector('#scout-chat-drawer:not([hidden])')
     const chatPane=scoutVisiblePanes().find(pane=>scoutIsChatPane(pane) && pane.scoutChatVisible?.())
-    const owner=drawer?.contentDocument?.defaultView || chatPane || window
     const lifecycle=new AbortController()
-    const chat=(owner.createScoutVoiceSession || createScoutVoiceSession)(lifecycle.signal,reply=>answer(c,reply),preview=>{
+    const session=owner=>owner.createScoutVoiceSession(lifecycle.signal,reply=>answer(c,reply),preview=>{
       if(active===c && !c.pending && !c.recording && !c.displayed && !c.chat.status().away)listen(c,preview)
     })
-    const c=active={ctx,chat,lifecycle,attempt:0,in:ctx.createAnalyser(),out:ctx.createAnalyser(),
+    const c=active={ctx,chat:session(chatPane || window),lifecycle,attempt:0,in:ctx.createAnalyser(),out:ctx.createAnalyser(),
       holds:new Set(),deferred:[],pending:0,generation:0,input:0,inputs:Promise.resolve(),playback:Promise.resolve()}
+    if(!chatPane && window.openScoutCallPane){
+      let opening
+      c.openChat=()=>opening ||= window.openScoutCallPane(lifecycle.signal).then(pane=>{
+        if(!pane || c!==active)return false
+        c.chat=session(pane)
+        c.openChat=null
+        return true
+      }).catch(()=>false).finally(()=>{opening=null})
+    }
     c.live=window.createScoutLiveMail?.({
-      dialog,chat,signal:lifecycle.signal,reduced,hidePanel,
+      dialog,chat:{status:()=>c.chat.status(),mailAccess:()=>c.chat.mailAccess()},signal:lifecycle.signal,reduced,hidePanel,
       stopSpeaking:()=>{interrupt(c);listen(c)},
       say:line=>{c.last=line;listen(c,line);return speak(c,line)},
       status:line=>listen(c,line)

@@ -2503,8 +2503,9 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
 let splitItems=[];
 let paneTabs=[[],[]];
 function openChatSplit(){
-  const tabs=orderedTabs();
-  const left=primaryBody || currentTabButton() || tabs[0];
+  const split=document.body.classList.contains('tab-body-split');
+  const tabs=split?null:orderedTabs();
+  const left=split?splitItems[focusedPaneIndex()]:primaryBody || currentTabButton() || tabs[0];
   if(!left)return;
   if(sideChatFrame)sideChatFrame.hidden=true;
   if(!isFullPageScout() && !chatPanel.inert)toggleAssistant(false);
@@ -2514,8 +2515,58 @@ function openChatSplit(){
     if(frame.isConnected && !frame.hidden && document.activeElement===$('assistant'))
       frame.contentDocument.getElementById('assistant-prompt')?.focus({preventScroll:true});
   },{once:true});
-  paneTabs=[tabs,[right]];
+  if(split){
+    // Keep the current app visible and leave the other pane's tabs intact.
+    if(left===splitItems[1])paneTabs.reverse();
+    paneTabs[1].push(right);
+  }else paneTabs=[tabs,[right]];
   displaySplit([left,right]);
+  return frame;
+}
+// Start the conversation in the same live tab that will own its draft,
+// queue and approvals. Only a conversational turn needs a chat tab.
+if(window===top){
+  window.openScoutCallPane=async signal=>{
+    const frame=openChatSplit();
+    if(!frame)return null;
+    await new Promise(resolve=>{
+      const finish=()=>{
+        clearTimeout(timer);
+        frame.removeEventListener('load',finish);
+        signal.removeEventListener('abort',finish);
+        resolve();
+      };
+      const timer=setTimeout(finish,15000);
+      signal.addEventListener('abort',finish,{once:true});
+      frame.addEventListener('load',finish,{once:true});
+    });
+    const pane=frame.contentWindow;
+    return !signal.aborted && frame.isConnected && !frame.hidden &&
+      scoutIsChatPane(pane) && pane.scoutChatVisible?.() ? pane : null;
+  };
+  window.showScoutCallChat=(owner,thread,message)=>{
+    if(!scoutIsChatPane(owner) || !owner.scoutHasThread(thread))return false;
+    if($('settings-dialog').open)window.hideSettingsPage();
+    const split=document.body.classList.contains('tab-body-split');
+    const tab=owner===window ? (split?nativeWorkspaceTab():currentTabButton()) :
+      [...liveBodies].find(([,frame])=>frame.contentWindow===owner)?.[0];
+    if(!tab)return false;
+    if(split){
+      if(splitItems[0]===tab){
+        paneTabs.reverse();
+        displaySplit([splitItems[1],tab]);
+      }else if(splitItems[1]!==tab)placeInPane(tab,1);
+    }else{
+      const others=orderedTabs().filter(item=>item!==tab);
+      const left=others.includes(primaryBody)?primaryBody:others.at(-1) ||
+        createLauncherTab(true,null,{params:'splitSearch='});
+      paneTabs=[others.length?others:[left],[tab]];
+      displaySplit([left,tab]);
+    }
+    activateSplitTab(tab);
+    owner.requestAnimationFrame(()=>owner.scoutFocusReceipt(thread,message));
+    return true;
+  };
 }
 function mergePanes(){
   const frame=activeTabFrame();

@@ -3068,7 +3068,8 @@ function createScoutVoiceSession(signal,onReply,onPreview){
       openAssistantThread(null);
       id=assistantThreadId;
     }else if(assistantConversation(id)){
-      scoutHost().showScoutReceipt(id,assistantRequests.get(id)?.promptId || promptId);
+      const host=scoutHost(),message=assistantRequests.get(id)?.promptId || promptId;
+      if(!host.showScoutCallChat?.(window,id,message))host.showScoutReceipt(id,message);
     }else if(assistantNewTabs.has(id))openAssistantThread(id);
   }
   function status(){
