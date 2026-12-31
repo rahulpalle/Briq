@@ -118,20 +118,40 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     s.recent=[];
     publish(room);
   }
+  function meetingSearch(s){
+    if(s.personalSearch)return s.personalSearch;
+    if(s.model!=='local'&&askShared?.search)return (query,signal,subject)=>askShared.search(query,signal,s.model,subject);
+  }
+  function scheduleSource(room,s,spec){
+    clearTimeout(s.refreshTimer);
+    const watching=spec.rechecks>0;
+    const interval=watching?60000:spec.plan.interval;
+    if(!interval||s.loading)return;
+    s.refreshTimer=setTimeout(()=>{
+      if(s.spec!==spec||s.stage||rooms.get(room)!==s)return;
+      if(watching)spec.rechecks--;
+      updateSource(room,s,spec);
+    },interval);
+    s.refreshTimer.unref?.();
+  }
   function updateSource(room,s,spec){
     if(rooms.get(room)!==s||s.spec!==spec||s.stage||s.loading)return;
     clearTimeout(s.refreshTimer);
     const controller=s.loading=new AbortController();
-    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(spec.plan.kind==='search'?28000:11000)]);
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(spec.plan.kind==='search'?52000:11000)]);
     const current=()=>!controller.signal.aborted&&rooms.get(room)===s&&s.spec===spec&&!s.stage;
-    void fetchVisual(spec.plan,{signal,fetchPage:visualFetch,search:askShared?.search}).then(view=>{
+    const search=meetingSearch(s);
+    void fetchVisual(spec.plan,{signal,fetchPage:visualFetch,search}).then(view=>{
       if(!current())return;
       spec.snapshot=view;
       view=sourceFormat(view,spec.plan,spec.display)||view;
       showVisual(room,s,spec,{...view,automatic:spec.automatic},s.visual.id);
     }).catch(()=>{
       if(!current())return;
-      const failure=spec.plan.kind==='search'?'No verified results. Try a specific public source.':
+      // Do not incur further model calls after an unsuccessful update.
+      spec.rechecks=0;
+      const failure=spec.plan.kind==='search'?
+        (search?'No verified results. Try a specific public source.':'Connect a Scout Chat model for a broader web search.'):
         spec.plan.kind==='feed'?'I couldn’t read a public table. Try a public CSV or JSON link.':
         'The data source is unavailable. Try refreshing.';
       const view=s.visual.sources?{...s.visual,stale:true}:{...s.visual,loading:false,example:failure};
@@ -139,17 +159,17 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     }).finally(()=>{
       if(!current())return;
       s.loading=null;
-      if(spec.plan.interval){
-        s.refreshTimer=setTimeout(()=>updateSource(room,s,spec),spec.plan.interval);
-        s.refreshTimer.unref?.();
-      }
+      scheduleSource(room,s,spec);
     });
   }
   function requestSource(peer,s,plan,automatic){
     const room=peer.room,now=Date.now();
     if(s.stage)return false;
     s.webTurns=(s.webTurns||[]).filter(t=>now-t<60000);
-    const same=s.spec?.kind==='external'&&JSON.stringify(plan)===JSON.stringify(s.spec.plan);
+    const previous=s.spec?.plan;
+    const same=previous?.kind===plan.kind&&(plan.kind==='search'?
+      plan.subject.toLowerCase()===previous.subject.toLowerCase()&&plan.style===previous.style:
+      JSON.stringify(plan)===JSON.stringify(previous));
     if(same&&s.loading)return true;
     if(s.webTurns.length>=8){
       if(!automatic)deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:'Please wait a moment before another lookup.'});
@@ -160,7 +180,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     if(!same){
       s.recent=[];
       const loading={kind:'canvas',style:'pending',title:plan.title,columns:[],rows:[],example:'Checking public sources…',loading:true,automatic};
-      showVisual(room,s,spec,loading,automatic&&s.visual?.automatic?s.visual.id:undefined);
+      showVisual(room,s,spec,loading,plan.continuation||automatic&&s.visual?.automatic?s.visual?.id:undefined);
     }
     updateSource(room,s,spec);
     return true;
@@ -177,7 +197,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     if(!peer||entry.key&&!s.sharing.has(entry.id))return;
     if(acknowledgement.test(entry.text.trim())&&!s.recent.some(e=>entry.key&&e.key===entry.key))return;
     const cue=conversationalCue(entry.text,s.visual);
-    const source=sourceRequest(entry.text,s.spec?.plan,visualEntries(s.recent));
+    const source=sourceRequest(entry.text,s.spec?.plan,visualEntries(s.recent),false,!!meetingSearch(s));
     if(!cue&&!source){
       if(entry.key)s.recent=s.recent.filter(e=>e.key!==entry.key);
       s.recent=[...s.recent.slice(-15),entry];
@@ -361,7 +381,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         }
         if(askShared){
           try{
-            answer=await askShared({question,history,entries,spoken,signal:AbortSignal.any([abort.signal,AbortSignal.timeout(30000)])});
+            answer=await askShared({question,history,entries,spoken,preferred:s.model,signal:AbortSignal.any([abort.signal,AbortSignal.timeout(30000)])});
           }catch{ /* Shared transcript fallback below. */ }
         }else if(apiKey&&entries.length&&question.length<=500){
           try{
@@ -413,10 +433,6 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     const room=peer.room;
     let entries=ambient||visualEntries(lines(room,s));
     const external=s.spec?.kind==='external';
-    if(!ambient){
-      const source=sourceRequest(question,s.spec?.plan,entries,true);
-      if(source)return requestSource(peer,s,source,false);
-    }
     const format=external&&visualPhrase(question,s.spec).match(/^switch that to a (table|bar|line|pie|donut|doughnut)\b/i);
     if(format){
       const style=format[1].toLowerCase().replace('doughnut','donut');
@@ -499,13 +515,29 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       }
       return true;
     }
-    if(stageInsight(s?.stage,question)||visualInsight(s?.visual,question))return false;
+    if(s?.spec?.plan?.kind==='search'&&!s.stage&&
+      /^(?:please )?(?:keep (?:it|this|that|the chart) (?:updated|live|up to date)|(?:start|stop|pause) (?:live updates|refreshing|updating|auto refresh)(?: (?:this|that|it))?)[.!?]*$/i.test(question.trim())){
+      const stop=/\b(?:stop|pause)\b/i.test(question);
+      if(peer.id!==peer.room.host||!stop&&!meetingSearch(s)){
+        const error=peer.id!==peer.room.host?'Only the host can change live updates.':'Connect Scout Chat to refresh this search.';
+        deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error});
+      }else{
+        s.spec.rechecks=stop?0:5;
+        scheduleSource(peer.room,s,s.spec);
+        message(peer.room,s.spec.rechecks?'I’ll check this source once a minute for five minutes. Say “stop live updates” to finish sooner.':'Live updates stopped.');
+      }
+      return true;
+    }
+    // A fresh web question such as “which has the highest price today?”
+    // should not be answered as an inspection of an unrelated visible chart.
+    const web=s&&!s.stage&&sourceRequest(question,s.spec?.plan,visualEntries(lines(peer.room,s)),true,!!meetingSearch(s));
+    if(!web&&(stageInsight(s?.stage,question)||visualInsight(s?.visual,question)))return false;
     if(s?.visual&&!s.stage&&/^(?:please )?(?:stop showing|take down|close|hide|dismiss|remove) (?:that|this|the|our|your)(?: (?:visual|chart|graph|board|whiteboard|diagram|map|dashboard|table))?[.!?]*$/i.test(question.trim())){
       if(peer.room.host!==peer.id)deliver(peer,{type:'scout-control',id:s.id,actor:peer.id,error:'Only the host can close it for everyone. Use Dismiss to hide it in your view.'});
       else closeVisual(peer.room,s);
       return true;
     }
-    if(s&&!s.stage&&visualTurn(peer,s,question)){
+    if(s&&!s.stage&&(web?requestSource(peer,s,web,false):visualTurn(peer,s,question))){
       // Preserve the existing inline report, CSV and artifact path as well.
       if(/\b(?:chart|graph|table|csv)\b/i.test(question)&&/\b(?:meeting|decisions?|action items?|tasks?|next steps|discussion)\b/i.test(question)){
         return false;
@@ -583,7 +615,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     }
     for(const turn of s.pending.values())settle(room,s,turn);
   }
-  function command(peer,data){
+  function command(peer,data,personalSearch){
     const room=peer.room,host=room.host===peer.id;
     let s=rooms.get(room);
     const {op}=data;
@@ -635,7 +667,8 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       return {requested:!s};
     }
     if(op==='invite'&&host&&!s){
-      s={id:randomUUID(),recent:[],stageRevision:0,stage:null,mode:'On demand',sharing:new Set([...room.keys()].filter(id=>!room.get(id).scoutPaused)),muted:false,thinking:false,speech:[],important:[],histories:new Map(),pending:new Map(),queue:[],turns:[],version:0,quietAfter:0};
+      const model=typeof data.model==='string'&&data.model.length<=160?data.model:undefined;
+      s={id:randomUUID(),model,recent:[],stageRevision:0,stage:null,mode:'On demand',sharing:new Set([...room.keys()].filter(id=>!room.get(id).scoutPaused)),muted:false,thinking:false,speech:[],important:[],histories:new Map(),pending:new Map(),queue:[],turns:[],version:0,quietAfter:0};
       for(const member of room.values()){
         delete member.lastInvite;
         delete member.scoutReview;
@@ -648,6 +681,13 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       return {value:state(room)};
     }
     if(!s||data.id!==s.id)return {error:'Scout is no longer in this meeting.'};
+    if(op==='search-model'){
+      if(!host||data.enabled!==false&&typeof personalSearch!=='function')return {error:'A host Chat connection is required.'};
+      if(s.spec?.plan?.kind==='search')closeVisual(room,s);
+      clearTimeout(s.autoTimer);
+      s.personalSearch=data.enabled===true?personalSearch:null;
+      return {ok:true};
+    }
     if(op==='canvas-edit'){
       const v=s.visual,spec=s.spec;
       if(!v||v.id!==data.visualId||v.kind!=='canvas'||!['board','kanban'].includes(v.style))return {error:'This board is no longer open.'};

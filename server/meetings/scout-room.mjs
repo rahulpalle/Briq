@@ -67,26 +67,57 @@ export function sharedMeetingAnswer(handler,models,{apiKey,anthropicKey,geminiKe
   const allowed=models.filter(m=>m&&m!=='local'&&(m.startsWith('claude-')?anthropicKey:m.startsWith('gemini-')?geminiKey:apiKey));
   if(!handler||!allowed.length)return;
   const levels=Object.fromEntries(allowed.map(m=>[m,modelReasoningLevels(m)]));
-  const answerMeeting=async({question,entries,history,signal,spoken},webQuery)=>{
+  const answerMeeting=async({question,entries,history,signal,spoken,preferred},webQuery)=>{
     signal.throwIfAborted();
     const {complex,reasoningEffort}=scoutUtilities.turnRoute(question,0,history.at(-2)?.content);
-    const [model]=scoutUtilities.routeOptions(allowed[0],allowed,complex,levels);
+    const model=allowed.includes(preferred)?preferred:scoutUtilities.routeOptions(allowed[0],allowed,complex,levels)[0];
+    if(webQuery)return runWebSearch(handler,model,webQuery,signal);
     const context={page:{name:'Shared meeting',text:meetingAskContext({transcript:entries})},files:[],attachments:[]};
     const body={sharedReply:true,voiceCall:!!spoken,suiteAgent:false,allowRead:false,allowFileEdit:false,allowActions:false,
       connectedApps:[],model,reasoningEffort,messages:[...history,{role:'user',content:question}],context:JSON.stringify(context)};
-    if(webQuery)body.webQuery=webQuery;
     const response=new EventEmitter(),cancel=()=>response.emit('close');
     signal.addEventListener('abort',cancel,{once:true});
     try{
       let answer;
       await handler({headers:{'content-type':'application/json'},method:'POST',body,sharedMeeting:true},
-        response,'/api/assistant',(status,data)=>{if(status===200 && typeof data.text==='string')answer=webQuery?{text:data.text,citations:data.webCitations}:data.text.trim();});
+        response,'/api/assistant',(status,data)=>{if(status===200 && typeof data.text==='string')answer=data.text.trim();});
       signal.throwIfAborted();
       return answer;
     }finally{signal.removeEventListener('abort',cancel);}
   };
   // Web requests have no access to the transcript, prior turns or tools
   // beyond the configured provider's existing public web search.
-  answerMeeting.search=(question,signal)=>answerMeeting({question,entries:[],history:[],signal},question);
+  answerMeeting.search=(query,signal,preferred,question=query)=>answerMeeting({question,entries:[],history:[],signal,preferred},query);
   return answerMeeting;
+}
+
+// Mirror Scout Chat's isolated web turn. A web query has no transcript,
+// attachments, workspace grants, custom prompt, or write permissions.
+async function runWebSearch(handler,model,query,signal,cookie){
+  signal.throwIfAborted();
+  const response=new EventEmitter(),cancel=()=>response.emit('close');
+  signal.addEventListener('abort',cancel,{once:true});
+  try{
+    let answer;
+    const body={model,webQuery:query,sharedReply:true,context:'',messages:[{role:'user',content:query}]};
+    const headers={'content-type':'application/json'};
+    if(cookie)headers.cookie=cookie;
+    await handler({headers,method:'POST',body,sharedMeeting:true},response,'/api/assistant',(status,data)=>{
+      if(status===200&&data.text&&data.webCitations?.length)answer={text:data.text,citations:data.webCitations};
+    });
+    signal.throwIfAborted();
+    return answer;
+  }finally{signal.removeEventListener('abort',cancel);}
+}
+
+// Loopback only. The host explicitly authorizes searches in one current room.
+// The existing Chat handler validates its revocable session on every request.
+// Never give the room an API key, the browser's cookie jar or a general chat function.
+export async function personalMeetingSearch(handler,headers){
+  const token=headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith('sync_ai='));
+  if(!token)return;
+  let personal;
+  await handler({headers:{cookie:token},method:'GET'},new EventEmitter(),'/api/assistant/models',
+    (status,data)=>{if(status===200)personal=data.personalModel;});
+  if(personal)return (query,signal)=>runWebSearch(handler,'personal:'+personal,query,signal,token);
 }

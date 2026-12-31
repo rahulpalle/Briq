@@ -484,7 +484,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       }
       if(req.method==='GET')return reply(res,200,{recap:bot.summary(room)});
       if(req.method==='POST'){
-        const result=bot.command(peer,data);
+        const result=bot.command(peer,data,req.meetingWeb);
         return reply(res,result.error?403:200,result);
       }
     }

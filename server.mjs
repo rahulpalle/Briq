@@ -12,7 +12,7 @@ import {createFsCollabStore} from './deploy/collab-fs.mjs';
 import { createShareService } from './server/services/share-service.mjs';
 import { createCalendarProviders } from './server/integrations/calendar-providers.mjs';
 import { createMeetingService, meetingNetwork } from './server/meetings/meeting-service.mjs';
-import {sharedMeetingAnswer} from './server/meetings/scout-room.mjs';
+import {sharedMeetingAnswer,personalMeetingSearch} from './server/meetings/scout-room.mjs';
 import { createServer, request as requestHttp } from 'node:http';
 import { request as requestHttps } from 'node:https';
 import { readFile, stat } from 'node:fs/promises';
@@ -122,6 +122,13 @@ export function createWorkspaceHandler({
         }catch{ /* The meeting lobby still works without Scout. */ }
       }
       return reply(200,{origin:remoteMeetings?.origin || null,...(participant?{participant:true}:{})});
+    }
+    // Only the loopback preview can pair a room with the host's Chat session.
+    // The HttpOnly Chat cookie stays scoped to /api/assistant.
+    if(!workspaceOrigin&&!remoteMeetings&&meetingNetworkConfig.meetingParticipant?.localWeb&&
+      request.method==='POST'&&request.headers.origin==='http://'+host&&/^\/api\/assistant\/meeting-web\/[a-f0-9-]{36}$/.test(pathname)){
+      request.meetingWeb=await personalMeetingSearch(assistant,request.headers);
+      return meetings(request,response,'/api/meetings/'+pathname.split('/').at(-1)+'/participant');
     }
     if (pathname.startsWith('/api/meetings/')) {
       if(remoteMeetings){

@@ -382,7 +382,8 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
     const rows=visualCells(v);
     if(v.sources){
       rows.push([],['Source','URL','Observation date','Retrieved','Status']);
-      for(const src of v.sources)rows.push([src.name,src.url,src.date||'',new Date(v.checkedAt).toISOString(),v.stale?'Last refresh failed':'Snapshot']);
+      if(v.attribution)rows.push(...v.attribution.map(([key,date,indices])=>[key,indices.split(', ').map(i=>v.sources[i-1].url).join(' '),date,new Date(v.checkedAt).toISOString(),v.stale?'Last refresh failed':'Snapshot']));
+      else for(const src of v.sources)rows.push([src.name,src.url,src.date||'',new Date(v.checkedAt).toISOString(),v.stale?'Last refresh failed':'Snapshot']);
     }
     return rows;
   }
@@ -428,7 +429,7 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
       line.setAttribute('vector-effect','non-scaling-stroke');svg.append(line);graph.append(svg);
     }
     function inspect(i){
-      key.textContent=rows[i][0];value.textContent=format(rows[i][1]);
+      key.textContent=rows[i][0]+(view.attribution?.[i]?' ['+view.attribution[i][2]+']':'');value.textContent=format(rows[i][1]);
       graph.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
     }
     rows.forEach(([name,n],i)=>{
@@ -479,8 +480,8 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
     if(v.sources){
       const line=node('div','rv-sources');
       const checked=new Date(v.checkedAt);
-      for(const src of v.sources){
-        const link=node('a','',src.name+' ↗');
+      for(const [i,src] of v.sources.entries()){
+        const link=node('a','',(v.attribution?'['+(i+1)+'] ':'')+src.name+' ↗');
         link.href=src.url;link.target='_blank';link.rel='noopener noreferrer';link.dataset.interactive='';
         link.title=src.url;
         line.append(link);
@@ -507,9 +508,10 @@ function createRoomVisual({tile,node,button,cmd,host,workspace}){
       body.append(flow);
     }else{
       const list=node('ol','rv-list');
-      for(const [type,speaker,text] of v.items){
+      for(const [i,[type,speaker,text]] of v.items.entries()){
         const li=node('li','');li.dataset.type=type;
-        li.append(node('small','',type+' · '+speaker),node('div','',text));list.append(li);
+        const source=v.attribution?.[i];
+        li.append(node('small','',type+' · '+speaker+(source?' ['+source[2]+']':'')),node('div','',text));list.append(li);
       }
       body.append(list);
     }
@@ -651,7 +653,7 @@ function roomBoard(v,node,button,cmd){
       const outer='M'+point(start,50)+' A50 50 0 0 1 '+point(mid,50)+' A50 50 0 0 1 '+point(end,50);
       const inner=k==='pie'?' L55 55':' L'+point(end,30)+' A30 30 0 0 0 '+point(mid,30)+' A30 30 0 0 0 '+point(start,30);
       const arc=svg(g,'path',{d:outer+inner+' Z',fill:color(i),stroke:'none'});
-      const text=name+' · '+(u==='%'?fmt(n)+'%':u+fmt(n));
+      const text=name+' · '+(u==='%'?fmt(n)+'%':u+fmt(n))+(v.attribution?' ['+v.attribution[i][2]+']':'');
       hint(arc,text);start+=pct;
       const item=button(name+'  '+fmt(Math.round(pct*10)/10)+'%',()=>readout.textContent=text);
       item.style.borderLeft='4px solid '+color(i);legend.append(item);
@@ -680,7 +682,8 @@ function roomBoard(v,node,button,cmd){
         svg(g,'path',{d,fill:'none',stroke:color(0),'stroke-width':2.5});
       }
       r.forEach((a,i)=>{
-        const x=X(xs[i]),text=a.map(t=>typeof t==='number'?fmt(t):t).join(' · ');
+        const x=X(xs[i]),text=a.map((t,j)=>typeof t==='number'?(v.attribution?v.columns[j]+' ':'')+fmt(t):t).join(' · ')+
+          (v.attribution?' ['+v.attribution[i][2]+']':'');
         if(k==='candles'){
           const [,o,h,l,c]=a,ink=c>=o?color(1):color(4),w=Math.min(26,230/r.length);
           svg(g,'path',{d:'M'+x+' '+Y(h)+'V'+Y(l),stroke:ink,'stroke-width':2});
@@ -693,8 +696,9 @@ function roomBoard(v,node,button,cmd){
   }else if(k==='heat'){
     const grid=node('div','rb-heat'),shade=scale(r.flatMap(a=>a.slice(1)),10,90);
     grid.style.gridTemplateColumns='auto repeat('+(v.columns.length-1)+',minmax(28px,1fr))';
-    for(const [name,...a] of r){
-      grid.append(node('strong','',name));
+    if(v.attribution)for(const title of v.columns)grid.append(node('strong','',title));
+    for(const [i,[name,...a]] of r.entries()){
+      grid.append(node('strong','',name+(v.attribution?' ['+v.attribution[i][2]+']':'')));
       for(const n of a){
         const cell=node('span','',fmt(n));cell.style.background='color-mix(in srgb,var(--ink) '+shade(n)+'%,var(--control))';grid.append(cell);
       }
