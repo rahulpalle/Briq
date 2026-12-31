@@ -1976,6 +1976,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       ...(memories.length?{memories}:{}),...(plan?{plan}:{}),
       ...(assistantAgentRuns.get(request.thread?.id)?.extra?{agentSources:assistantAgentRuns.get(request.thread.id).extra.slice(0,14000)}:{}),
       ...(savedInstructions ? {savedInstructions} : {})};
+    if(scope?.liveOverdue)context.taskTotals=scoutCallTaskTotals(scope,context.localDate);
     while(context.page?.text && JSON.stringify(context).length>60000)context.page.text=context.page.text.slice(0,Math.floor(context.page.text.length*.8));
     // Preserve room for every source, even after a long chain of tool calls.
     while(context.files.length>1 && JSON.stringify(context).length>51000)context.files.pop();

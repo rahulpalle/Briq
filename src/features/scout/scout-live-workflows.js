@@ -86,7 +86,7 @@ const scoutLiveWorkflows=(()=>{
       .replace(/\b(?:what does (?:my |the )?(?:day|week|tomorrow) look like|what['’]s (?:on (?:my )?plate|ahead) (?:for )?(?:today|tomorrow))\b/g,'calendar tasks')
       .replace(/\b(?:free time|open slots?|time slots?|openings|availability|scheduling conflicts?|double[- ]booked|am i (?:free|available|busy)|i(?:['’]m| am) (?:free|available|busy)|(?:time|when) (?:can|could|should) (?:we|i) (?:meet|talk)|(?:find|block|set aside|make|schedule|book) (?:out )?(?:some |a )?time|(?:next|upcoming) (?:meeting|call)|(?:schedule|book|reschedule) (?:a |an |the |my )?(?:meeting|event|call)|schedule|anything coming up)\b/g,'calendar')
       .replace(/\b(?:slack|discord|direct messages?|dms|channels?)\b/g,'messages')
-      .replace(/\b(?:deadlines?|overdue|(?:projects?|assignments?) (?:are )?due|to[- ]?dos?|what(?:['’]s| is) due|(?:need to|have to|left to) (?:get done|finish|complete)|remind me)\b/g,'tasks')
+      .replace(/\b(?:deadlines?|overdue|past due|(?:projects?|assignments?) (?:are )?due|to[- ]?dos?|what(?:['’]s| is) due|(?:need to|have to|left to) (?:get done|finish|complete)|remind me)\b/g,'tasks')
       .replace(/\b(?:(?:sales |my |our |the )?pipeline|leads|customers|prospects)\b/g,'crm');
     if(/\b(?:meetings?|calls?|conflicts?)\b/.test(command) && /\b(?:today|tomorrow|this week|next week|do i have|am i in)\b/.test(command))
       command=command.replace(/\b(?:meetings?|calls?|conflicts?)\b/g,(word,i)=>/\b(?:in|from|on) (?:my |the )?$/.test(command.slice(0,i))?word:'calendar');
@@ -201,14 +201,14 @@ const scoutLiveWorkflows=(()=>{
   const wait=ms=>new Promise(done=>setTimeout(done,ms));
   function fail(userNotice){throw Object.assign(Error(userNotice),{userNotice});}
   function create({views,point,status,canRead,signal,mailRead,openMail}){
-    let last,selection,failed,controller,revision=0,following;
+    let last,selection,failed,controller,revision=0,following,overdue=false;
     const focus=()=>views.active.includes(last)?last:views.displayed[0];
     const cancel=()=>{
       controller?.abort();
       controller=null;
     };
     function reset(){
-      cancel();revision++;last=selection=failed=following=null;
+      cancel();revision++;last=selection=failed=following=null;overdue=false;
     }
     function interact(name,event){
       cancel();revision++;following=failed=selection=null;
@@ -348,7 +348,7 @@ const scoutLiveWorkflows=(()=>{
       if(!layout && targets.length===1 && !references.test(input) &&
          /^(?:open|find|search|look up|show|read) /i.test(input.trim()) &&
          !/\b(?:recent|latest|unread|newest|next|due|shared files|starred files|trash|activity|chats)\b/i.test(input) &&
-         !/\b(?:deadlines?|overdue|time slots?|free time|availability|slack|discord|dms|pipeline|customers|prospects|leads|to[- ]?dos?)\b/i.test(input))return;
+         !/\b(?:deadlines?|overdue|past due|time slots?|free time|availability|slack|discord|dms|pipeline|customers|prospects|leads|to[- ]?dos?)\b/i.test(input))return;
       const request=requestText(input);
       const source=/\b(?:this|that|the selected|the current|the open) (\w+)/.exec(request)?.[1];
       const explicit=source && (kinds[source] || identify(source));
@@ -580,12 +580,16 @@ const scoutLiveWorkflows=(()=>{
       failed=null;
       const stamp=++revision;
       const valid=()=>revision===stamp && !signal.aborted && canRead();
-      const selected=(source || references.test(requestText(input)))?current():null;
+      const request=requestText(input);
+      const selected=(source || references.test(request))?current():null;
+      // Retain only the topic across a date follow-up. Recount on each turn.
+      overdue=views.active.includes('Tasks') && (dateFollowUp(input)?overdue:/\b(?:overdue|past due)\b/.test(request));
       const context=()=>{
         const apps=views.displayed;
         if(!valid() || !apps.length)return;
         const item=selected && current()===selected?{pane:selected.name,title:selected.title}:undefined;
-        return {pageLabel:'Scout call · '+apps.join(', '),text:JSON.stringify({visiblePanes:apps,focusedPane:focus(),selectedItem:item})};
+        return {pageLabel:'Scout call · '+apps.join(', '),liveOverdue:overdue,
+          text:JSON.stringify({visiblePanes:apps,focusedPane:focus(),selectedItem:item})};
       };
       function targets(){
         if(!valid())return [];

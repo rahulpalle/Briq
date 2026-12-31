@@ -14,12 +14,32 @@ function scoutAppCommand(prompt){
     return {operation:text.split(' ')[0].toLowerCase(),name:'',notes:'',inputs:[]};
 }
 
+// Use the full authorized task store, independent of the visible list, its
+// last-activity column, the date in Calendar and the eight-row lookup page.
+function scoutTaskOverdue(task,today){
+  return !task.trash && !task.archived && task.status!=='Done' && /^\d{4}-\d\d-\d\d$/.test(task.due) &&
+    task.due<today && localDayKey(new Date(task.due+'T12:00:00'))===task.due;
+}
+function scoutCallTaskTotals(scope,today){
+  if(!scope?.liveOverdue || scope.mode!=='workspace' || assistantReadingMode()!=='workspace')return;
+  let overdue=0;
+  for(const p of files){
+    if(p.type!=='Folder' || p.trash || p.assistantChat)continue;
+    for(const task of p.tasks||[])if(scoutTaskOverdue(task,today))overdue++;
+  }
+  return {scope:'All workspace tasks',asOf:today,overdue,rule:'Unfinished, unarchived tasks due before the local date, excluding trash'};
+}
+
 // Read plain summaries only. Never serialize raw CRM contacts, agent prompts,
 // simulation attachments, deployment settings or credentials into model context.
 function scoutBusinessRecords({source,query,offset},scope,{status}={}){
   if(scope?.mode!=='workspace'||assistantReadingMode()!=='workspace')throw Error('Choose Entire workspace to read business records.');
   if(typeof query!=='string'||query.length>160||!Number.isSafeInteger(offset)||offset<0)throw Error('Invalid business lookup.');
   let records;
+  // Only interpret this term as a date filter for a live overdue request.
+  // Other searches, including literal task titles, retain text matching.
+  const dueBefore=source==='tasks' && scope.liveOverdue && /^(?:overdue|past due)(?: tasks?)?$/i.test(query.trim()) &&
+    localDayKey(new Date());
   if(source==='deals'){
     records=crmRead().filter(r=>r.kind==='deal'&&!r.trash).map(({id,name,stage,currency,amount,updated,companyId,personId,closeDate})=>
       ({id,name,stage,companyId,personId,closeDate,currency:currency||'USD',amount:amount===''||amount==null?null:Number(amount),updated}));
@@ -29,7 +49,7 @@ function scoutBusinessRecords({source,query,offset},scope,{status}={}){
       ({id,name,companyId,personId,when,updated}));
   }else if(source==='tasks'){
     records=files.filter(f=>f.type==='Folder'&&!f.trash&&!f.assistantChat).flatMap(p=>
-      (p.tasks||[]).map(({id,title,assignee,due,status})=>({id,name:title,project:p.name,projectId:p.id,assignee,due,status,updated:p.updated})));
+      (p.tasks||[]).filter(task=>!dueBefore || scoutTaskOverdue(task,dueBefore)).map(({id,title,assignee,due,status})=>({id,name:title,project:p.name,projectId:p.id,assignee,due,status,updated:p.updated})));
   }else if(source==='issues'){
     records=codeTools.store.read().filter(r=>r.kind==='issue'&&!r.trash).map(({id,name,closed,updated})=>({id,name,status:closed?'closed':'open',updated}));
   }else if(source==='agents'){
@@ -45,12 +65,13 @@ function scoutBusinessRecords({source,query,offset},scope,{status}={}){
       return summary;
     });
   }else throw Error('Unknown business source.');
-  const term=query.trim().toLowerCase();
+  const term=dueBefore?'':query.trim().toLowerCase();
   const rows=records.filter(r=>!status || (status==='scheduled'?r.repeat!=='manual':r.kind===status||r.status===status))
     .filter(r=>!term||[r.name,r.id,r.kind,r.stage,r.status,r.repeat,r.project,r.assignee,r.companyId,r.personId].some(v=>String(v||'').toLowerCase().includes(term)))
     .sort((a,b)=>(b.updated||0)-(a.updated||0));
   const items=rows.slice(offset,offset+8);
   const result={source,items,total:rows.length,next:offset+items.length<rows.length?offset+items.length:null};
+  if(dueBefore)result.overdueBefore=dueBefore;
   if(source==='deals'){
     const groups=new Map();
     for(const {stage,currency,amount} of rows){

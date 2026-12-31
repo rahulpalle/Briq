@@ -50,6 +50,8 @@ A request for a comparison can show the named pages and pass the question to the
 
 In a call, ask for the information you need. For example, “Catch me up on my inbox and deadlines” brings up Mail and Tasks. “When am I free tomorrow?” opens Calendar on tomorrow’s date. “What about next week?” keeps the current layout and shows next week relative to today, even if you ask twice. A question with multiple dates leaves the date selection to the result of the lookup. “And my inbox?” adds Mail if there is room.
 
+For overdue questions in a call, Scout gets a fresh total across accessible Briq projects. The total includes unfinished tasks due before today in your local time. It excludes archived and trashed tasks. Browsing a different week in Calendar does not shift that cutoff. The total covers the full list even when only a few rows are visible.
+
 Scout can carry out a sequence of supported navigation steps such as “Show Mail and Calendar, then open the second email” or “Show Calendar and search Bots for research and open the first result.” If a record is ambiguous, choose a result before continuing. Moving to another tab, taking over a pane, or speaking again during a lookup interrupts navigation.
 
 For requests like “Open the first email and summarize it” or “Find the email from Noah and look up his details in CRM,” Scout opens the requested source before passing the original question to the workspace agent. The current message is available for that request. A failed or interrupted selection stops that handoff. Workspace changes and delivery still use their existing tools and confirmation checks. Say “chat only” or “without opening any screens” to skip automatic navigation for a question.

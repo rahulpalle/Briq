@@ -9,6 +9,27 @@ const {search,taskReport,excerpt}=require('../src/features/scout/scout-knowledge
 const {simulationLegacySeries}=require('../src/features/tools/simulations.js');
 const appSource=readFileSync(require.resolve('../src/features/scout/scout-apps.js'),'utf8');
 const apps=vm.runInNewContext(appSource+'\n;({scoutAppCommand,scoutBusinessRecords})',{assistantReadingMode:()=> 'workspace'});
+test('Scout call totals and paginated overdue searches agree across the full active task list',()=>{
+  const today='2027-01-01',due='2026-12-31';
+  const tasks=Array.from({length:12},(_,id)=>({id,title:'Work '+id,status:'To do',due}));
+  const files=[{type:'Folder',tasks:[...tasks,{due:today},{due:'2027-01-02'},{due:'2026-02-30'},
+    {due,status:'Done'},{due,trash:true},{due,archived:true},{title:'Overdue',due:''}]},
+    {type:'Folder',trash:true,tasks},{type:'Folder',assistantChat:true,tasks}];
+  const calendar=readFileSync(require.resolve('../src/features/calendar/calendar.js'),'utf8').split('\n').find(s=>s.startsWith('const localDayKey'));
+  const api=vm.runInNewContext(calendar+'\n'+appSource+'\n;({scoutCallTaskTotals,scoutBusinessRecords})',{
+    files,assistantReadingMode:()=>'workspace',Date:class extends Date{constructor(...args){super(...(args.length?args:[2027,0,1]));}}
+  });
+  const scope={mode:'workspace',liveOverdue:true};
+  const read=(query,offset,ctx=scope)=>api.scoutBusinessRecords({source:'tasks',query,offset},ctx);
+  assert.equal(api.scoutCallTaskTotals(scope,today).overdue,12);
+  assert.equal(read('overdue',0).total,12);
+  assert.equal(read('past due tasks',8).items.length,4);
+  assert.equal(read('overdue',0,{mode:'workspace'}).total,1,'Ordinary title searches must be preserved');
+  assert.equal(api.scoutCallTaskTotals({mode:'page',liveOverdue:true},today),undefined);
+  tasks[0].status='Done';
+  assert.equal(api.scoutCallTaskTotals(scope,today).overdue,11);
+  assert.equal(read('overdue',0).total,11);
+});
 test('response formatting stays with the question, partial action plans stay blocked',()=>{
   for(const prompt of ['Who took the notes? Just the name.', 'What year was it? Give just the year.',
     'Correction, the elapsed time is 15 seconds. Give the new speed as a number only.',
