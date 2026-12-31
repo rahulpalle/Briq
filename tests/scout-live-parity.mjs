@@ -9,7 +9,7 @@ const git=(...args)=>execFileSync('git',args,{cwd,maxBuffer:8*1024*1024});
 const main=git('rev-parse','origin/main').toString().trim();
 const paths=git('ls-files','--deduplicate','src/features/agents/*.js','src/features/scout/*.js',
   'src/features/scout/*.css','src/features/shell/preview-shell.js','src/features/shell/preview-shell.css',
-  'src/features/settings/workspace-settings.js',
+  'src/features/settings/workspace-settings.js','src/features/library/cloud-workspace.js',
   'src/features/sharing/public-collab.js','src/styles/style.css','vendor/scout/worker.js').toString().trim().split('\n');
 const results=[];
 let next=0;

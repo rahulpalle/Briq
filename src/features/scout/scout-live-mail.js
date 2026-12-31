@@ -1,14 +1,64 @@
 // Visual navigation is deliberately separate from model output. Only direct user
 // turns can request edits. Search hits/receipts from Scout can move the view only.
+// Resolve a spoken title or sender against Mail's own thread list. Never
+// interpret an address, subject or provider response as another command.
+function scoutMailOpenRequest(input,focused){
+  const command=input.trim().replace(/^(?:(?:hey|hi|scout|please|now|okay)[ ,.!]+|(?:can|could|would|will) (?:you|u) )+/i,'')
+    .replace(/\be-mail\b/gi,'email').replace(/[.!?]+$/,'').replace(/(?:,? please| for me| (?:out loud|to me))$/i,'');
+  const match=/^(open(?: up)?|click(?: on| into)?|read(?: me| out)?|pull up|look at|show(?: me)?) (.+)$/i.exec(command);
+  if(!match)return;
+  const op=/^read/i.test(match[1])?'read':'open';
+  const value=match[2].replace(/^(?:my|the|this|that) /i,'');
+  if(/\b(?:and|then) (?:also |then )?(?:send|reply|open|add|check|forward|read|summari[sz]e|archive|delete|draft|show|mark|tell|write|click|compare|review)\b|[;\n]/i.test(value))return;
+  const latest=/^(?:latest|newest|most recent) /i.test(value);
+  const first=/^first /i.test(value);
+  const name=value.replace(/^(?:latest|newest|most recent|first) /i,'');
+  const unquote=s=>s.trim().replace(/^["“'‘](.+)["”'’]$/,'$1').trim();
+  const item=spec=>({kind:'item',op,match:spec,latest,first});
+  let m;
+  if((m=/^(?:email|mail|message|one|thread) from (.+?)(?: (?:about|titled|with (?:the )?subject) (.+))?$/i.exec(name)) &&
+    (focused || /^(?:email|mail) /i.test(name)))
+    return item({sender:unquote(m[1]),subject:m[2]&&unquote(m[2])});
+  if((m=/^(?:email|mail|message|one|thread) (?:about|titled|called|named|saying|that says|with (?:the )?subject(?: line)?|with (?:the )?title)[: ]+(.+)$/i.exec(name)) &&
+    (focused || /^(?:email|mail) /i.test(name)))return item({subject:unquote(m[1])});
+  if((m=/^(?:email|mail|message|thread)[: ]+([“"].+[”"])$/i.exec(name)))return item({subject:unquote(m[1])});
+  if(/^["“].+["”]$/.test(name) && (focused || /\b(?:receipt|invoice|order confirmation) from\b/i.test(name)))
+    return item({subject:unquote(name)});
+  if((m=/^(?:your |my )?(receipt|invoice|order confirmation)(?: email)? from (.+)$/i.exec(name)))
+    return item({subject:m[1],sender:unquote(m[2])});
+  if((m=/^(.+?) (receipt|invoice|order confirmation)(?: email)?$/i.exec(name)) &&
+    !/\b(?:and|to|for|in|from|with|about|plus|new|an?|email|mail)\b/i.test(m[1]))
+    return item({sender:unquote(m[1]),subject:m[2]});
+  if((m=/^(.+?) (?:email|mail)$/i.exec(name)) &&
+    !/^(?:a|an|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|new|blank|sent|unread|read|pinned|starred|next|previous|this|that|current|selected|open|my|the|all|\d+(?:st|nd|rd|th)?)$/i.test(m[1]) &&
+    !/\b(?:and|plus|alongside|with|in|to|from|about|draft)\b/i.test(m[1]))
+    return item({label:unquote(m[1])});
+}
+
+function scoutMailMatches(messages,match){
+  const key=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const includes=(value,needle)=>!!key(needle) && (' '+key(value)+' ').includes(' '+key(needle)+' ');
+  const from=item=>match.sender?.includes('@')?
+    (item.from?.match(/<([^>]+)>/)?.[1] || item.from || '').trim().toLowerCase()===match.sender.toLowerCase():
+    includes(item.from,match.sender);
+  const found=messages.filter(item=>
+    (!match.sender || from(item)) && (!match.subject || includes(item.subject,match.subject)) &&
+    (!match.label || includes(item.from,match.label) || includes(item.subject,match.label)));
+  // An exact title is stronger than a prefix or a reply with a similar subject.
+  const exact=found.filter(item=>key(item.subject) && key(item.subject)===key(match.subject || match.label));
+  return exact.length?exact:found;
+}
+
 function scoutMailIntent(input,open){
   const text=input.trim().replace(/^(?:(?:hey[ ,]+)?scout[ ,]+|please |(?:can|would|could) (?:you|u) )+/i,'')
     .replace(/\be-mail/gi,'email').replace(/[, ]+please[.?!]?$/i,'').trim();
   const cmd=text.replace(/[.!?]+$/,'')
+    .replace(/^(?:click(?: on| into)?|open up) /i,'open ')
     .replace(/^(?:go|take me) (?:back )?to (?:the )?(next|previous)\b/i,'open $1')
     .replace(/^take me back to /i,'show ')
     .replace(/^read (.+) (?:to me|out loud)$/i,'read $1')
     .replace(/^what (?:does|did) (.+) say$/i,'read $1')
-    .replace(/^(?:read|open|show|highlight) (?:the )?(?:email|message) number (one|two|three|four|five|six|seven|eight|nine|ten)$/i,(match,n)=>
+    .replace(/^(?:read|open|show|highlight) (?:the )?(?:(?:email|message) )?number (one|two|three|four|five|six|seven|eight|nine|ten)$/i,(match,n)=>
       match.slice(0,-n.length)+(1+['one','two','three','four','five','six','seven','eight','nine','ten'].indexOf(n.toLowerCase())));
   const mail=/\b(?:inbox(?:es)?|emails?|mail|mailbox|gmail|outlook)\b/i.test(cmd);
   if(open && /^(?:close|hide|dismiss|exit)(?: the| my)?(?: mail| email| inbox| workspace| everything| this)?$|^(?:go )?back to (?:the )?(?:call|scout)$/i.test(cmd))return {kind:'close'};
@@ -19,12 +69,12 @@ function scoutMailIntent(input,open){
   if(open && /^(?:stop|pause|stop (?:reading|talking|speaking)|let me take over|i['’]ll take over)$/i.test(cmd))return {kind:'pause'};
   if(open && /^(?:send(?: it| this| the email| the message)?|save (?:it |this )?(?:as )?(?:a |the )?draft)$/i.test(cmd))return {kind:'submit',send:/^send/i.test(cmd)};
   let m;
+  if(open && /^(?:open|read) (?:the |this |that |selected |current )(?:email|message|one|thread)$/i.test(cmd))
+    return {kind:'item',op:/^read/i.test(cmd)?'read':'open',target:'this'};
   if((m=/^(?:switch to|open|show(?: me)?|view) (?:my |the )?(gmail|outlook|inbox|email|mail|emails|mailbox)$/i.exec(cmd)))
     return {kind:'folder',folder:'inbox',provider:cmd.match(/\b(gmail|outlook)\b/i)?.[0].toLowerCase()};
   if((m=/^(read|open|show)(?: me)? (?:my |the )?(?:latest|newest|most recent) email$/i.exec(cmd)))
     return {kind:'item',op:/^read/i.test(cmd)?'read':'open',index:0,folder:'inbox'};
-  if((m=/^(read|open|look at|show me) (?:my |the )?(?:latest |most recent )?email (?:from|about) (.+)$/i.exec(cmd)))
-    return {kind:'item',op:/^read/i.test(cmd)?'read':'open',term:m[2],folder:'inbox',index:0};
   if(open && (m=/^(?:(?:set|change|update|replace|make) (?:the )?)?(subject|recipient|to|cc|bcc|message|body)(?: (?:to|with|say|line to))?[: ]+(.+)$/is.exec(text)))
     return {kind:'edit',field:m[1].toLowerCase(),value:/^(?:recipient|to|cc|bcc)$/i.test(m[1])?m[2].replace(/[.!?]+$/,''):m[2]};
   if(open && (m=/^(add|append|type|write|say|dictate)[: ]+(.+)$/is.exec(text)) && !/^(?:an? |the )?(?:new )?(?:email|draft|reply|message)\b/i.test(m[2]))return {kind:'edit',field:'body',append:true,value:m[2]};
@@ -394,10 +444,33 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
   }
   async function itemAction(intent,b,ctx){
     const {op,target}=intent;
+    if(intent.match){
+      const {sender,subject,label}=intent.match;
+      let hits=scoutMailMatches(b.messages,intent.match);
+      // Use the same message object, provider and connection as a manual
+      // click. Only request a search if the current page has no matching row.
+      if(!hits.length && !intent.local && !b.failed){
+        await b.search(subject || sender || label);
+        ctx.check();
+        if(b!==box())throw invalid();
+        hits=scoutMailMatches(b.messages,intent.match);
+      }
+      if(!hits.length)return ctx.tell(b.failed?'Mail couldn’t finish the lookup. Try again shortly.':'I couldn’t find a matching email in this folder.');
+      const selected=hits.includes(b.selected)?b.selected:null;
+      if(hits.length>1 && !intent.latest && !intent.first && !selected){
+        const numbers=hits.slice(0,4).map(item=>b.messages.indexOf(item)+1);
+        return ctx.tell('I found several matching emails. Which one? Say “open number '+numbers[0]+'” or choose another row ('+numbers.join(', ')+').');
+      }
+      // Subject sorting changes row order. “First” follows the visible
+      // list, while “latest” still means the newest message.
+      const time=item=>new Date(item.date).getTime() || 0;
+      const choice=intent.latest?hits.reduce((a,b)=>time(a)>=time(b)?a:b):intent.first?hits[0]:selected || hits[0];
+      intent.index=b.messages.indexOf(choice);
+    }
     const current=currentIndex(b);
     const index=intent.index ?? (target==='last'?b.messages.length-1:target==='next'?current+1:target==='previous'?current-1:current);
     const item=await ensureIndex(b,index,ctx);
-    if(!item)fail(intent.term?'I couldn’t find a matching email.':'Which email? Say a number or select a message.');
+    if(!item)fail('Which email? Say a number or select a message.');
     if(['star','unstar','pin','unpin','mark read','mark unread','delete','archive','unarchive'].includes(op)){
       if(item.recovery || item.record || b.folder==='drafts')fail('Use the draft controls for this email.');
       if(b.selected!==item)await focusItem(b,item,ctx);
@@ -415,7 +488,11 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
     const message=b.selected===item && b.current ? b.current : await b.preview(item);
     ctx.check();
     if(item.recovery || item.record)return status('Draft opened.');
-    if(!message || b.selected!==item)fail('I couldn’t open that email.');
+    if(b!==box() || b.selected!==item)throw invalid();
+    if(!message){
+      if(b.limited)return ctx.tell('The mail provider is temporarily limiting requests. '+(item.preview?'Only the saved preview is available right now.':'Try opening the message again shortly.'));
+      return ctx.tell('I couldn’t load the full email.');
+    }
     position=item;
     if(op==='reply' || op==='forward')return compose(intent,b,ctx);
     await point(b.reader.querySelector('h1'),ctx.check);
@@ -556,9 +633,14 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
   function route(text,start){
     if(!inCall() || !start.mail || start.decision || chat.status().decision)return false;
     const command=scoutLiveWorkflows.normalize(text);
+    const focused=shown() && workflow.focus()==='Mail';
+    const local=scoutMailIntent(command,shown());
+    const named=local?.kind==='folder'?null:scoutMailOpenRequest(text,focused);
     const sequence=scoutLiveWorkflows.mailSequence(command);
     const navigation=sequence || workflow.plan(command);
-    const layout=navigation || workflow.suggest(command,views.parse(command));
+    // An explicit layout such as “show only Mail” wins over a bare label.
+    const proposed=navigation || workflow.suggest(command,views.parse(command));
+    const layout=named && (!named.match.label || proposed?.review)?null:proposed;
     // Two spoken commands may be captured before either transcript arrives.
     // Only a named addition can be rebased onto the preceding visible layout.
     // Never carry an approval, ordinal or edit across turns.
@@ -601,7 +683,15 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
       if(!note && layout.views?.length)void say('Showing '+new Intl.ListFormat('en').format(layout.views)+'.');
       return true;
     }
-    let intent=scoutMailIntent(command,shown());
+    let intent=named || local;
+    // A bare title is meaningful only in the current Mail view. Do not turn
+    // unrelated navigation into an external search.
+    if(!intent && focused){
+      const direct=/^(open|read|click(?: on)?) (?:the |my )?(.+?)[.!?]*$/i.exec(command);
+      const label=direct?.[2].replace(/ one$/i,'');
+      if(label && scoutMailMatches(box()?.messages || [],{label}).length)
+        intent={kind:'item',op:/^read/i.test(direct[1])?'read':'open',match:{label},local:true};
+    }
     if(shown() && draft()){
       const edit=scoutMessageEdit(text);
       if(edit?.body!=null)intent={kind:'edit',field:'body',value:edit.body};
@@ -611,7 +701,8 @@ window.createScoutLiveMail=function({dialog,showReview,chat,signal,reduced,hideP
     if(intent?.kind==='close'){close();status('');return true;}
     // A previous spoken answer may still be finishing when the user asks
     // to see Mail. Read-only navigation does not need a new model turn.
-    const reading=['folder','review','search'].includes(intent?.kind);
+    const reading=['folder','review','search'].includes(intent?.kind) ||
+      (intent?.kind==='item' && ['open','read'].includes(intent.op));
     if(chat.status().away || (!reading && (chat.status().work || start.work)))return false;
     ++turn;
     invalidate();

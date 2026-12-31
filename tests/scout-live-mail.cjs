@@ -31,6 +31,8 @@ async function test(){
     page.setDefaultTimeout(15000);
     page.on('pageerror',e=>{console.error(e.stack);errors.push(e.message)});
     const {connectionId,data,status}=require('./scout-live-mail-fixture.cjs')();
+    const searches=[],reads=[];
+    let limitLookups=false;
     await page.route('**/*',route=>{
       const req=route.request(),url=new URL(req.url());
       if(url.origin!==base)return route.abort();
@@ -43,6 +45,17 @@ async function test(){
           if(action==='star')data.find(m=>m.id===body.id).starred=body.starred;
         }
         const q=(url.searchParams.get('q')||'').toLowerCase();
+        if(limitLookups){
+          if(action==='list' && q){
+            searches.push(q);
+            return route.fulfill({status:429,json:{error:'Lookup limited'}});
+          }
+          if(action==='message'){
+            const id=url.searchParams.get('id');
+            reads.push([id,url.searchParams.get('connection')]);
+            if(id==='limited')return route.fulfill({status:429,json:{error:'Body limited'}});
+          }
+        }
         const items=data.filter(m=>(m.from+' '+m.subject).toLowerCase().includes(q));
         const message=data.find(m=>m.id===url.searchParams.get('id'));
         return route.fulfill({json:({status,list:{items},message,draft:{id:'draft1'},send:{ok:true}})[action]||{}});
@@ -324,6 +337,57 @@ async function test(){
     await call.locator('.voice-full').click();
     await live.waitFor({state:'hidden'});
     assert.equal(await call.getAttribute('data-live-mail'),null);
+    // A loaded row can still open when the provider refuses every new search.
+    const modelCount=modelInputs.length;
+    const example=(id,from,subject,offset)=>({id,from,subject,unread:true,body:'Full text for '+id,preview:'Preview of '+id,
+      to:'maya@example.test',date:new Date(Date.now()-offset*60000).toISOString()});
+    data.splice(0,data.length,example('receipt','Apple <sales@apple.test>','Your receipt from Apple',0),
+      example('security','Apple <sales@apple.test>','Account notice',1),
+      example('limited','Example <billing@example.test>','Payment update',2));
+    status.outlook.connected=false;
+    limitLookups=true;
+    await page.evaluate(()=>setWorkspacePreference('assistantContext','workspace'));
+    await say('Can you open my receipt from Apple?');
+    const body=mail.locator('.mail-detail');
+    await body.filter({hasText:'Full text for receipt'}).waitFor();
+    await caption('Your receipt from Apple');
+    await shot('mail-open-receipt');
+    const goBack=async()=>{
+      await mail.getByRole('button',{name:'Back to messages'}).click();
+      await mail.locator('.mailbox-row').first().waitFor();
+    };
+    for(const text of ['Open “Your receipt from Apple”','Open the Apple receipt','Click on the first email',
+      'Open the email titled Your receipt from Apple','Open the latest email from Apple']){
+      await goBack();
+      await say(text);
+      await body.filter({hasText:'Full text for receipt'}).waitFor();
+    }
+    await goBack();
+    await say('Open the Apple email');
+    await caption('several matching emails');
+    assert.equal(await body.count(),0);
+    await say('Open number two');
+    await body.filter({hasText:'Full text for security'}).waitFor();
+    await goBack();
+    await say('Sort by subject');
+    await caption('Sorted by subject A');
+    await say('Open the latest email from Apple');
+    await body.filter({hasText:'Full text for receipt'}).waitFor();
+    await goBack();
+    await mail.locator('.mailbox-row[data-id=receipt]').click();
+    await body.filter({hasText:'Full text for receipt'}).waitFor();
+    await say('Read this email');
+    await caption('Full text for receipt');
+    assert.deepEqual(reads,[['receipt',connectionId],['security',connectionId]]);
+    assert.deepEqual(searches,[]);
+    await goBack();
+    await say('Open the email from Example');
+    await caption('Only the saved preview');
+    await body.filter({hasText:'Preview of limited'}).waitFor();
+    assert.equal(modelInputs.length,modelCount);
+    assert.deepEqual(searches,[]);
+    assert.equal(writes.length,5);
+    console.log('PASS sender, quoted title, manual selection, ambiguity, cached body and limited provider preview');
     await call.locator('.end-voice').click();
     assert.equal(await live.count(),0);
     assert.deepEqual(errors,[]);

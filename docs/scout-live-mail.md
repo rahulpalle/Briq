@@ -12,7 +12,9 @@ Run `node tests/scout-live-mail-preview.mjs` from the repository with dependenci
 | Show me the screen for my emails. | Display Mail in the current call. |
 | Search my inbox for Priya and check my calendar | Search only for Priya and bring up Calendar alongside Mail when space permits. |
 | Go over my recent emails | Move through five recent threads with captions. Say “Continue” for the next set or ask for a number. |
-| Open the second email | Open the highlighted thread without automatically marking it read. |
+| Open the second email | Open that thread without automatically marking it read. |
+| Open the email from Priya | Use the current Mail list first. If several messages match, choose one by number. |
+| Open the email titled Quarterly planning | Open the matching message in the native reader. A provider search is needed only when no loaded row matches. |
 | Reply saying Friday at five works | Populate the native inline reply. |
 | Change the subject to New time | Update the existing draft. |
 | Send it | Review the account, recipients and subject. Confirm send or cancel. |
