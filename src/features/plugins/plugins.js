@@ -121,6 +121,188 @@ const pluginApps = Object.entries(pluginGroups).flatMap(([group, apps]) =>
   apps.map(([name, domain, description, url]) => ({
     group, name, domain, description, url: url || 'https://' + domain
   })));
+// Connect only on a user's explicit request. Never proxy user-selected hosts through Briq.
+const pluginServers=(()=>{
+  const prefix='briq.pluginServer.';
+  const profiles=new Map(),credentials=new Map();
+  const methods={none:'No authentication',bearer:'Bearer token',key:'X-API-Key',basic:'Username and password'};
+  const isServer=app=>directoryPluginUrls.has(app.url);
+  const storageKey=app=>prefix+encodeURIComponent(app.name);
+
+  function validate(raw,method){
+    let url;
+    try{url=new URL(raw);}catch{throw Error('Enter a full HTTPS URL.');}
+    const local=['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+    if(url.protocol!=='https:' && !(local && url.protocol==='http:'))throw Error('Use HTTPS, or HTTP on localhost for testing.');
+    if(url.origin===location.origin || url.username || url.password || url.search || url.hash)
+      throw Error('Use an external API endpoint without login details, query parameters or a fragment.');
+    if(!Object.hasOwn(methods,method))throw Error('Choose an authentication method.');
+    return {url:url.href,method};
+  }
+  function profile(app){
+    if(!isServer(app))return null;
+    if(!profiles.has(app.name)){
+      let saved=null;
+      try{
+        const data=JSON.parse(workspaceStorage.getItem(storageKey(app)));
+        if(data && Number.isFinite(data.checked))saved={...validate(data.url,data.method),checked:data.checked};
+      }catch{}
+      profiles.set(app.name,saved);
+    }
+    return profiles.get(app.name);
+  }
+  function status(app){
+    const saved=profile(app);
+    return {connected:!!saved,server:true,configured:true,host:saved?new URL(saved.url).host:''};
+  }
+  function refresh(app){
+    if(!$('plugin-catalog').hidden)renderPluginCatalog();
+    if(selectedPlugin?.name===app.name && !$('plugin-detail').hidden)renderPluginDetail(app);
+  }
+  window.addEventListener('storage',event=>{
+    if(event.key && !event.key.startsWith(prefix))return;
+    for(const app of pluginApps){
+      if(!isServer(app) || (event.key && storageKey(app)!==event.key))continue;
+      profiles.delete(app.name);
+      credentials.delete(app.name);
+      if(event.key){refresh(app);return;}
+    }
+    if(!$('plugin-catalog').hidden)renderPluginCatalog();
+  });
+  function headersFor(method,user,secret){
+    if(method==='none')return {};
+    if(!secret || /[\r\n]/.test(secret))throw Error('Enter your credential.');
+    if(method==='key')return {'X-API-Key':secret};
+    if(method==='bearer')return {Authorization:'Bearer '+secret};
+    if(!user || user.includes(':'))throw Error('Enter a username without a colon.');
+    const bytes=new TextEncoder().encode(user+':'+secret);
+    return {Authorization:'Basic '+btoa(String.fromCharCode(...bytes))};
+  }
+  async function read(config,headers,signal){
+    const response=await fetch(config.url,{method:'GET',mode:'cors',credentials:'omit',redirect:'error',
+      referrerPolicy:'no-referrer',cache:'no-store',headers:{Accept:'application/json',...headers},signal});
+    if(!response.ok){
+      if([401,403].includes(response.status))throw Error('Access denied. Check your credentials and read permission.');
+      throw Error('The server returned HTTP '+response.status+'. Check the endpoint.');
+    }
+    if(!response.body || !/^application\/(?:[\w.-]+\+)?json\b/i.test(response.headers.get('content-type')||''))
+      throw Error('Use a JSON API endpoint instead of the website or sign-in page.');
+    const reader=response.body.getReader(),decoder=new TextDecoder();
+    let bytes=0,raw='';
+    while(true){
+      const {value,done}=await reader.read();
+      if(done)break;
+      bytes+=value.byteLength;
+      if(bytes>2097152){await reader.cancel();throw Error('Choose a smaller endpoint. The preview limit is 2 MB.');}
+      raw+=decoder.decode(value,{stream:true});
+    }
+    let data;
+    try{data=JSON.parse(raw+decoder.decode());}catch{throw Error('The response was not valid JSON.');}
+    if(!data || typeof data!=='object' || data.error || data.errors?.length || data.success===false || data.ok===false)
+      throw Error('The API did not return a usable record or list.');
+    const rows=Array.isArray(data)?data:[data.items,data.results,data.data,data.value,data.entries,data.records].find(Array.isArray) || [data];
+    // Display only conventional labels, never a raw JSON dump.
+    const labels=rows.slice(0,20).map(item=>{
+      const value=[item?.title,item?.name,item?.displayName,item?.label,item?.subject].find(v=>typeof v==='string');
+      return value?.slice(0,160);
+    }).filter(Boolean);
+    return {count:rows.length,labels};
+  }
+
+  function open(app){
+    const {body,dialog}=mailDialog(app.name+' server');
+    let saved=profile(app);
+    const form=element('form','','plugin-credentials plugin-server');
+    const current=()=>dialog.open && body.isConnected;
+    let controller;
+    const cancel=()=>{controller?.abort();secret.value='';};
+    dialog.addEventListener('close',cancel,{once:true});
+    const intro=element('p','Connect directly from this browser. Use a read-only JSON endpoint on a server you trust.');
+    const url=field('API endpoint','input',saved?.url || '',form);
+    url.type='url';url.placeholder='https://your-server.example/api/items';url.required=true;
+    url.autocomplete='off';url.spellcheck=false;url.maxLength=2048;
+    const method=field('Authentication','select','',form);
+    for(const [value,title] of Object.entries(methods))method.add(new Option(title,value));
+    method.value=saved?.method || 'none';
+    const user=field('Username','input','',form);
+    const secret=field('Credential','input','',form);
+    secret.type='password';secret.autocomplete='new-password';secret.maxLength=8192;user.maxLength=256;
+    const help=element('small');
+    const outcome=element('p');
+    outcome.setAttribute('role','status');
+    const preview=element('ul','','plugin-server-preview');
+    const actions=element('div','','plugin-server-actions');
+    const submit=element('button','','primary');
+    submit.type='submit';
+    const same=()=>saved && url.value===saved.url && method.value===saved.method;
+    const cached=()=>same() && credentials.get(app.name);
+    function update(){
+      const auth=method.value!=='none';
+      user.parentElement.hidden=method.value!=='basic';
+      secret.parentElement.hidden=!auth;
+      secret.placeholder=cached()?'Leave blank to reuse this page’s credential':methods[method.value];
+      submit.textContent=same()?'Refresh preview':saved?'Test and update':'Test and connect';
+      help.textContent='Briq saves the endpoint and method after a successful test. '+(auth?'Credentials stay in this page’s memory. Re-enter them after reload. ':'')+'Never put secrets in the URL.';
+      preview.replaceChildren();
+      outcome.textContent='';
+    }
+    url.oninput=method.onchange=()=>{user.value='';secret.value='';update();};
+    update();
+    actions.append(submit);
+    if(saved)outcome.textContent='Last verified '+new Date(saved.checked).toLocaleString()+'.';
+    const disconnect=button('Disconnect',()=>{
+      try{workspaceStorage.removeItem(storageKey(app));}
+      catch{outcome.textContent='Could not remove the saved endpoint.';return;}
+      cancel();credentials.delete(app.name);profiles.delete(app.name);
+      dialog.close();refresh(app);
+    },'flat');
+    disconnect.hidden=!saved;
+    actions.append(disconnect);
+    form.append(help,actions,outcome,preview);
+    body.append(intro,form);
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(submit.disabled)return;
+      preview.replaceChildren();
+      controller=new AbortController();
+      const timeout=setTimeout(()=>controller.abort(),12000);
+      const controls=[submit,url,method,user,secret];
+      try{
+        const config=validate(url.value.trim(),method.value);
+        const headers=(!secret.value && !user.value && cached()) || headersFor(method.value,user.value,secret.value);
+        secret.value='';user.value='';
+        controls.forEach(control=>control.disabled=true);
+        outcome.textContent='Checking '+new URL(config.url).host+'…';
+        const result=await read(config,headers,controller.signal);
+        if(!current() || controller.signal.aborted)return;
+        const entry={...config,checked:Date.now()};
+        try{workspaceStorage.setItem(storageKey(app),JSON.stringify(entry));}
+        catch{throw Error('Server responded, but Briq could not save the connection.');}
+        profiles.set(app.name,entry);
+        if(config.method==='none')credentials.delete(app.name);
+        else credentials.set(app.name,headers);
+        saved=entry;
+        url.value=entry.url;
+        disconnect.hidden=false;
+        update();
+        outcome.textContent='Connected · '+result.count+' record'+(result.count===1?'':'s')+' returned';
+        for(const label of result.labels)preview.append(element('li',label));
+        refresh(app);
+      }catch(error){
+        if(!current())return;
+        outcome.textContent=controller.signal.aborted?'Server timed out.':error instanceof TypeError
+          ? 'Cannot reach this API. Check the URL, certificate and browser network permission. Allow CORS for '+location.origin+' and avoid redirects.'
+          : error.message;
+      }finally{
+        clearTimeout(timeout);
+        controls.forEach(control=>control.disabled=false);
+      }
+    };
+    url.focus();
+  }
+  return {isServer,status,open};
+})();
+
 const pluginStorageKey = 'synchronous.addedApps';
 let addedPlugins;
 try {
@@ -134,13 +316,190 @@ let pluginSort = 'By category';
 const pluginPageSize = 96;
 let pluginPageLimit = pluginPageSize;
 let pluginResultsKey = '';
+const pluginReaders = new Map([
+  ['Airtable',['airtable','accessible bases','token']],
+  ['Basecamp',['basecamp','projects','token']],
+  ['BigCommerce',['bigcommerce','catalog products','token']],
+  ['Bitbucket',['bitbucket','workspace repositories','token']],
+  ['Cal.com',['calcom','event types','token']],
+  ['Calendly',['calendly','your profile name','token']],
+  ['ClickUp',['clickup','authorized workspaces','token']],
+  ['Coda',['coda','documents','token']],
+  ['Egnyte',['egnyte','folders under Shared','token']],
+  ['Figma',['figma','team projects','token']],
+  ['Framer',['framer','CMS collections','token']],
+  ['Google Keep',['keep','note titles','token']],
+  ['Intercom',['intercom','tags','token']],
+  ['Jira',['jira','projects','token']],
+  ['Jotform',['jotform','forms','token']],
+  ['Make',['make','organizations','token']],
+  ['Microsoft Lists',['lists','SharePoint site lists','token']],
+  ['Microsoft Power Apps',['powerapps','environment apps','token']],
+  ['Microsoft Power Automate',['automate','cloud flows','token']],
+  ['Microsoft Power BI',['powerbi','reports in My workspace','token']],
+  ['Miro',['miro','boards','token']],
+  ['Monday.com',['monday','boards','token']],
+  ['n8n',['n8n','cloud workflows','token']],
+  ['Penpot',['penpot','your profile name','token']],
+  ['Postman',['postman','collections','token']],
+  ['Shopify',['shopify','store products','token']],
+  ['Square',['square','business locations','token']],
+  ['Stripe',['stripe','products','token']],
+  ['SurveyMonkey',['surveymonkey','surveys','token']],
+  ['Tableau',['tableau','site workbooks','token']],
+  ['Tally',['tally','forms','token']],
+  ['Trello',['trello','boards','token']],
+  ['Twist',['twist','workspaces','token']],
+  ['Unsplash',['unsplash','your profile name','token']],
+  ['Vercel',['vercel','projects','token']],
+  ['Webex',['webex','rooms','token']],
+  ['Webflow',['webflow','sites','token']],
+  ['Whereby',['whereby','meeting rooms','token']],
+  ['WooCommerce',['woo','products','token']],
+  ['Zapier',['zapier','Zaps','token']],
+  ['Zendesk',['zendesk','ticket subjects','token']],
+
+  ['Zoom',['zoom','your scheduled meetings']],
+  ['Typeform',['typeform','your forms']],
+  ['Slack',['slack','public channel names and purposes']],
+  ['Discord',['discord','servers you belong to']],
+  ['Box',['box','top-level files and folders']],
+  ['Canva',['canva','design titles']],
+  ['Dropbox',['dropbox','top-level files and folders']],
+  ['Linear',['linear','your assigned issues']],
+  ['Todoist',['todoist','your active tasks']],
+  ['GitHub',['github','public repositories you have access to']],
+  ['GitLab',['gitlab','your GitLab.com projects']],
+  ['Asana',['asana','your workspaces']],
+  ['Google Tasks',['googletasks','task lists and tasks']],
+  ['Google Chat',['googlechat','spaces you belong to']],
+  ['Google Meet',['googlemeet','meeting records and start times']],
+  ['Microsoft To Do',['todo','task lists and tasks']],
+  ['Microsoft Planner',['planner','tasks assigned to you']],
+  ['Microsoft Teams',['teams','teams you joined']],
+  ['Microsoft SharePoint',['sharepoint','sites you follow']]
+]);
+
+function pluginCredentialForm(app,state,root,dialog){
+  const key=pluginAccountKeys.get(app.name);
+  const form=element('form','','plugin-credentials');
+  const message=element('p');
+  message.setAttribute('role','status');
+  const add=(name,type)=>{
+    const label=element('label',name);
+    const input=element('input');
+    input.type=type;
+    input.autocomplete=type==='password'?'new-password':'off';
+    input.required=true;
+    input.spellcheck=false;
+    label.append(input);
+    form.append(label);
+    return input;
+  };
+  form.append(element('p','Use a read-only credential for your own account. Briq sends it to '+(state.site || app.name)+' and keeps the connection active for up to 8 hours. Disconnect to remove it sooner.'));
+  const fields=state.fields.map(name=>add(name,'text'));
+  const credential=add(state.credential,'password');
+  const submit=element('button','Connect '+app.name,'primary');
+  submit.type='submit';
+  form.append(message,submit);
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(submit.disabled)return;
+    submit.disabled=true;
+    message.textContent='Checking access…';
+    const request=accountRequest(key,'authorize',{secret:credential.value.trim(),fields:fields.map(field=>field.value.trim())});
+    credential.value='';
+    try{
+      const preview=await request;
+      await refreshPluginAccounts();
+      if(root.isConnected && dialog.open)browsePluginRecords(app,preview);
+    }catch(error){
+      message.textContent=error.message;
+      submit.disabled=false;
+    }
+  };
+  root.append(form);
+}
+
+async function browsePluginRecords(app,preview) {
+  const [key,description]=pluginReaders.get(app.name);
+  const {body,dialog}=mailDialog(app.name);
+  const current=()=>body.isConnected && dialog.open;
+  async function load(list='',title='') {
+    body.replaceChildren(element('p','Loading…'));
+    try {
+      const result=preview || await accountRequest(key,'list'+(list?'?list='+encodeURIComponent(list):''));
+      preview=null;
+      if(!current())return;
+      body.replaceChildren();
+      if(list)body.append(button('Back to lists',()=>load(),'flat'),element('h3',title));
+      const results=element('div','','account-results');
+      const draw=query=>{
+        results.replaceChildren();
+        for(const item of result.items){
+          const label=[item.title,item.detail,item.date].filter(Boolean).join(' · ');
+          if(!label.toLowerCase().includes(query.toLowerCase()))continue;
+          const row=element('div','','account-entry');
+          row.append(item.list ? button(label,()=>load(item.list,item.title),'flat') : element('span',label));
+          results.append(row);
+        }
+        if(!results.children.length)results.append(element('p',query?'No matching records.':'No records returned.'));
+      };
+      body.append(accountSearch('Search loaded records',draw),results);
+      draw('');
+      if(result.preview)body.append(element('p','Showing up to 100 records from the first page.'));
+      if(result.partial)body.append(element('p','Only the first page is shown. Open '+app.name+' to see more.'));
+    } catch(error) {
+      if(current())body.replaceChildren(element('p',error.message),button('Try again',()=>load(list,title)));
+    }
+  }
+  const root=element('div','','account-workspace');
+  body.replaceWith(root);
+  root.append(element('p','Read-only access to '+description+'.'),body);
+  if(key==='framer')root.append(button('Import CMS CSV',()=>pluginFileImport(app)));
+  if(key==='keep')root.append(button('Import Google Takeout JSON',()=>{dialog.close();importKeepNotes();}));
+  try {
+    const state=await accountRequest(key,'status');
+    if(!current())return;
+    if(pluginReaders.get(app.name)[2]==='token' && !state.credential){
+      root.append(element('p','Update the Briq server before connecting this app.'));
+    }else if(state.setup){
+      root.append(element('p','Set '+state.setup+' to the HTTPS origin of your installation on the Briq server.'));
+    }else if(state.credential && !state.connected){
+      pluginCredentialForm(app,state,root,dialog);
+    }else if(!state.configured){
+      root.append(element('p','Register this callback and configure the provider credentials on the server.'),
+        element('code',location.origin+cloudEndpoint(key,'callback')));
+    }else if(!state.connected){
+      root.append(button('Connect '+app.name,()=>assignWorkspaceLocation(cloudEndpoint(key,'connect')),'primary'));
+    }else{
+      root.append(button('Disconnect '+app.name,async event=>{
+        const control=event.currentTarget;
+        control.disabled=true;
+        try {
+          await accountRequest(key,'disconnect',{});
+          if(current())dialog.close();
+          await refreshPluginAccounts();
+        }catch(error){control.disabled=false;if(current())root.append(element('p',error.message));}
+      }));
+      await load();
+    }
+  }catch(error){if(current())body.append(element('p',error.message));}
+}
 const pluginAccountKeys = new Map([
+  ...Array.from(pluginReaders,([name,[key]])=>[name,key]),
   ['Google Drive', 'drive'], ['Microsoft OneDrive', 'onedrive'],
   ['Gmail', 'gmail'], ['Microsoft Outlook', 'outlook'],
   ['Google Calendar', 'google'], ['Microsoft OneNote', 'onenote'], ['Notion', 'notion']
 ]);
-// These read and import files through the Drive or OneDrive account already used by the workspace.
+// These browse files through the Drive or OneDrive account already used by the workspace.
 const fileConnectors = new Map([
+  ['Microsoft Loop',{account:'onedrive',kind:'loop',browseOnly:true}],
+  ['Microsoft Whiteboard',{account:'onedrive',kind:'whiteboard',browseOnly:true}],
+  ['Microsoft Clipchamp',{account:'onedrive',kind:'clipchamp',browseOnly:true}],
+  ['Google Forms', {account:'drive', kind:'form', browseOnly:true}],
+  ['Google Sites', {account:'drive', kind:'site', browseOnly:true}],
+  ['Google Vids', {account:'drive', kind:'vid', browseOnly:true}],
   ['Google Docs', {account:'drive', kind:'document'}],
   ['Google Sheets', {account:'drive', kind:'spreadsheet'}],
   ['Google Slides', {account:'drive', kind:'presentation'}],
@@ -153,14 +512,102 @@ const fileConnectors = new Map([
 let pluginAccounts = {};
 let pluginAccountsRequest = 0;
 
+const pluginImports=new Map([
+  ['Doodle',['.xlsx,.xls','Import your exported group poll workbook into Briq.']],
+  ['Microsoft Forms',['.xlsx','Import the Excel workbook exported from Responses.']],
+  ['Adobe Express',['.pdf','Import your design as a PDF after downloading it from Adobe Express.']],
+  ['Framer',['.csv','Import a CSV export of a Framer CMS collection into Sheets.']],
+  ['Evernote',['.enex','Import note titles and plain text from an ENEX export. Formatting, attachments and tags are excluded.']],
+  ['WeTransfer',['.csv,.txt,.md,.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp','Download and unzip your transfer first. Choose the documents to import.']]
+]);
+function pluginTransferLabel(app){
+  if(app.name==='Loom')return 'Watch a Loom recording';
+  return pluginImports.has(app.name) && !pluginReaders.has(app.name)?'Import from '+app.name:'';
+}
+function readEvernoteExport(xml){
+  if(/<!ENTITY/i.test(xml))throw Error('Unsupported ENEX declaration.');
+  const parse=value=>new DOMParser().parseFromString(value.replace(/<!DOCTYPE[^>]*>/gi,''),'application/xml');
+  const doc=parse(xml);
+  if(doc.documentElement.localName!=='en-export' || doc.querySelector('parsererror'))throw Error('Choose a valid ENEX export.');
+  const notes=[...doc.querySelectorAll('en-export > note')];
+  if(!notes.length || notes.length>500)throw Error('Choose an export containing 1 to 500 notes.');
+  return notes.map(note=>{
+    const title=note.querySelector('title')?.textContent.trim() || 'Evernote note';
+    const enml=note.querySelector('content')?.textContent || '';
+    const content=parse(enml.replaceAll('&nbsp;','&#160;'));
+    if(content.documentElement.localName!=='en-note' || content.querySelector('parsererror'))throw Error('Could not read the note “'+title+'”.');
+    for(const block of content.querySelectorAll('br,div,p,li,tr,h1,h2,h3'))block.after('\n');
+    for(const todo of content.querySelectorAll('en-todo'))todo.replaceWith(todo.getAttribute('checked')==='true'?'[x] ':'[ ] ');
+    return new File([content.documentElement.textContent.trim()],title+'.txt',{type:'text/plain'});
+  });
+}
+function pluginFileImport(app){
+  const [accept,description]=pluginImports.get(app.name);
+  const {body,dialog}=mailDialog('Import from '+app.name);
+  const input=element('input');
+  input.type='file';
+  input.accept=accept;
+  input.multiple=app.name==='WeTransfer';
+  input.ariaLabel='Choose files';
+  const status=element('p');
+  status.setAttribute('role','status');
+  const submit=button('Import into Briq',async()=>{
+    submit.disabled=true;
+    try{
+      let uploads=[...input.files];
+      if(!uploads.length || uploads.some(file=>!accept.split(',').some(ext=>file.name.toLowerCase().endsWith(ext))))
+        throw Error('Choose a supported file ('+accept+').');
+      if(app.name==='Evernote'){
+        if(uploads[0].size>16*1024*1024)throw Error('Choose an ENEX file under 16 MB.');
+        uploads=readEvernoteExport(await uploads[0].text());
+      }
+      if(!body.isConnected || !dialog.open)return;
+      const destination=folder;
+      const run=()=>importWorkspaceSelection(uploads,destination,false);
+      dialog.close();
+      if(closeEditor(run))await run();
+    }catch(error){status.textContent=error.message;submit.disabled=false;}
+  },'primary');
+  body.append(element('p',description),input,status,submit);
+}
+function watchLoomRecording(){
+  const {body}=mailDialog('Watch a Loom recording');
+  const input=element('input');
+  input.type='url';
+  input.placeholder=input.ariaLabel='Loom share URL';
+  const result=element('div');
+  body.append(input,button('Load recording',()=>{
+    let id;
+    try{
+      const url=new URL(input.value);
+      if(['https://www.loom.com','https://loom.com'].includes(url.origin))
+        id=/^\/(?:share|embed)\/([a-zA-Z0-9_-]{8,80})\/?$/.exec(url.pathname)?.[1];
+    }catch{}
+    if(!id){result.textContent='Enter a Loom share or embed link.';return;}
+    const frame=element('iframe');
+    frame.title='Loom recording';
+    frame.referrerPolicy='no-referrer';
+    frame.allowFullscreen=true;
+    frame.src='https://www.loom.com/embed/'+id;
+    frame.style.cssText='width:100%;aspect-ratio:16/9;border:0';
+    result.replaceChildren(frame,providerLink('https://www.loom.com/share/'+id,'Open in Loom'));
+  },'primary'),result);
+}
+
+function hasPluginIntegration(app) {
+  return pluginAccountKeys.has(app.name) || fileConnectors.has(app.name) || Boolean(pluginTransferLabel(app));
+}
 function pluginConnection(app) {
+  if(pluginServers.isServer(app))return pluginServers.status(app);
   return pluginAccounts[fileConnectors.get(app.name)?.account || pluginAccountKeys.get(app.name)];
 }
 function mailConnector(app) {
   return workspaceHasProviderAPI && ['Gmail', 'Microsoft Outlook'].includes(app.name);
 }
 function pluginStatus(app) {
+  if(pluginTransferLabel(app))return app.name==='Loom'?'Recording embed':'File import';
   const account = pluginConnection(app);
+  if(account?.server)return account.connected?'Server · '+account.host:'Self-hosted';
   if (account?.connected) {
     const count = Array.isArray(account.mailboxes) ? account.mailboxes.length : 0;
     if (count > 1) return count + ' connected accounts';
@@ -168,6 +615,7 @@ function pluginStatus(app) {
   }
   if (fileConnectors.has(app.name) && workspaceHasProviderAPI) return account?.configured ? 'Available to connect' : 'Needs a connected account';
   if (mailConnector(app)) return account?.configured ? 'Available to connect' : 'Needs server setup';
+  if (hasPluginIntegration(app) && !account?.configured) return 'Needs server setup';
   if (addedPlugins.has(app.name)) return 'Added shortcut';
   return account?.configured ? 'Available to connect' : 'Available shortcut';
 }
@@ -206,9 +654,16 @@ function showSourceApps(title,domains){
 }
 
 function confirmPluginAdd(app) {
+  if(pluginServers.isServer(app))return pluginServers.open(app);
+  if(app.name==='Loom')return watchLoomRecording();
+  if(pluginImports.has(app.name) && !pluginReaders.has(app.name))return pluginFileImport(app);
   const file = fileConnectors.get(app.name);
   const key = file?.account || pluginAccountKeys.get(app.name);
   const account = pluginConnection(app);
+  if(key && !workspaceHasProviderAPI)return workspaceAlert('Open your Personal workspace on the Briq server to connect this app.');
+  if(pluginReaders.get(app.name)?.[2]==='token')return browsePluginRecords(app);
+  if(pluginReaders.has(app.name) && !account?.configured)return browsePluginRecords(app);
+  if(key && !account?.configured && !file && !mailConnector(app) && workspaceHasProviderAPI)return managePluginAccount(app);
   const connects = workspaceHasProviderAPI && key && (account?.configured || file || mailConnector(app));
   showAppConfirmation((connects ? 'Connect ' : 'Add ') + app.name, app.name, pluginLogo(app), () => {
     if (!connects) return setPluginAdded(app, true);
@@ -226,6 +681,8 @@ function confirmPluginAdd(app) {
 }
 
 function pluginAccountAction(app) {
+  if(pluginServers.isServer(app))return pluginServers.open(app);
+  if(pluginReaders.has(app.name))return browsePluginRecords(app);
   if (fileConnectors.has(app.name)) return openFileConnector(app);
   if (mailConnector(app)) {
     if (pluginConnection(app)?.connected) {
@@ -287,7 +744,8 @@ function pluginIcon(app) {
 
 function pluginIdentity(app) {
   const identity = element('span', '', 'plugin-identity');
-  identity.append(element('strong', app.name), element('span', app.description));
+  const connection=pluginConnection(app);
+  identity.append(element('strong', app.name), element('span', connection?.server && connection.connected?connection.host:app.description));
   return identity;
 }
 
@@ -446,7 +904,10 @@ function pluginDetailActions(app, added, infoHeading) {
   if (library && pluginConnection(app)?.connected) {
     options.push(['Browse files', () => openFileConnector(app)]);
   }
-  if (mail) options.push([pluginConnection(app)?.connected ? 'Open inbox' : 'Connect account', () => pluginAccountAction(app)]);
+  if(pluginServers.isServer(app)){
+    options.push([pluginConnection(app).connected?'Manage server':'Connect your server',()=>pluginServers.open(app)]);
+    if(!added)options.push(['Add shortcut',()=>setPluginAdded(app,true)]);
+  }else if (mail) options.push([pluginConnection(app)?.connected ? 'Open inbox' : 'Connect account', () => pluginAccountAction(app)]);
   else if (!library && (pluginConnection(app)?.connected || pluginConnection(app)?.configured)) {
     if (pluginConnection(app).connected && workspaceHasProviderAPI) {
       const label = {drive:'Browse files', onedrive:'Browse files', google:'Open calendar accounts',
@@ -467,10 +928,16 @@ function pluginDetailActions(app, added, infoHeading) {
     }));
   }
   actions.append(trigger, panel);
-  if (added || pluginConnection(app)?.connected) return actions;
+  if(pluginServers.isServer(app)){
+    const server=button(pluginConnection(app).connected?'Manage server':'Connect your server',()=>pluginServers.open(app),'primary');
+    server.id='plugin-primary-action';
+    actions.append(server);
+    return actions;
+  }
+  if ((added && !hasPluginIntegration(app)) || pluginConnection(app)?.connected) return actions;
   const primary = button('', () => confirmPluginAdd(app), 'plugin-primary-action');
   primary.id = 'plugin-primary-action';
-  primary.title = pluginConnection(app)?.configured ? 'Connect ' + app.name : 'Add ' + app.name + ' shortcut';
+  primary.title = pluginTransferLabel(app) || (hasPluginIntegration(app) && !pluginConnection(app)?.configured ? 'Set up '+app.name : pluginConnection(app)?.configured ? 'Connect ' + app.name : 'Add ' + app.name + ' shortcut');
   primary.setAttribute('aria-label', primary.title);
   primary.append(outlineIcon('plus'));
   actions.append(primary);
@@ -505,7 +972,7 @@ function pluginInformation(app, profile, heading) {
     fields.append(element('dt', label), entry);
   }
   field('Connection',pluginStatus(app));
-  field('Capabilities', fileConnectors.has(app.name) ? 'Browse files, import a copy, draft in Scout' : mailConnector(app) ? 'Connect an account, read mail, reply from Briq' : app.name === 'Notion' ? 'Connect an account, import pages and databases, draft in Scout' : app.name === 'Microsoft OneNote' ? 'Connect an account, copy pages, draft in Scout' : 'Open app, draft in Scout');
+  field('Capabilities',pluginServers.isServer(app)?'Connect a read-only JSON endpoint and preview records':pluginTransferLabel(app) || (pluginReaders.has(app.name) ? 'View '+pluginReaders.get(app.name)[1] : fileConnectors.get(app.name)?.browseOnly ? 'Browse, search and open originals' : fileConnectors.has(app.name) ? 'Browse files, import a copy, draft in Scout' : mailConnector(app) ? 'Connect an account, read mail, reply from Briq' : app.name === 'Notion' ? 'Connect an account, import pages and databases, draft in Scout' : app.name === 'Microsoft OneNote' ? 'Connect an account, copy pages, draft in Scout' : 'Open app, draft in Scout'));
   field('Provider', profile.provider);
   field('Category', app.group);
   field('Version', pluginIntegrationVersion);
@@ -521,7 +988,13 @@ function pluginInformation(app, profile, heading) {
   }
   const note = element('p', '', 'plugin-data-note');
   const connector = fileConnectors.get(app.name);
-  note.append(connector
+  note.append(pluginServers.isServer(app)?'Your browser contacts your server directly. It must allow browser access from '+location.origin+'. Only the endpoint and authentication method are saved with the last check time.':app.name==='Framer' ? 'Read CMS collection names with a project API key or import a CSV export.' : pluginImports.has(app.name) ? pluginImports.get(app.name)[1]
+    : app.name==='Loom' ? 'Watch a shared recording in Briq. Loom controls access to the video.'
+    : pluginReaders.has(app.name)
+    ? 'Briq reads '+pluginReaders.get(app.name)[1]+' when you open this connection. It does not change them.'
+    : connector?.browseOnly
+    ? app.name+' uses your '+(connector.account==='drive'?'Google Drive':'OneDrive')+' connection. Search and browse files in Briq, then open the original in '+app.name+'.'
+    : connector
     ? app.name+' uses your '+(connector.account==='drive'?'Google Drive':'OneDrive')+' connection. You can browse files and import an editable copy. Workflow examples open as drafts in Scout, and you choose what to send.'
     : mailConnector(app)
     ? app.name+' reads the mailbox you connect. Briq lists those messages, and replies are sent from the account you choose.'
@@ -577,6 +1050,46 @@ function pluginCategoryLabel(category) {
   return category==='All apps'?'All plugins':category==='Added'?'Added shortcuts':category;
 }
 
+function pluginToolbarMenu(label, icon, align) {
+  const menu=libraryPopup(label, icon, align);
+  menu.trigger.classList.add('page-create');
+  menu.trigger.append(element('span',label),outlineIcon('chevronDown'));
+  return menu;
+}
+
+function pluginAddMenu() {
+  const {trigger,panel}=pluginToolbarMenu('Add plugin','plus','end');
+  const search=element('input');
+  search.type='search';
+  search.placeholder=search.ariaLabel='Find a plugin';
+  search.autofocus=true;
+  const choices=element('div','','plugin-add-choices');
+  function update() {
+    const query=search.value.trim().toLowerCase();
+    choices.replaceChildren();
+    for(const app of pluginApps) {
+      if(!app.name.toLowerCase().includes(query) || (addedPlugins.has(app.name) && !pluginServers.isServer(app)) || pluginConnection(app)?.connected)continue;
+      const item=button(app.name,()=>{
+        panel.hidePopover();
+        confirmPluginAdd(app);
+      });
+      item.prepend(pluginIcon(app));
+      item.title=pluginServers.isServer(app)?'Connect your server':pluginTransferLabel(app) || (hasPluginIntegration(app)?'Account integration':'Workspace shortcut');
+      choices.append(item);
+    }
+    if(!choices.childElementCount)choices.append(element('p','No matching plugins available.'));
+  }
+  search.oninput=update;
+  panel.addEventListener('beforetoggle',event=>{
+    if(event.newState==='open'){
+      search.value='';
+      update();
+    }
+  });
+  panel.append(search,choices);
+  return [trigger,panel];
+}
+
 function renderPluginCatalog() {
   const catalog=$('plugin-catalog');
   const toolbar=catalog.querySelector('.catalog-toolbar');
@@ -585,8 +1098,31 @@ function renderPluginCatalog() {
       ['Settings',()=>openWorkspaceSettings('plugins')],
       ['Export added apps',()=>chartExportCsv('Added apps',[['App','Category'],...pluginApps.filter(app=>addedPlugins.has(app.name)).map(app=>[app.name,app.group])])]
     ]);
+    const scope=pluginToolbarMenu('All plugins','plug','start');
+    scope.trigger.classList.add('plugin-scope');
+    for(const category of ['All apps','Integrations','Self-hosted','Connected','Added']){
+      const item=button(pluginCategoryLabel(category),()=>{
+        scope.panel.hidePopover();
+        pluginCategory=category;
+        $('plugin-search').value='';
+        renderPluginCatalog();
+      });
+      item.dataset.pluginScope=category;
+      scope.panel.append(item);
+    }
+    const layout=button('',()=>{
+      $('plugin-results').classList.toggle('plugin-list');
+      syncLayout();
+    },'library-button');
+    function syncLayout(){
+      const list=$('plugin-results').classList.contains('plugin-list');
+      layout.title=layout.ariaLabel=list?'Grid view':'List view';
+      layout.replaceChildren(outlineIcon(list?'libraryGrid':'libraryList'));
+    }
+    syncLayout();
+    const filter=libraryPopup('Filter plugins','filter');
     const filters=element('div','','directory-filters');
-    for(const [name,options] of [['Category',['All apps','Connected','Added',...Object.keys(pluginGroups)]],['Sort',['By category','Name A–Z','Name Z–A']]]){
+    for(const [name,options] of [['Category',['All apps','Integrations','Self-hosted','Connected','Added',...Object.keys(pluginGroups)]],['Sort',['By category','Name A–Z','Name Z–A']]]){
       const control=field(name,'select','',filters);
       for(const option of options)control.add(new Option(pluginCategoryLabel(option),option));
       control.onchange=()=>{
@@ -595,13 +1131,17 @@ function renderPluginCatalog() {
         renderPluginCatalog();
       };
     }
-    popup.prepend(filters);
-    toolbar.append(trigger,popup);
-    toolbar.prepend(element('h1'));
+    filter.panel.append(filters);
+    toolbar.prepend(scope.trigger,scope.panel,...pluginAddMenu());
+    toolbar.append(filter.trigger,filter.panel,layout,trigger,popup);
   }
   toolbar.querySelector('[aria-label="Category"]').value=pluginCategory;
   toolbar.querySelector('[aria-label="Sort"]').value=pluginSort;
-  toolbar.querySelector('h1').textContent=pluginCategoryLabel(pluginCategory);
+  const scope=toolbar.querySelector('.plugin-scope');
+  scope.querySelector('span').textContent=scope.ariaLabel=scope.title=pluginCategoryLabel(pluginCategory);
+  for(const item of toolbar.querySelectorAll('[data-plugin-scope]')){
+    item.setAttribute('aria-pressed',String(item.dataset.pluginScope===pluginCategory));
+  }
   catalog.dispatchEvent(new CustomEvent('plugin-category-change',{detail:pluginCategory}));
   const results = $('plugin-results');
   const query = $('plugin-search').value.trim().toLowerCase();
@@ -610,17 +1150,28 @@ function renderPluginCatalog() {
     pluginResultsKey = key;
     pluginPageLimit = pluginPageSize;
   }
-  const matches = pluginApps.filter(app =>
-    (pluginCategory === 'All apps' || (pluginCategory === 'Added' ? addedPlugins.has(app.name) : pluginCategory === 'Connected' ? pluginConnection(app)?.connected : pluginCategory === app.group)) &&
-    (app.name + ' ' + app.group + ' ' + app.description).toLowerCase().includes(query));
+  const matches = pluginApps.filter(app => {
+    if(!(app.name+' '+app.group+' '+app.description).toLowerCase().includes(query))return false;
+    switch(pluginCategory){
+      case 'All apps': return true;
+      case 'Integrations': return hasPluginIntegration(app);
+      case 'Self-hosted': return pluginServers.isServer(app);
+      case 'Added': return addedPlugins.has(app.name);
+      case 'Connected': return pluginConnection(app)?.connected;
+      default: return pluginCategory===app.group;
+    }
+  });
   const grouped = pluginSort === 'By category';
   if (!grouped) {
     const order = pluginSort === 'Name Z–A' ? -1 : 1;
     matches.sort((a, b) => order * a.name.localeCompare(b.name));
   }
-  const previewCategories = grouped && !query && pluginCategory === 'All apps';
-  const visible = previewCategories ? matches : matches.slice(0, pluginPageLimit);
-  const providers=previewCategories ? visible.filter(app=>pluginConnection(app)?.connected || pluginConnection(app)?.configured) : [];
+  const showDirectory = grouped && !query && ['All apps','Self-hosted'].includes(pluginCategory);
+  const visible = showDirectory ? matches : matches.slice(0, pluginPageLimit);
+  const providers=showDirectory ? visible.filter(app=>{
+    const account=pluginConnection(app);
+    return account?.connected || (account?.configured && !account.credential && !account.server);
+  }) : [];
   const providerSet=new Set(providers);
   const sections = grouped ? [
     ...(providers.length ? [['Connections',providers]] : []),
@@ -633,7 +1184,7 @@ function renderPluginCatalog() {
     const grid = element('div', '', 'plugin-grid');
     if (group) {
       const heading=element('h2');
-      if (previewCategories && group!=='Connections' && apps.length > 6) {
+      if (showDirectory && group!=='Connections') {
         const category=button(group,()=>{
           pluginCategory=group;
           renderPluginCatalog();
@@ -647,7 +1198,7 @@ function renderPluginCatalog() {
       section.append(heading);
     }
     section.append(grid);
-    for (const app of previewCategories && group!=='Connections' ? apps.slice(0, 6) : apps) {
+    for (const app of apps) {
       const row = element('div','','plugin-row');
       const showDetails = () => openPluginDetail(app);
       const entry = button('', showDetails, 'plugin-entry');
@@ -655,14 +1206,19 @@ function renderPluginCatalog() {
       entry.append(pluginIcon(app),identity);
       const account=pluginConnection(app), connected=account?.connected, connectable=account?.configured;
       const isAdded=addedPlugins.has(app.name);
-      const label=(connected?'Manage connection for ':isAdded?'Manage shortcut for ':connectable?'Connect ':'Add shortcut for ')+app.name;
+      const integration=hasPluginIntegration(app);
+      const label=account?.server?(connected?'Manage server for ':isAdded?'Manage shortcut for ':'Connect server for ')+app.name:pluginTransferLabel(app) || (connected?'Manage connection for ':isAdded?'Manage shortcut for ':connectable?'Connect ':integration?'Set up ':'Add shortcut for ')+app.name;
       if (connected || isAdded) {
         const {trigger, panel} = libraryPopup(label, 'more');
         trigger.classList.add('plugin-row-action');
         panel.append(button('View app details', showDetails));
-        if (connected || connectable) panel.append(button(connected ? 'Manage connection' : 'Connect account', () => {
+        if(account?.server)panel.append(button(connected?'Manage server':'Connect your server',()=>{
           panel.hidePopover();
-          pluginAccountAction(app);
+          pluginServers.open(app);
+        }));
+        if (integration) panel.append(button(pluginTransferLabel(app) || (connected ? 'Manage connection' : 'Connect account'), () => {
+          panel.hidePopover();
+          if(pluginTransferLabel(app))confirmPluginAdd(app);else pluginAccountAction(app);
         }));
         if (isAdded) panel.append(button('Remove shortcut', () => setPluginAdded(app, false)));
         row.append(entry, trigger, panel);
@@ -671,7 +1227,7 @@ function renderPluginCatalog() {
       }
       const action = button('', () => confirmPluginAdd(app), 'icon-button plugin-row-action');
       action.ariaLabel=action.title=label;
-      action.append(outlineIcon('plus'));
+      action.append(outlineIcon(account?.server?'plug':'plus'));
       row.append(entry,action);
       grid.append(row);
     }
@@ -679,7 +1235,7 @@ function renderPluginCatalog() {
   }
   if(!results.children.length && !query && pluginCategory==='Added')results.append(emptyPanel('plug','No plugins yet','Browse plugins to connect your tools.'));
   else if (!results.children.length) results.append(element('p', !query && pluginCategory==='Connected' ? 'No connected accounts.' : 'No apps match your search.', 'catalog-empty'));
-  if (!previewCategories && visible.length < matches.length) {
+  if (!showDirectory && visible.length < matches.length) {
     const next = button('Show more apps (' + visible.length + ' of ' + matches.length + ')', () => {
       pluginPageLimit += pluginPageSize;
       renderPluginCatalog();

@@ -15,7 +15,12 @@ await mkdir(files,{recursive:true});
 await build({entryPoints:[join(root,'deploy/upload-client.mjs')],outfile:join(files,'upload-client.js'),format:'esm',platform:'browser',bundle:true,minify:true});
 const fn=join(output,'functions','api','collab.func');
 await mkdir(fn,{recursive:true});
-await build({entryPoints:[join(root,'deploy','collab.mjs')],outfile:join(fn,'handler.cjs'),platform:'node',target:'node22',format:'cjs',bundle:true});
+// The Framer SDK uses top-level await. Keep it lazy and ESM alongside the CommonJS handler.
+await build({entryPoints:['framer-api'],absWorkingDir:root,outfile:join(fn,'framer.mjs'),platform:'node',target:'node22',format:'esm',bundle:true});
+const framerPlugin={name:'framer-esm',setup(builder){
+  builder.onResolve({filter:/^framer-api$/},()=>({path:'./framer.mjs',external:true}));
+}};
+await build({entryPoints:[join(root,'deploy','collab.mjs')],outfile:join(fn,'handler.cjs'),platform:'node',target:'node22',format:'cjs',bundle:true,plugins:[framerPlugin]});
 await writeFile(join(fn,'index.cjs'),"module.exports=require('./handler.cjs').default;\n");
 // Scout uses this handler for up to 150 seconds of background work plus result storage.
 await writeFile(join(fn,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:true,maxDuration:240}));
@@ -25,6 +30,7 @@ if(agentSchedule!=='off'){
   const worker=join(output,'functions','api','agent-worker.func');
   await mkdir(worker,{recursive:true});
   await cp(join(fn,'handler.cjs'),join(worker,'handler.cjs'));
+  await cp(join(fn,'framer.mjs'),join(worker,'framer.mjs'));
   await writeFile(join(worker,'index.cjs'),`// The trigger below keeps this function private to Vercel's scheduler.
 const {runScheduledAgents}=require('./handler.cjs');
 module.exports=async(req,res)=>{
@@ -37,8 +43,9 @@ module.exports=async(req,res)=>{
 
 const refresh=join(output,'functions','api','sheet-refresh.func');
 await mkdir(refresh,{recursive:true});
+await cp(join(fn,'framer.mjs'),join(refresh,'framer.mjs'));
 for(const [source,target] of [['sheet-refresh.mjs','handler.cjs'],['sheet-query-worker.cjs','query-worker.cjs']]){
-  await build({entryPoints:[join(root,'deploy',source)],outfile:join(refresh,target),platform:'node',target:'node22',format:'cjs',bundle:true});
+  await build({entryPoints:[join(root,'deploy',source)],outfile:join(refresh,target),plugins:[framerPlugin],platform:'node',target:'node22',format:'cjs',bundle:true});
 }
 await writeFile(join(refresh,'index.cjs'),"module.exports=require('./handler.cjs').default;\n");
 await writeFile(join(refresh,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:true,maxDuration:120}));

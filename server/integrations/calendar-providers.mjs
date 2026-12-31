@@ -1,3 +1,5 @@
+import {catalogKeys,isCatalogAccount,catalogRequest,catalogStatus} from './catalog-accounts.mjs';
+import { readerOAuth, readerAccounts, readPlugin } from './plugin-readers.mjs';
 import { oneNotePages } from './onenote-pages.mjs';
 import { notionPages } from './notion-pages.mjs';
 import { handleConnectedApp } from './cloud-apps.mjs';
@@ -12,13 +14,14 @@ const catalogs = {
 catalogs.onenote = {...catalogs.microsoft,name:'OneNote',scope:'https://graph.microsoft.com/Notes.ReadWrite'};
 catalogs.notion = {name:'Notion',auth:'https://api.notion.com/v1/oauth/authorize',token:'https://api.notion.com/v1/oauth/token',scope:''};
 const connectedApps = {
+  ...readerAccounts,
   drive: ['google','Google Drive','https://www.googleapis.com/auth/drive.readonly'],
   onedrive: ['microsoft','OneDrive','https://graph.microsoft.com/Files.Read'],
   gmail: ['google','Gmail','https://www.googleapis.com/auth/gmail.modify'],
   outlook: ['microsoft','Outlook','https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/User.Read']
 };
 for (const [key,[provider,name,scope]] of Object.entries(connectedApps)) {
-  catalogs[key] = {...catalogs[provider],name,scope};
+  catalogs[key] = {...(catalogs[provider] || readerOAuth[provider]),name,scope};
 }
 const mailboxId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(value);
 function mailboxGrants(entry) {
@@ -30,6 +33,17 @@ function storedMailbox(box) {
   const copy = {...box};
   delete copy.pages;
   return copy;
+}
+function formTokenRequest(provider,config,fields) {
+  const headers={Accept:'application/json'};
+  const body=new URLSearchParams(fields);
+  if(provider==='zoom'){
+    headers.Authorization='Basic '+Buffer.from(config.client_id+':'+config.client_secret).toString('base64');
+  }else{
+    body.set('client_id',config.client_id);
+    body.set('client_secret',config.client_secret);
+  }
+  return {method:'POST',headers,body,redirect:'error',signal:AbortSignal.timeout(15000)};
 }
 const nonce = () => randomBytes(32).toString('base64url');
 const utc = value => new Date(/(?:Z|[+-]\d\d:\d\d)$/.test(value) ? value : value + 'Z').toISOString();
@@ -73,7 +87,7 @@ function eventPayload(provider,event,creating) {
   return dto;
 }
 
-export function createCalendarProviders({env = process.env, upstream = fetch, workspaceOrigin, grants,browserSession} = {}) {
+export function createCalendarProviders({env = process.env, upstream = fetch, workspaceOrigin, grants,browserSession,framerReader} = {}) {
   const sessions = new Map(), refreshing=new Map(), pageCaches=new Map();
   const credentials = Object.fromEntries(Object.keys(catalogs).map(key => {
     const prefix = 'SYNCHRONOUS_' + (key === 'onenote' ? 'microsoft' : connectedApps[key]?.[0] || key).toUpperCase();
@@ -95,13 +109,17 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
     const [, , , segment, subaction] = pathname.split('/');
     const provider = notePath ? pageProvider : segment, action = notePath ? segment : subaction;
     const listAccounts=pathname==='/api/accounts/status' && req.method==='GET';
-    if (appPath ? !listAccounts && !Object.hasOwn(connectedApps,provider) : !notePath && !['google','microsoft','status'].includes(provider))
+    if (appPath ? !listAccounts && !isCatalogAccount(provider) && !Object.hasOwn(connectedApps,provider) : !notePath && !['google','microsoft','status'].includes(provider))
       return json(404,{error:'Unknown account.'});
     const origin = workspaceOrigin || 'http://' + req.headers.host;
     const input = new URL(req.url,origin);
+    const manual=appPath && isCatalogAccount(provider);
+    const authorizing=manual && action==='authorize' && req.method==='POST';
+    if(authorizing && (!/^https:\/\//.test(origin) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)))
+      return json(403,{error:'Use HTTPS to connect apps.'});
     if(browserSession){
-      session=await browserSession(req,res,action==='connect' && Boolean(credentials[provider]?.client_id && credentials[provider]?.client_secret));
-    }else if (!session && (provider === 'status' || action === 'status' || action === 'connect')) {
+      session=await browserSession(req,res,authorizing || action==='connect' && Boolean(credentials[provider]?.client_id && credentials[provider]?.client_secret));
+    }else if (!session && (authorizing || provider === 'status' || action === 'status' || action === 'connect')) {
       if (sessions.size > 1024) return json(429,{error:'Calendar service is busy.'});
       const id = nonce();
       session = {user:req.workspaceAccount,accounts:{},pending:{},expires:clock + 8*3600000};
@@ -126,13 +144,27 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
     };
     const status = key => {
       const entry=load(key);
+      if(isCatalogAccount(key)){
+        if(entry && entry.expires<=clock)forget(key);
+        return catalogStatus(key,env,entry,clock);
+      }
       if (['gmail','outlook'].includes(key)) return mailboxStatus(key,entry);
       const connected = Boolean(entry && (entry.expires>clock || entry.refresh));
       return {configured:Boolean(credentials[key].client_id && credentials[key].client_secret),connected,...(connected && entry?.email ? {email:entry.email} : {})};
     };
-    if (listAccounts) return json(200,Object.fromEntries(Object.keys(catalogs).map(key=>[key,status(key)])));
+    if (listAccounts) return json(200,Object.fromEntries([...Object.keys(catalogs),...catalogKeys].map(key=>[key,status(key)])));
     if ((appPath || notePath) && action === 'status') return json(200,status(provider));
     if (provider === 'status') return json(200,Object.fromEntries(['google','microsoft'].map(key => [key,status(key)])));
+    if(manual){
+      if(req.method!=='GET' && (req.headers.origin!==origin || req.headers['x-workspace-calendar']!=='1'))
+        return json(403,{error:'Open this connection in Briq.'});
+      if(!session && !persistent)return json(401,{error:'Check server connection storage and sign in again.'});
+      if(action==='disconnect' && req.method==='POST'){
+        forget(provider);
+        return json(200,{ok:true});
+      }
+      return catalogRequest(provider,action,req,env,load,store,forget,upstream,json,framerReader);
+    }
     if (!Object.hasOwn(catalogs,provider))return json(404,{error:'Unknown account.'});
     const service = catalogs[provider], config = credentials[provider];
     if (action==='connect' && (!config.client_id || !config.client_secret))return json(503,{error:service.name+' credentials are not configured on this server.'});
@@ -153,7 +185,7 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
     }
     if (!config.client_id || !config.client_secret) return json(503,{error:service.name + ' credentials are not configured on this server.'});
     const redirect_uri = origin + (notePath ? '/api/' + provider : (appPath ? '/api/accounts/' : '/api/calendars/') + provider) + '/callback';
-    const returnPath = appPath ? '/#account-' + provider : notePath ? '/#notes-account' : '/#calendar-connected';
+    const returnPath = Object.hasOwn(readerAccounts,provider) ? '/plugins' : appPath ? '/#account-' + provider : notePath ? '/#notes-account' : '/#calendar-connected';
     const redirect = async url => {await session?.persist?.();res.writeHead(302,{Location:url,'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();};
     if (action === 'connect' && req.method === 'GET') {
       const state = nonce(), verifier = nonce();
@@ -165,7 +197,16 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
       }
       target.search = new URLSearchParams({client_id:config.client_id,response_type:'code',scope:service.scope,redirect_uri,state,
         code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',prompt:'select_account'});
-      if(service.auth===catalogs.google.auth && (durable || provider==='google')){
+      if(Object.hasOwn(readerOAuth,provider)){
+        target.searchParams.delete('prompt');
+        if(provider==='canva')target.searchParams.set('code_challenge_method','s256');
+        if(provider==='slack'){
+          target.searchParams.set('user_scope',service.scope);
+          target.searchParams.delete('scope');
+        }
+        if(provider==='dropbox' && durable)target.searchParams.set('token_access_type','offline');
+        if(!service.scope)target.searchParams.delete('scope');
+      }else if(service.auth===catalogs.google.auth && (durable || provider==='google')){
         target.searchParams.set('include_granted_scopes','true');
         target.searchParams.set('prompt','consent select_account');
         if(durable)target.searchParams.set('access_type','offline');
@@ -183,9 +224,10 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
           Authorization:'Basic ' + Buffer.from(config.client_id + ':' + config.client_secret).toString('base64'),
           'Content-Type':'application/json','Notion-Version':'2026-12-01'
         },body:JSON.stringify({grant_type:'authorization_code',code:input.searchParams.get('code'),redirect_uri}),signal:AbortSignal.timeout(15000)}
-          : {method:'POST',body:new URLSearchParams({...config,grant_type:'authorization_code',
-          redirect_uri,code:input.searchParams.get('code'),code_verifier:pending.verifier}),signal:AbortSignal.timeout(15000)});
-        const auth = await result.json();
+          : formTokenRequest(provider,config,{grant_type:'authorization_code',
+          redirect_uri,code:input.searchParams.get('code'),code_verifier:pending.verifier}));
+        const responseData = await result.json();
+        const auth = provider==='slack' ? responseData.authed_user || {} : responseData;
         if (!result.ok || !auth.access_token) return json(401,{error:'Authorization failed. Check the OAuth registration and callback address.'});
         const grant={token:auth.access_token,refresh:durable?auth.refresh_token:undefined,expires:clock + Number(auth.expires_in || (notion ? 30*86400 : 3600))*1000};
         if (notion) {
@@ -254,7 +296,7 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
               Authorization:'Basic ' + Buffer.from(config.client_id + ':' + config.client_secret).toString('base64'),
               'Content-Type':'application/json','Notion-Version':'2026-12-01'
             },body:JSON.stringify({grant_type:'refresh_token',refresh_token:starting.refresh}),redirect:'error',signal:AbortSignal.timeout(15000)}
-              : {method:'POST',body:new URLSearchParams({...config,grant_type:'refresh_token',refresh_token:starting.refresh}),redirect:'error',signal:AbortSignal.timeout(15000)});
+              : formTokenRequest(provider,config,{grant_type:'refresh_token',refresh_token:starting.refresh}));
             const data=await response.json();
             const current=load(provider);
             const boxes=isMailbox ? mailboxGrants(current) : null;
@@ -287,8 +329,10 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
         let pages=pageCaches.get(cacheId);
         if(!pages){pages=new Map();pageCaches.set(cacheId,pages);if(pageCaches.size>256)pageCaches.delete(pageCaches.keys().next().value);}
         account.pages=pages;
-        try { return await handleConnectedApp(provider,action,req,res,input,account,upstream,json,config.client_secret); }
-        catch (error) {
+        try {
+          if(Object.hasOwn(readerAccounts,provider))return await readPlugin(provider,action,req,input,account,upstream,json);
+          return await handleConnectedApp(provider,action,req,res,input,account,upstream,json,config.client_secret);
+        } catch (error) {
           if (error.status === 401 && account.token) {
             const boxes = isMailbox ? mailboxGrants(load(provider)) : [];
             if (boxes.length > 1) {
