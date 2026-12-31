@@ -130,6 +130,9 @@ const messageProviders=[
   ['Microsoft Teams','teams.microsoft.com','teams'],['Google Chat','chat.google.com','googlechat'],
   ['Discord','discord.com','discord'],['Slack','slack.com','slack']
 ];
+// Imported rows can identify a service by its display name, domain or short ID.
+const messageProviderDomains=new Map(messageProviders.flatMap(values=>
+  values.map(value=>[value.toLowerCase(),values[1]])));
 function hiddenMessageProviders(){
   return new Set(JSON.parse(workspaceStorage.getItem(messageProviderKey) || '[]'));
 }
@@ -142,12 +145,15 @@ const messageSections=[
   ['Contacts','people','contacts'],['Archived','archive','archived conversations'],
   ['Trash','trash','conversations in Trash'],['Tags','tag','tagged conversations']
 ];
-function messageSectionRows(label,rows){
+function messageSectionRows(label,rows,accounts,workspaceId){
   const saved=JSON.parse(workspaceStorage.getItem(messageBookmarksKey) || '{}');
   const folder=label==='Archived' || label==='Trash' ? label : undefined;
   const hidden=hiddenMessageProviders();
-  const excluded=new Set(messageProviders.filter(([,domain])=>hidden.has(domain)).flat().map(value=>value.toLowerCase()));
-  rows=rows.filter(row=>saved[row.id]?.folder===folder && !excluded.has(row.provider?.toLowerCase?.()));
+  rows=rows.filter(row=>{
+    const provider=messageProviderDomains.get(row.provider?.toLowerCase?.());
+    return saved[row.id]?.folder===folder && !hidden.has(provider) &&
+      (!accounts?.size || accounts.has(provider || row.inboxWorkspace || workspaceId));
+  });
   switch(label){
     case 'Pinned': case 'Starred': return rows.filter(r=>saved[r.id]?.[label]);
     case 'Channels': return rows.filter(r=>r.kind==='channel');

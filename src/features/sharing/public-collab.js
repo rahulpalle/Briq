@@ -516,12 +516,13 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     });
     more.panel.addEventListener('click',e=>{if(e.target.closest('button'))more.panel.hidePopover();});
     accountsMenu=mailToolbarMenu('Accounts','message','start');
-    pickMessageAccount=accountPicker(accountsMenu.panel,()=>messageAccounts || [workspaceId],selection=>{
-      messageAccounts=selection;
+    pickMessageAccount=accountPicker(accountsMenu.panel,()=>messageAccounts || [],selection=>{
+      messageAccounts=selection.size?selection:null;
       otherRooms=[];
-      if(mode==='section')paintSection();
+      if(mode==='section' || (mode==='thread' && listSectionOpen()))paintSection();
       void loadOtherInboxes();
     });
+    paintMessageAccounts();
     messagesToolbar(tabs,tools,searchRow,more,null,()=>compose('direct'),()=>compose('channel'),accountsMenu);
     showSection=(label,position=null)=>{
       closeConversation();
@@ -543,7 +544,12 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     shell.append(inboxPane,main,thread);surface.append(shell,status);
     alignConversationHeader(main,signal);
     registerMessageNavigation({
-      refreshProviders:()=>{if(mode==='section')paintSection();},
+      refreshProviders:()=>{
+        for(const domain of hiddenMessageProviders())messageAccounts?.delete(domain);
+        if(!messageAccounts?.size)messageAccounts=null;
+        paintMessageAccounts();
+        if(mode==='section' || (mode==='thread' && listSectionOpen()))paintSection();
+      },
       all:()=>{inbox();void refreshLists().catch(errorText);},
       compose:()=>compose('direct'),
       channel:()=>compose('channel'),
@@ -1083,7 +1089,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   async function loadOtherInboxes(){
     const revision=++inboxRevision;
     if(!messageAccounts || signal.aborted)return;
-    const others=workspaces.filter(w=>w.id!==workspaceId && (!messageAccounts.size || messageAccounts.has(w.id)));
+    const others=workspaces.filter(w=>w.id!==workspaceId && messageAccounts.has(w.id));
     const pages=await Promise.all(others.map(async w=>{
       try{
         const page=await request('inbox',{workspace:w.id});
@@ -1125,24 +1131,42 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       window.dispatchEvent(new CustomEvent('briq-organizations-updated',{detail}));
       if(window.parent!==window)window.parent.dispatchEvent(new CustomEvent('briq-organizations-updated',{detail}));
     }
-    const accountLabel=profile.email || profile.name || user;
-    const menuKey=JSON.stringify([key,accountLabel]);
+    paintMessageAccounts();
+    const invite=surface.querySelector('button[data-invite]');
+    if(invite)invite.hidden=current?.kind==='personal' || String(workspaceId).startsWith('personal-');
+  }
+  function paintMessageAccounts(){
+    const identity=String(profile.email || profile.name || user || 'Briq').trim();
+    const accountLabel=/^work$/i.test(identity)?'Briq':identity;
+    const hidden=hiddenMessageProviders();
+    const menuKey=JSON.stringify([workspaces,workspaceId,accountLabel,...hidden]);
     const menu=accountsMenu?.panel;
     if(menu && menu.dataset.options!==menuKey){
       menu.dataset.options=menuKey;
-      const primary=workspaces.find(w=>w.kind==='personal') || workspaces.find(w=>w.id==='default') || current || {id:workspaceId};
-      const choices=workspaces.filter(w=>w.id!==primary.id).map(w=>{
+      // Personal and the default Work inbox belong to the same Briq login.
+      // Keep separately named shared inboxes available without exposing Work.
+      const nativeIds=workspaces.filter(w=>w.id==='default' || w.kind==='personal' ||
+        w.kind==='work' || /^work$/i.test(w.name?.trim())).map(w=>w.id);
+      const account=pickMessageAccount(element('button','','mail-account-choice'),nativeIds.length?nativeIds:[workspaceId]);
+      account.append(outlineIcon('profile'),element('span',accountLabel));
+      menu.replaceChildren(menu.firstElementChild,account);
+      for(const w of workspaces){
+        if(nativeIds.includes(w.id))continue;
         const option=pickMessageAccount(element('button',w.name),[w.id]);
         option.prepend(outlineIcon('conversationStack'));
-        return option;
-      });
-      const account=pickMessageAccount(element('button',accountLabel,'mail-account-choice'),[primary.id]);
-      account.prepend(outlineIcon('profile'));
-      menu.replaceChildren(menu.firstElementChild,account,...choices);
+        menu.append(option);
+      }
+      for(const [name,domain] of messageProviders){
+        if(hidden.has(domain))continue;
+        const option=pickMessageAccount(element('button','','mail-account-choice'),[domain]);
+        const logo=element('img');
+        logo.src=workspaceAppIcons[domain];
+        logo.alt='';
+        option.append(logo,element('span',name));
+        menu.append(option);
+      }
       addSourceAction(menu,'Messages');
     }
-    const invite=surface.querySelector('button[data-invite]');
-    if(invite)invite.hidden=current?.kind==='personal' || String(workspaceId).startsWith('personal-');
   }
   let sectionKey=null;
   const tagNames=item=>(Array.isArray(item.tags)?item.tags:[])
@@ -1164,7 +1188,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       contactRows.set(person.id,{...contactRows.get(person.id),...person});
     }
     let rows=contacts?[...contactRows.values()].sort((a,b)=>(a.name || a.id).localeCompare(b.name || b.id)):
-      messageSectionRows(pane,[...(!messageAccounts?.size || messageAccounts.has(workspaceId)?rooms:[]),...otherRooms]);
+      messageSectionRows(pane,[...rooms,...otherRooms],messageAccounts,workspaceId);
     if(pane==='Invites'){
       const personal=String(workspaceId).startsWith('personal-') || workspaces.find(item=>item.id===workspaceId)?.kind==='personal';
       main.replaceChildren(communicationEmpty('people','Invites',personal

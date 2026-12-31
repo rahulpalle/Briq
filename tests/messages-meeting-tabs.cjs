@@ -38,8 +38,8 @@ const { chromium } = require('playwright');
       }, theme);
       const now = Date.now();
       const conversation = { id: 'texts', name: 'Aadi Katyal', kind: 'direct', members: ['rahul', 'aadi'], last: 'See you then!', updated: now };
-      const channel = {id:'channel',name:'design',kind:'channel',members:['rahul','aadi'],last:'Design review at noon',updated:now-86400000,unread:1,tags:[{name:'Design',color:'#a56eff'}]};
-      const group = {id:'group',name:'Design team',kind:'group',members:['rahul','aadi','sam'],last:'Notes are ready',updated:now-2*86400000};
+      const channel = {id:'channel',provider:'slack',name:'design',kind:'channel',members:['rahul','aadi'],last:'Design review at noon',updated:now-86400000,unread:1,tags:[{name:'Design',color:'#a56eff'}]};
+      const group = {id:'group',provider:'Discord.com',name:'Design team',kind:'group',members:['rahul','aadi','sam'],last:'Notes are ready',updated:now-2*86400000};
       const items = [
         { id: '1', author: 'aadi', message: 'Are we still on for the design review?', sent: now - 60000 - 6*3600000 },
         { id: '2', author: 'rahul', message: 'Yes, I’ll send the updated files before we meet.', sent: now - 60000 },
@@ -57,6 +57,8 @@ const { chromium } = require('playwright');
       await page.route('**/api/collab?*', route => {
         const params = new URL(route.request().url()).searchParams;
         const action = params.get('action');
+        if(action==='inbox' && params.get('workspace')==='personal-rahul')
+          return route.fulfill({json:{workspace:'personal-rahul',rooms:[]}});
         const data = action==='history' && params.get('room')==='channel'
           ? {room:channel,items,since:now} : responses[action] || {};
         return route.fulfill({json:data});
@@ -141,13 +143,36 @@ const { chromium } = require('playwright');
       await toolbar.getByRole('button',{name:'Accounts',exact:true}).click();
       const accountOptions=toolbar.getByRole('group',{name:'Accounts',exact:true});
       await accountOptions.getByRole('button',{name:'rahul@example.test',exact:true}).waitFor();
-      await accountOptions.getByRole('button',{name:'Work',exact:true,pressed:true}).waitFor();
-      for(const name of ['Personal','New organization']){
+      const choice=name=>accountOptions.getByRole('button',{name,exact:true});
+      for(const name of ['Slack','Discord','Microsoft Teams','Google Chat']){
+        const image=choice(name).locator('img');
+        await image.waitFor();
+        assert.ok(await image.evaluate(el=>el.complete && el.naturalWidth>0),name+' logo');
+      }
+      for(const name of ['Work','Personal','New organization']){
         assert.equal(await accountOptions.getByRole('button',{name,exact:true}).count(),0);
       }
       const addAccount=accountOptions.getByRole('button',{name:'Add messages',exact:true});
       await addAccount.locator('svg').waitFor();
       if(process.env.PROOF)await page.screenshot({path:join(process.env.PROOF,'accounts-'+theme+'.png')});
+      if(process.env.PROOF)await accountOptions.screenshot({path:join(process.env.PROOF,'dropdown-'+theme+'.png')});
+      const toggleSource=async(name,count)=>{
+        await choice(name).click();
+        await choice('Close Accounts menu').click();
+        await page.waitForFunction(n=>document.querySelectorAll('.message-list-entry .message-section-row').length===n,count);
+        await toolbar.getByRole('button',{name:'Accounts',exact:true}).click();
+        assert.equal(await choice('Work').count(),0);
+      };
+      await toggleSource('Slack',1);
+      assert.equal(await choice('Slack').getAttribute('aria-pressed'),'true');
+      assert.match(await entries.first().innerText(),/Design review at noon/);
+      await toggleSource('Discord',2);
+      await toggleSource('Slack',1);
+      assert.match(await entries.first().innerText(),/Notes are ready/);
+      await toggleSource('Discord',3);
+      await toggleSource('rahul@example.test',1);
+      assert.match(await entries.first().innerText(),/Aadi Katyal/);
+      await toggleSource('rahul@example.test',3);
       await addAccount.click();
       await page.getByRole('button',{name:'Manage connections',exact:true}).click();
       await page.locator('#settings-dialog').waitFor();
