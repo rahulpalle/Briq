@@ -63,13 +63,25 @@ async function checkProfile(browser,base,compact){
     }
     await page.goto(base+'/mail');
     const colors=await snapshot();
+    await page.route('**/api/collab?action=mail-icon*',route=>{
+      const domain=new URL(route.request().url()).searchParams.get('domain');
+      return route.fulfill({json:{icon:domain==='email.cvs.com'?
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=':null}});
+    });
+    await page.evaluate(()=>{
+      const logo=mailProfile('offers@email.cvs.com','CVS ExtraCare');
+      logo.id='remote-company';
+      document.body.append(logo);
+    });
+    await page.locator('#remote-company[data-site-icon]').waitFor({state:'attached',timeout:5000});
+    assert.equal(await page.locator('#remote-company').textContent(),'');
     // Verify every bundled logo, plus exact domain boundaries and a failed asset.
     const audit=await page.evaluate(async()=>{
       const problems=[];
-      for(const [domain,brand] of mailBrandDomains){
+      await Promise.all([...mailBrandDomains].map(async ([domain,brand])=>{
         const logo=mailProfile('news@'+domain,'Newsletter');
         if(logo.dataset.brand!==brand || !await checkMailLogo(logo,brand))problems.push(domain);
-      }
+      }));
       for(const address of ['news@bestbuy.com.example.org','news@notbestbuy.com','news@bad..bestbuy.com','xavier@x.com']){
         if(mailProfile(address,address.startsWith('xavier')?'Xavier Chen':'Best Buy').dataset.brand)problems.push(address);
       }
@@ -85,6 +97,7 @@ async function checkProfile(browser,base,compact){
       if(!await checkMailLogo(retry,'bestbuyca'))problems.push('logo retry');
       return problems;
     });
+    console.log('Bundled mail domains',await page.evaluate(()=>mailBrandDomains.size));
     assert.deepEqual(audit,[]);
     assert.equal(colors[0],'abercrombie');
     assert.equal(colors[3],colors[14]);
@@ -170,6 +183,8 @@ async function checkProfile(browser,base,compact){
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH || undefined});
     assert.deepEqual(await checkProfile(browser,base,true),await checkProfile(browser,base,false));
     const url=base+'/api/collab?action=mail-matches&workspace=default';
+    const miss=await fetch(base+'/api/collab?action=mail-icon&domain=gmail.com');
+    assert.deepEqual(await miss.json(),{icon:null});
     const saved=await (await fetch(url)).json();
     assert.deepEqual(saved.entries,[['jordan','']]);
     assert.ok(!JSON.stringify(saved).includes('@'));
