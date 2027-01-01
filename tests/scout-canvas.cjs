@@ -99,3 +99,30 @@ console.log('PASS',combos,'ordered combinations of all seven new panel types at 
   assert.equal(v.restore(v.plan(matrix.panels))[0].rows.length,100);
   console.log('PASS concise replies, legacy formula cleanup, preserved explanations and complete saved rows');
 }
+
+{
+  const inputs=[{id:'count',label:'Seats',min:0,max:200,value:86},{id:'cost',label:'Fee',unit:'EUR',min:0,max:50,value:10}];
+  const view={type:'canvas',name:'Break-even',title:'Class fees',inputs,outputs:[
+    {label:'Seats needed',expr:'if(gt(cost,10),ceil(500/(cost-10)),0)'},
+    {label:'Net',expr:'count*(cost-10)-500',unit:'EUR'}],
+    plot:{xLabel:'Seats sold',min:0,max:200,yUnit:'EUR',curves:[{label:'Fees',expr:'cost*x'}]}};
+  const [restored]=v.restore({panels:[view]});
+  assert.equal(restored.plot.xInput,'count');
+  assert.equal(restored.outputs[0].targetFor,'count');
+  assert.deepEqual(canvas.totals(restored),[{label:'Net',value:'−€500'}]);
+  restored.inputs[1].value=20;
+  assert.deepEqual(canvas.totals(restored),[{label:'Seats needed',value:'50'},{label:'Net',value:'€360'}]);
+  const spec={...view,plot:{...view.plot,xLabel:'Personas',xInput:'count'},
+    outputs:[{label:'Objetivo',expr:'10',targetFor:'count'},{label:'Total',expr:'cost*count',unit:'EUR'}]};
+  const [linked]=v.restore({panels:[spec]});
+  assert.equal(linked.plot.xInput,'count');assert.equal(linked.outputs[0].targetFor,'count');
+  assert.deepEqual(v.restore(v.plan([linked])),[linked]);
+  assert.equal(v.restore({panels:[{...spec,plot:{...spec.plot,xInput:'missing'}}]})[0].plot.xInput,undefined);
+  const diagram={type:'film',title:'Balance',scenes:[{title:'Inputs',caption:'Incoming energy',seconds:4,
+    shapes:[['circle',120,110,60],['arrow',200,110,300,110],['text',120,110,'Light']]}]};
+  const valid=v.restore({panels:[diagram]});
+  assert.deepEqual(v.restore(v.plan(valid))[0].scenes,diagram.scenes);
+  diagram.scenes[0].shapes=[['image','https://example.test']];
+  assert(!v.restore({panels:[diagram]})[0].scenes[0].shapes);
+  console.log('PASS saved thresholds, impossible contribution, multilingual labels, explicit axis, validated film drawings');
+}

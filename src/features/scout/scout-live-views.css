@@ -738,9 +738,9 @@ dialog.scout-canvas-review[open] {
 .scout-visual .canvas-body small.canvas-unit {font-size:12px;font-weight:500}
 .scout-visual .canvas-body :is(select,input[type=number],input[type=text],textarea) {background:var(--hover);border-color:var(--divider);border-radius:10px}
 .scout-visual .canvas-body :is(select,input[type=number],input[type=text],textarea):hover {border-color:var(--muted)}
-.scout-visual .canvas-body .canvas-field input[type=range] {height:20px;padding:0;border:0}
-.scout-visual .canvas-body .canvas-field input[type=range]::-webkit-slider-runnable-track {height:4px;background:var(--selected);border-radius:6px}
-.scout-visual .canvas-body .canvas-field input[type=range]::-webkit-slider-thumb {-webkit-appearance:none;margin-top:-6px}
+.scout-visual .canvas-body .canvas-field input[type=range] {appearance:none;height:20px;padding:0;border:0;margin:3px 0 0;display:block;background:linear-gradient(to right,var(--text) var(--level),color-mix(in srgb,var(--text) 14%,transparent) var(--level)) center/100% 4px no-repeat}
+.scout-visual .canvas-field input[type=range]::-webkit-slider-thumb {appearance:none;background:var(--text);height:13px;width:13px;border-radius:50%;box-shadow:0 0 0 2px var(--canvas-bg,#101010)}
+.scout-visual .canvas-field input[type=range]::-moz-range-thumb {background:var(--text);height:13px;width:13px;border-radius:50%;border:0}
 .scout-visual .canvas-body summary {background:none;border:0;padding-inline:4px;color:var(--text-soft)}
 .scout-visual .canvas-body summary:hover {color:var(--text)}
 .scout-visual .canvas-body:has(.canvas-plot) .canvas-controls {border-top:1px solid var(--divider);padding-top:14px}
@@ -806,16 +806,165 @@ dialog.scout-canvas-review[open] {
 }
 
 .scout-visual .canvas-body .canvas-plot svg {height:100%;max-height:none}
-@media(min-width:580px) and (max-height:470px){
- .scout-visual .canvas-canvas:has(.canvas-plot):has(.canvas-metrics):not(:has(>svg)) {
-   display:grid;grid-template-columns:minmax(120px,25%) minmax(0,1fr);
-   grid-template-areas:"figures legend" "figures chart" "controls controls" "tools tools";
-   gap:7px 13px
- }
- .scout-visual .canvas-canvas:has(.canvas-plot) .canvas-metrics {grid-area:figures;grid-template-columns:1fr;align-content:center}
- .scout-visual .canvas-canvas .canvas-key {grid-area:legend}
- .scout-visual .canvas-canvas .canvas-plot {grid-area:chart;margin:0}
- .scout-visual .canvas-canvas .canvas-controls {grid-area:controls}
- .scout-visual .canvas-canvas .canvas-line:last-child {grid-area:tools}
- .scout-visual .canvas-canvas .canvas-warning {grid-column:1/-1}
+
+/* Keep plotted values, assumptions and controls readable in the same frame. */
+.scout-visual .canvas-body.canvas-canvas {
+ --rule:color-mix(in srgb,var(--text) 10%,transparent);
+ padding:clamp(16px,3.8vw,32px);gap:clamp(16px,4vh,28px);
+}
+.scout-visual .calculator-head {display:flex;align-items:center;flex-wrap:wrap;gap:14px 24px}
+.scout-visual .calculator-head .canvas-metrics {flex:1 1 280px;gap:16px 24px}
+.scout-visual .calculator-head .canvas-metrics strong {font-size:clamp(25px,4.3vw,36px);font-weight:580;letter-spacing:-.04em;line-height:1.18}
+.scout-visual .calculator-head .canvas-metrics strong:before {content:attr(data-sign)}
+.scout-visual .calculator-head .canvas-metrics small {font-size:13px;font-weight:480}
+.scout-visual .calculator-head .canvas-metrics small:first-of-type {flex-basis:100%;margin-bottom:4px}
+.scout-visual .calculator-head .canvas-metrics>div {align-content:center;position:relative}
+.scout-visual .calculator-head .canvas-metrics>div:has(.metric-ring:not([hidden])) {padding-left:66px}
+.scout-visual .metric-ring {position:absolute;width:52px;aspect-ratio:1;left:0;top:50%;transform:translateY(-50%);border-radius:50%;
+ background:conic-gradient(var(--series-1) var(--ratio),var(--rule) var(--ratio));mask:radial-gradient(closest-side,transparent 77%,#000 80%)}
+.scout-visual .canvas-body .canvas-key {gap:8px 16px;line-height:1.45;font-size:12.5px}
+.scout-visual .canvas-key span:before {width:8px;height:8px;vertical-align:1px}
+.scout-visual .canvas-key:has(>span:nth-child(2):last-child) span:last-child:before {opacity:.7}
+.scout-visual .calculator-tools {gap:3px;margin-left:auto}
+.scout-visual .calculator-tools details[open] {width:auto}
+.scout-visual .calculator-tools :is(button:has(svg),summary) {background:transparent;color:var(--soft);width:30px;height:30px;min-height:30px;display:grid;place-items:center;padding:0;border:0}
+.scout-visual .calculator-tools :is(button:has(svg),summary):hover,.scout-visual .calculator-tools :is(details[open] summary,button[aria-expanded=true]) {background:var(--selected);color:var(--text)}
+.scout-visual .calculator-tools svg {width:17px;height:17px}
+.scout-visual .calculator-tools summary::-webkit-details-marker {display:none}
+.scout-visual .canvas-formulas {border-block:1px solid var(--rule);padding:12px 0;display:grid;gap:8px}
+.scout-visual .canvas-formulas :is(.output-formula,.canvas-equation) {display:grid;grid-template-columns:minmax(80px,24%) minmax(0,1fr);align-items:baseline;gap:5px 14px;font-size:13px;margin:0}
+.scout-visual .canvas-equation small {grid-column:2}
+.scout-visual .canvas-formulas code {color:var(--text-soft)}
+.scout-visual .canvas-canvas .canvas-plot {height:clamp(185px,calc(100vh - 317px),385px)}
+.scout-visual .canvas-canvas:has(.canvas-controls[hidden]) .canvas-plot {height:clamp(185px,calc(100vh - 220px),440px)}
+.scout-visual .canvas-canvas .canvas-controls {gap:12px clamp(22px,6vw,56px);border-top:1px solid var(--rule);padding-top:20px}
+.scout-visual .canvas-canvas .canvas-field .canvas-line {gap:8px;flex-wrap:wrap;font-size:14px;font-weight:520}
+.scout-visual .canvas-entry {display:flex;align-items:center;color:var(--soft);background:var(--selected);border-radius:9px;font-size:13px}
+.scout-visual .canvas-entry span {padding-left:11px}
+.scout-visual .canvas-entry input[type=number] {appearance:textfield;width:68px;min-height:30px;padding:4px 10px;border:0;background:transparent;color:var(--text);font-weight:530}
+.scout-visual .canvas-entry input::-webkit-inner-spin-button {appearance:none}
+.scout-visual .canvas-goal {padding:10px 0 6px;display:grid;gap:17px;--fill:var(--series-1)}
+.scout-visual .canvas-goal.under {--fill:var(--series-2)}
+.scout-visual .canvas-goal>div:first-child {display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;font-size:14px}
+.scout-visual .canvas-goal strong {font-weight:530}
+.scout-visual .canvas-goal span {color:var(--fill);font-weight:520}
+.scout-visual .goal-track {height:8px;border-radius:8px;background:var(--rule);position:relative}
+.scout-visual .goal-track b {display:block;height:100%;background:var(--fill);border-radius:inherit}
+.scout-visual .goal-track i {position:absolute;width:2px;height:20px;top:-6px;margin-left:-1px;background:var(--text);border-radius:2px;box-shadow:0 0 0 2px var(--canvas-bg,#101010)}
+.scout-visual .canvas-body.canvas-canvas+.visual-note {width:min(100%,1024px);margin:auto;padding:0 clamp(16px,3.8vw,32px) 16px;font-size:13px}
+.scout-visual .scenario-list {display:grid;gap:1px}
+.scout-visual .scenario-list>:is(div,button) {display:grid;grid-template-columns:repeat(calc(1 + var(--results)),minmax(0,1fr));align-items:center;gap:6px;padding:10px 12px;color:var(--soft);text-align:right;font-size:13px}
+.scout-visual .scenario-list>button {border:0;border-radius:9px;background:none;color:var(--text);font-size:14px}
+.scout-visual .scenario-list>button:hover {background:var(--selected)}
+.scout-visual .scenario-list>div {border-bottom:1px solid var(--rule);margin-bottom:4px}
+.scout-visual .scenario-list span:first-child {text-align:left}
+.scout-visual .scenario-list button span:first-child {font-weight:550}
+.scout-visual .scenario-list button span:first-child:after {content:' ↗';font-weight:400;color:var(--soft);visibility:hidden}
+.scout-visual .scenario-list button:is(:hover,:focus-visible) span:first-child:after {visibility:visible}
+@media(max-height:590px){
+ .scout-visual .canvas-canvas .scenario-list {display:none}
+}
+@media(min-height:560px){
+ .scout-visual:has(>.canvas-canvas):has(>.visual-note) {display:flex;flex-direction:column}
+ .scout-visual:has(>.canvas-canvas):has(>.visual-note) .canvas-canvas {flex:1 0 auto;justify-content:space-evenly;padding-bottom:22px}
+ .scout-visual .canvas-body.canvas-canvas+.visual-note {padding-bottom:28px}
+}
+@media(max-height:490px){
+ .scout-visual .canvas-body.canvas-canvas {padding-block:16px;gap:14px}
+ .scout-visual .canvas-canvas .canvas-controls,.scout-visual .canvas-body.canvas-canvas:has(.canvas-plot) .canvas-controls {padding-top:12px}
+ .scout-visual .canvas-canvas:has(.canvas-controls[hidden]) .canvas-plot {height:clamp(154px,100vh - 163px,296px)}
+ .scout-visual .canvas-canvas:has(.canvas-controls:not([hidden])) .canvas-plot {height:clamp(145px,100vh - 244px,235px)}
+ .scout-visual .canvas-canvas .canvas-goal {padding-top:clamp(4px,100vh - 365px,20px);gap:15px;padding-bottom:13px}
+ .scout-visual .canvas-body.canvas-canvas+.visual-note {padding-top:6px}
+}
+@media(max-width:600px){
+ .scout-visual .calculator-head {gap:10px}
+ .scout-visual .calculator-head .canvas-metrics {flex:1 1 200px;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,94px),1fr))}
+ .scout-visual .calculator-head .canvas-metrics strong {font-size:22px}
+ .scout-visual .calculator-head .canvas-metrics small {font-size:12px}
+ .scout-visual .calculator-head .canvas-key {order:3;width:100%}
+ .scout-visual .calculator-head .canvas-metrics>div:has(.metric-ring:not([hidden])) {padding-left:0}
+ .scout-visual .metric-ring {display:none}
+ .scout-visual .canvas-canvas .canvas-controls {grid-template-columns:repeat(auto-fit,minmax(min(100%,136px),1fr))}
+}
+
+.scout-visual .canvas-prototype .canvas-nav {gap:20px;border-bottom:1px solid color-mix(in srgb,var(--text) 10%,transparent)}
+.scout-visual .canvas-prototype .canvas-nav button {padding:7px 2px 10px;color:var(--soft);border-radius:0;background:none;border:0;border-bottom:2px solid transparent}
+.scout-visual .canvas-prototype .canvas-nav button[aria-pressed=true] {color:var(--text);font-weight:560;border-color:var(--text)}
+.scout-visual .canvas-prototype .canvas-nav button:hover {color:var(--text)}
+.scout-visual .canvas-prototype .canvas-nav button:last-child {margin-left:auto}
+.scout-visual .canvas-prototype .canvas-site {background:transparent;border:0;border-radius:0;padding:16px 0;align-content:center}
+.scout-visual .canvas-site .canvas-line button:after {content:'  →';margin-left:8px}
+.scout-visual .canvas-site.illustrated {grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);column-gap:clamp(14px,3vw,36px)}
+.scout-visual .canvas-site.illustrated h2 {font:500 clamp(32px,5vw,56px)/1.03 Georgia,serif;letter-spacing:-.045em}
+.scout-visual .canvas-site .canvas-print {grid-area:1/2/span 4/3;align-self:stretch;height:100%;max-height:none;min-height:0;width:100%;border-radius:12px;contain:size}
+.scout-visual .canvas-site.illustrated .canvas-tiles {display:flex;gap:12px 24px;flex-wrap:wrap}
+.scout-visual .canvas-site.illustrated .canvas-tiles article {padding:3px 0;border:0;background:none;font-size:13px}
+.scout-visual .canvas-site.illustrated .canvas-tiles strong {font-weight:580}
+@media(max-height:480px){
+ .scout-visual .canvas-body.canvas-prototype {padding:9px clamp(16px,3.8vw,32px) 16px}
+ .scout-visual .canvas-prototype .canvas-site {padding:5px 0 0;gap:12px 26px}
+ .scout-visual .canvas-site.illustrated>p {line-height:1.45;max-width:36ch}
+}
+@media(max-width:470px){
+ .scout-visual .canvas-site.illustrated {grid-template-columns:minmax(0,1fr)}
+ .scout-visual .canvas-site .canvas-print {grid-area:1/1;height:130px}
+ .scout-visual .canvas-prototype .canvas-nav {gap:10px}
+}
+
+
+/* Keep the scene being edited distinct from playback of the whole export. */
+.scout-visual .canvas-body.canvas-film {gap:clamp(20px,3vw,40px);align-content:center}
+.scout-visual .canvas-film-stage {min-width:0}
+.scout-visual .canvas-film-controls {gap:16px}
+.scout-visual .canvas-film-controls fieldset {gap:18px}
+.scout-visual .canvas-film-controls .film-tabs {display:flex;flex-wrap:nowrap;gap:5px}
+.scout-visual .canvas-film-controls .film-tabs select {flex:1;font-size:14px;font-weight:560;padding-left:0;background:transparent;border:none;text-overflow:ellipsis}
+.scout-visual .canvas-film .film-tabs button {border:none;background:none;width:30px;min-height:30px;flex:none;padding:6px;color:var(--soft)}
+.scout-visual .canvas-film .film-tabs button:hover {background:var(--selected);color:var(--text)}
+.scout-visual .canvas-film .film-tabs svg {height:17px;width:17px}
+.scout-visual .canvas-film-controls .canvas-scene-field {gap:7px}
+.scout-visual .canvas-film-controls .canvas-scene-field :is(input,textarea) {padding:10px 13px;font-size:14px;line-height:1.55}
+.scout-visual .canvas-film-controls .canvas-scene-field textarea {min-height:78px}
+.scout-visual .film-timing {gap:10px}
+.scout-visual .film-timing span {font-size:13px;color:var(--soft)}
+.scout-visual .film-actions {border-top:1px solid color-mix(in srgb,var(--text) 12%,transparent);padding-top:18px}
+.scout-visual .film-actions button {min-height:35px;padding-inline:16px}
+.scout-visual .film-timeline {display:flex;overflow:auto;position:relative;gap:10px;padding:3px;scrollbar-width:thin}
+.scout-visual .canvas-film .film-timeline button {flex:1 0 min(45%,190px);display:flex;align-items:center;gap:12px;text-align:left;border-radius:11px;background:var(--hover);padding:14px 16px;color:var(--text);font-weight:520}
+.scout-visual .canvas-film .film-timeline button[aria-pressed=true] {background:var(--selected);border-color:var(--muted);color:var(--text)}
+.scout-visual .canvas-film .film-timeline button span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.scout-visual .film-timeline button small {font-size:12px;font-weight:400}
+.scout-visual .film-transport {display:flex;align-items:center;gap:18px;margin:13px 4px 14px}
+.scout-visual .film-transport small {white-space:nowrap}
+.scout-visual .canvas-film .film-transport input[type=range] {margin:0;appearance:none;height:20px;min-width:0;background:linear-gradient(to right,var(--text) var(--level),var(--selected) var(--level)) center/100% 4px no-repeat}
+.scout-visual .film-transport input::-webkit-slider-thumb {appearance:none;height:12px;width:12px;background:var(--text);border-radius:50%}
+.scout-visual .canvas-film-stage video:not([hidden]) {margin-bottom:20px}
+@media(max-width:520px){
+ .scout-visual .canvas-film .film-timeline button {padding:9px;gap:6px;flex-basis:min(100%,150px)}
+ .scout-visual .canvas-film-controls .film-tabs select {font-size:13px}
+}
+@media(min-width:920px) and (max-height:560px){
+ .scout-visual .canvas-body.canvas-film {align-content:start}
+}
+@media(max-height:355px){
+ .scout-visual .canvas-body.canvas-canvas {gap:7px;padding-block:10px}
+ .scout-visual .calculator-head .canvas-metrics strong {font-size:22px}
+ .scout-visual .calculator-head .canvas-metrics small:first-of-type {margin-bottom:1px}
+ .scout-visual .canvas-body.canvas-canvas:has(.canvas-controls[hidden]) .canvas-plot {height:clamp(110px,100vh - 130px,220px)}
+ .scout-visual .canvas-body.canvas-canvas:has(.canvas-controls:not([hidden])) .canvas-plot {height:clamp(104px,100vh - 193px,170px)}
+ .scout-visual .canvas-canvas .canvas-controls,.scout-visual .canvas-body.canvas-canvas:has(.canvas-plot) .canvas-controls {padding-top:6px}
+ .scout-visual .canvas-entry input[type=number] {min-height:25px;padding-block:2px}
+ .scout-visual .canvas-canvas .canvas-goal {gap:10px;padding-bottom:7px}
+ .scout-visual .canvas-body.canvas-canvas+.visual-note {padding-block:4px 8px}
+ .scout-visual .canvas-body.canvas-prototype {padding-block:6px;gap:6px}
+ .scout-visual .canvas-prototype .canvas-site {gap:7px 20px}
+ .scout-visual .canvas-body.canvas-lab {padding-block:5px;gap:4px}
+ .scout-visual .canvas-lab .canvas-source .canvas-line {padding-block:2px}
+ .scout-visual .canvas-lab .canvas-results {gap:2px}
+ .scout-visual .canvas-source textarea.canvas-code {min-height:90px;height:94px;line-height:1.5;padding-block:9px}
+ .scout-visual .canvas-body .canvas-results code {padding:0}
+}
+@media(max-height:355px) and (max-width:600px){
+ .scout-visual .canvas-body.canvas-canvas:has(.canvas-controls[hidden]) .canvas-plot {height:clamp(110px,100vh - 146px,204px)}
 }

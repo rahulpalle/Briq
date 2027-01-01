@@ -7,8 +7,21 @@ const scoutCanvas=(()=>{
   const list=(a,max,min=1)=>Array.isArray(a)&&a.length>=min&&a.length<=max;
   const ok=b=>{if(!b)throw Error('Invalid canvas data');};
   const fmt=n=>Number.isFinite(n)?Number(n.toPrecision(7)).toLocaleString('en-US',{maximumSignificantDigits:7}):'—';
-  const display=(v,unit)=>unit==='%'&&Number.isFinite(v)?fmt(Number(v.toFixed(2)))+'%':fmt(v);
+  const display=(v,unit)=>unit==='%'&&Number.isFinite(v)?fmt(Number(v.toFixed(2)))+'%':
+    Number.isFinite(v)&&/^(?:radians?|rad)$/i.test(unit)?fmt(Number(v.toPrecision(4))):fmt(v);
   const tone=i=>'var(--series-'+(i%6)+')';
+  const currency={__proto__:null,USD:'$',EUR:'€',GBP:'£',JPY:'¥','$':'$','€':'€','£':'£','¥':'¥'};
+  const money=unit=>currency[unit]||'';
+  const amount=(v,unit)=>Number.isFinite(v)&&money(unit)?
+    (v<0?'−':'')+money(unit)+fmt(Math.abs(v)):display(v,unit);
+  const formatted=(v,u)=>amount(v,u)+(u&&u!=='%'&&!money(u)&&Number.isFinite(v)?' '+u:'');
+  // Older saved models have labels but no explicit axis or target bindings.
+  // Infer only unambiguous numeric fields in compatible units.
+  function binding(inputs,id,label,unit=''){
+    const candidates=inputs.filter(f=>!f.options && (id?f.id===id:
+      (money(f.unit)||f.unit)===(money(unit)||unit) && f.label.toLowerCase()===label.toLowerCase()));
+    return candidates.length===1?candidates[0].id:undefined;
+  }
   const compile=scoutCanvasMath.compile;
   function field(row,names){
     const {id,label,min,max,value,step=1,unit='',options}=row;
@@ -23,9 +36,9 @@ const scoutCanvas=(()=>{
     ok([min,max,value,step].every(bounded)&&min<max&&value>=min&&value<=max&&step>0&&step<=max-min);
     return {id,label,min,max,step,value,unit};
   }
-  function panel(raw,base){
+  function panel(raw,base,validShape){
     try{
-      if(raw.type==='film')return scoutFilm.validate(raw,base);
+      if(raw.type==='film')return scoutFilm.validate(raw,base,validShape);
       if(raw.type==='evidence'){
         ok(list(raw.claims,24));
         return {...base,claims:raw.claims.map(({claim,finding,sources})=>{
@@ -62,10 +75,17 @@ const scoutCanvas=(()=>{
       const {inputs=[],outputs=[],group='',plot,scene}=raw;
       ok(list(inputs,12,0)&&list(outputs,12,0)&&(outputs.length||plot||scene)&&(!group||str(group,32)));
       const names=[],p={...base,group,inputs:inputs.map(r=>field(r,names))};
-      p.outputs=outputs.map(({label,expr,unit='',id})=>{
+      p.outputs=outputs.map(({label,expr,unit='',id,targetFor})=>{
         ok(str(label,54)&&(!unit||str(unit,18)));compile(expr,names);
         if(id!==undefined)field({id,label:'Value',min:0,max:1,value:0},names);
-        return {label,expr,unit,id};
+        const goal=/^(.+?) (?:required|needed|target)$/i.exec(label);
+        const key=(targetFor || goal) && binding(p.inputs,targetFor,goal?.[1]||'',unit);
+        // Legacy break-even models sometimes used 0 as the sentinel when
+        // price cannot cover unit cost. A missing threshold is not zero sales.
+        if(key && /\bbreak[ -]?even\b/i.test(base.name+' '+base.title) &&
+          /^if\(gt\([^,()]+,[^,()]+\),ceil\(.+\/.+\),0\)$/.test(expr.replace(/\s/g,'')))
+          expr=expr.replace(/,\s*0\s*\)\s*$/,',0/0)');
+        return {label,expr,unit,id,...(key?{targetFor:key}:{})};
       });
       if(plot){
         const {min,max,xLabel,curves}=plot;
@@ -73,6 +93,11 @@ const scoutCanvas=(()=>{
         p.plot={min,max,xLabel,curves:curves.map(({label,expr})=>{
           ok(str(label,48));compile(expr,[...names,'x']);return {label,expr};
         })};
+        const key=binding(p.inputs,plot.xInput,xLabel.replace(/\s+(?:sold|used|completed)$/i,''));
+        if(key)p.plot.xInput=key;
+        if(str(plot.yUnit,18))p.plot.yUnit=plot.yUnit;
+        else if(key && money(p.outputs[0]?.unit) && p.outputs.every(o=>o.unit===p.outputs[0].unit) &&
+          curves.every(c=>/^(?:sales|revenue|costs?|profit|expenses?)$/i.test(c.label)))p.plot.yUnit=p.outputs[0].unit;
       }
       if(scene){
         ok(list(scene,64));
@@ -95,9 +120,7 @@ const scoutCanvas=(()=>{
     return p.outputs.map(o=>{
       const v=compile(o.expr,Object.keys(env)).at(env);
       if(o.id)env[o.id]=v;
-      const sign=({USD:'$',EUR:'€',GBP:'£','$':'$','€':'€','£':'£'})[o.unit];
-      const value=typeof sign==='string'? (v<0?'−':'')+sign+fmt(Math.abs(v)):
-        display(v,o.unit)+(o.unit && o.unit!=='%'?' '+o.unit:'');
+      const value=formatted(v,o.unit);
       return Number.isFinite(v)?{label:o.label,value}:null;
     }).filter(Boolean);
   }
@@ -123,6 +146,7 @@ const scoutCanvas=(()=>{
       const key=p.group&&JSON.stringify([p.group,p.inputs]);
       const model=key && groups.get(key) || {values:p.inputs.map(f=>f.value),paint:new Set()};
       if(key)groups.set(key,model);
+      if(!p.plot)model.hasControls=true;
       return {model};
     });
   }
@@ -152,7 +176,7 @@ const scoutCanvas=(()=>{
     const root=el('section','canvas-body canvas-'+p.type);host.append(root);
     const signal=new AbortController();
     if(p.type==='canvas')return calculator(root,p,host,state);
-    if(p.type==='film')return scoutFilm.render(root,p,host,state,{el,button,download,menu});
+    if(p.type==='film')return scoutFilm.render(root,p,host,state,{el,button,menu,tool});
     if(p.type==='prototype')prototype(root,p,host,state);
     if(p.type==='app')app(root,p,host,state,signal);
     if(p.type==='lab')lab(root,p,host,state,signal);
@@ -172,6 +196,119 @@ const scoutCanvas=(()=>{
     }
     return ()=>{signal.abort();host.scoutCancel?.();};
   }
+  function tool(node,label,path){
+    node.ariaLabel=label;node.title=label;
+    const icon=svg('svg',{viewBox:'0 0 24 24','aria-hidden':true,fill:'none',stroke:'currentColor',
+      'stroke-linecap':'round','stroke-linejoin':'round','stroke-width':1.7});
+    icon.append(svg('path',{d:path}));node.append(icon);
+    return node;
+  }
+  function goalView(p,root){
+    const index=p.outputs.findIndex(o=>o.targetFor);
+    if(index<0)return;
+    const output=p.outputs[index],input=p.inputs.find(f=>f.id===output.targetFor);
+    const group=el('div','canvas-goal'),heading=el('div'),current=el('strong'),delta=el('span');
+    const targetLabel=/\bbreak[ -]?even\b/i.test(p.name+' '+p.title)?'break-even':'target';
+    const rail=el('div','goal-track'),target=el('i'),progress=el('b');
+    rail.ariaHidden='true';rail.append(progress,target);
+    heading.append(current,delta);group.append(heading,rail);root.append(group);
+    return (values,results)=>{
+      const value=values[input.id],goal=results[index],gap=Number((value-goal).toPrecision(10));
+      const lo=Math.min(0,input.min,goal),hi=Math.max(input.max,goal);
+      const valid=Number.isFinite(goal)&&hi>lo;
+      rail.hidden=!valid;
+      current.textContent=input.label+' · '+amount(value,input.unit);
+      delta.textContent=valid?(gap?amount(Math.abs(gap),input.unit)+(gap>0?' above ':' below ')+targetLabel:'On target'):
+        (targetLabel==='break-even'?'No break-even at this price':'Target unavailable');
+      group.classList.toggle('under',!valid||gap<0);
+      if(valid){
+        const position=v=>100*(v-lo)/(hi-lo)+'%';
+        target.style.left=position(goal);progress.style.width=position(value);
+      }
+    };
+  }
+  // Evaluate nearby settings with the panel's own expressions. A row changes
+  // the shared input, so every linked view uses the same assumptions.
+  function scenarios(p,root,fields,outputs){
+    if(p.plot||p.scene||!p.outputs.length||p.outputs.length>3)return;
+    const goal=p.outputs.find(o=>o.targetFor);
+    const i=p.inputs.findIndex(f=>!f.options&&f.id!==goal?.targetFor&&f.id!=='time'&&
+      p.outputs.some(o=>o.expr.split(/\W+/).includes(f.id)));
+    if(i<0)return;
+    const field=p.inputs[i],grid=el('div','scenario-list'),header=el('div');
+    const size=Math.max(1,Math.round((field.max-field.min)/field.step/14))*field.step;
+    grid.style.setProperty('--results',p.outputs.length);
+    header.append(el('span','',field.label),...p.outputs.map(o=>el('span','',o.label)));
+    const rows=[-2,-1,1,2].map(()=>{
+      const b=button('',()=>fields[i].update(+b.value));
+      b.append(el('span'),...p.outputs.map(()=>el('span')));return b;
+    });
+    grid.append(header,...rows);root.append(grid);
+    return env=>{
+      const now=env[field.id];
+      const alternatives=[-4,-3,-2,-1,1,2,3,4].map(n=>Number((now+size*n).toPrecision(12)))
+        .filter(v=>v>=field.min&&v<=field.max&&v!==now)
+        .sort((a,b)=>Math.abs(a-now)-Math.abs(b-now)).slice(0,4).sort((a,b)=>a-b);
+      grid.hidden=!alternatives.length;
+      rows.forEach((b,k)=>{
+        const v=alternatives[k];
+        b.hidden=v===undefined;if(b.hidden)return;
+        const data={...env,[field.id]:v};
+        b.value=v;
+        b.firstChild.textContent=formatted(v,field.unit);
+        b.title='Set '+field.label+' to '+b.firstChild.textContent;
+        outputs.forEach((fn,j)=>{
+          const o=p.outputs[j],value=fn.at(data);if(o.id)data[o.id]=value;
+          b.children[j+1].textContent=formatted(value,o.unit);
+        });
+      });
+    };
+  }
+  // Sample a time-driven scene only when non-time inputs change. Use the
+  // actual equations for the path, so scrubbing and playback stay in sync.
+  function motionGuides(p,scene,outputs,art){
+    const time=p.inputs.find(f=>f.id==='time'&&!f.options);
+    const dots=scene.filter(o=>o.shape==='dot');
+    if(!time||!dots.length)return;
+    const backdrop=svg('g',{'aria-hidden':true});
+    let stamp;
+    return env=>{
+      const key=JSON.stringify(p.inputs.filter(f=>f!==time).map(f=>env[f.id]));
+      if(key!==stamp){
+        stamp=key;
+        const paths=dots.map(()=>[]);
+        for(let step=0;step<=120;step++){
+          const data={...env,time:time.min+(time.max-time.min)*step/120};
+          outputs.forEach((fn,i)=>{const id=p.outputs[i].id;if(id)data[id]=fn.at(data);});
+          dots.forEach(({coords},i)=>{
+            const x=coords[0].at(data),y=coords[1].at(data);
+            if(x>=0&&x<=640&&y>=0&&y<=260)paths[i].push([x,y]);
+          });
+        }
+        const pattern=svg('pattern',{id:'scene-dots',width:16,height:16,patternUnits:'userSpaceOnUse'});
+        pattern.append(svg('circle',{cx:1,cy:1,r:.7,fill:'currentColor',opacity:.16}));
+        backdrop.replaceChildren(pattern,svg('rect',{width:640,height:260,fill:'url(#scene-dots)'}));
+        paths.forEach((path,i)=>{
+          if(path.length!==121||path.some(([x,y],j)=>j&&Math.hypot(x-path[j-1][0],y-path[j-1][1])>40))return;
+          const ink=tone(dots[i].end);
+          const d=path.map(([x,y])=>x.toFixed(2)+','+y.toFixed(2)).join('L');
+          backdrop.append(svg('path',{d:'M'+d,stroke:ink,'stroke-width':1.6,fill:'none',opacity:.48,'stroke-dasharray':'4 5'}));
+        });
+      }
+      art.append(backdrop);
+      if(!/\bpendulum\b/i.test(p.title+' '+p.name))return;
+      const [cx,cy]=dots[0].coords.map(fn=>fn.at(env));
+      const rod=scene.find(o=>o.shape==='line' && o.coords[2].at(env)===cx&&o.coords[3].at(env)===cy);
+      if(!rod)return;
+      const [x,y]=rod.coords.map(fn=>fn.at(env)),radius=Math.hypot(cx-x,cy-y);
+      if(!(radius>50&&radius<260&&cy>y))return;
+      const angle=Math.atan2(cx-x,cy-y),ink=tone(dots[0].end),r=radius*.42;
+      art.append(svg('line',{x1:x,y1:y,x2:x,y2:y+radius+16,stroke:'var(--soft)','stroke-dasharray':'4 5'}),
+        svg('path',{d:'M'+x+' '+y+'v'+r+'A'+r+' '+r+' 0 0 '+(angle>0?0:1)+' '+(x+r*Math.sin(angle))+' '+(y+r*Math.cos(angle))+'Z',fill:ink,'fill-opacity':.13,stroke:ink}),
+        svg('circle',{cx:x,cy:y,r:5,fill:'currentColor'}),
+        svg('text',{x:x+(angle>0?-14:14),y:y+r,'text-anchor':angle>0?'end':'start',fill:ink,'font-size':14,'font-weight':570},(angle*180/Math.PI).toFixed(1)+'°'));
+    };
+  }
   function calculator(root,p,host,state){
     const model=state.model??=sessions([p])[0].model;
     const names=p.inputs.map(f=>f.id);
@@ -182,11 +319,24 @@ const scoutCanvas=(()=>{
     const metrics=el('div','canvas-metrics'),controls=el('div','canvas-controls'),error=el('div','canvas-warning');
     error.role='status';
     const labels=p.outputs.map(o=>{
-      const value=el('strong'),row=el('div');
-      row.append(el('small','',o.label),value,el('small','canvas-unit',o.unit==='%'?'':o.unit));metrics.append(row);return value;
+      const value=el('strong'),row=el('div'),number=el('span'),unit=money(o.unit);
+      value.append(number);
+      const ring=o.unit==='%' && !p.plot && p.outputs.length<=2?el('i','metric-ring'):null;
+      if(ring){ring.ariaHidden='true';row.append(ring);row.classList.add('with-ring');}
+      row.append(el('small','',o.label),value,el('small','canvas-unit',o.unit==='%'||unit?'':o.unit));metrics.append(row);
+      return v=>{
+        const priced=unit&&Number.isFinite(v);
+        value.dataset.sign=priced?(v<0?'−':'')+unit:'';
+        number.textContent=display(priced?Math.abs(v):v,o.unit);
+        if(ring){
+          ring.hidden=!(v>=0&&v<=100);
+          ring.style.setProperty('--ratio',ring.hidden?'0%':v+'%');
+        }
+      };
     });
     const scene=p.scene?.map(([shape,...args])=>({shape,end:args.pop(),coords:args.map(a=>compile(a,names))}));
     const art=svg('svg',{viewBox:'0 0 640 260',role:'img','aria-label':p.title});
+    const guides=scene&&motionGuides(p,scene,outputs,art);
     const plot=el('div','canvas-plot'),legend=el('div','canvas-line canvas-key');
     const readout=el('div','canvas-readout');
     readout.hidden=true;
@@ -203,9 +353,13 @@ const scoutCanvas=(()=>{
     plot.onblur=()=>cursor(null);
     plot.onpointerleave=()=>cursor(null);
     let cursor=()=>{};
-    if(labels.length)root.append(metrics);
+    const heading=el('div','calculator-head'),tools=el('div','canvas-line calculator-tools');
+    if(labels.length)heading.append(metrics);
+    if(p.plot)heading.append(legend);
+    heading.append(tools);root.append(heading);
+    const updateGoal=goalView(p,root);
     if(scene)root.append(art);
-    if(p.plot)root.append(legend,plot);
+    if(p.plot)root.append(plot);
     const fields=p.inputs.map((f,i)=>{
       const row=el('div','canvas-field'),title=el('div','canvas-line');
       const update=v=>{
@@ -220,15 +374,33 @@ const scoutCanvas=(()=>{
         input.type='number';input.ariaLabel=f.label;input.onchange=()=>update(input.valueAsNumber);
         range.type='range';range.ariaLabel=f.label+' slider';range.oninput=()=>update(range.valueAsNumber);
       }
-      title.append(el('span','',f.label+(f.unit?' · '+f.unit:'')),input);row.append(title);
+      const field=el('label','canvas-entry');
+      if(money(f.unit))field.append(el('span','',money(f.unit)));
+      field.append(input);
+      title.append(el('span','',f.label+(f.unit&&!money(f.unit)?' · '+f.unit:'')),field);row.append(title);
       if(!f.options)row.append(range);controls.append(row);
       return {input,range,update};
     });
-    if(fields.length)root.append(controls);
+    if(fields.length){
+      if(p.plot && model.hasControls){
+        const adjust=tool(button('',()=>{
+          controls.hidden=!controls.hidden;adjust.ariaExpanded=String(!controls.hidden);
+        }),'Adjust linked inputs','M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0');
+        controls.hidden=true;adjust.ariaExpanded='false';tools.append(adjust);
+      }
+      root.append(controls);
+    }
     root.append(error);
-    const details=el('details'),tools=el('div','canvas-line');
-    details.append(el('summary','','Formulas'));
-    for(const [i,o] of p.outputs.entries())details.append(el('code','',(o.id||o.label)+' = '+o.expr));
+    const compare=scenarios(p,root,fields,outputs);
+    const details=el('details'),formulas=el('section','canvas-formulas');
+    details.append(tool(el('summary'),'Formulas','M4 9h9m1-5c-3-1-5 0-5.5 3L7 17q-.5 4-4 3M13 14l7 7m-7 0 7-7'));
+    details.ontoggle=()=>{formulas.hidden=!details.open;};
+    formulas.hidden=true;
+    for(const o of p.outputs){
+      const line=el('div','output-formula');
+      line.append(el('span','',o.label),el('code','',(o.id?o.id+' = ':'')+o.expr));
+      formulas.append(line);
+    }
     const derivatives=curves.map((c,i)=>{
       const input=el('input'),note=el('small'),line=el('label','canvas-equation');
       input.type='text';input.maxLength=320;input.value=exprs[i];input.ariaLabel=c.label+' formula';
@@ -238,12 +410,16 @@ const scoutCanvas=(()=>{
           exprs[i]=input.value;fns[i]=fn;error.textContent='';paint();
         }catch(e){input.value=exprs[i];error.textContent=e.message;}
       };
-      line.append(el('span','',c.label+'(x)'),input,note);details.append(line);
+      line.append(el('span','',c.label+'(x)'),input,note);formulas.append(line);
       return {note,input};
     });
-    if(curves.length || labels.length)tools.append(details);
+    if(curves.length || labels.length){tools.append(details);heading.after(formulas);}
     let timer=0;
-    const stop=()=>{cancelAnimationFrame(timer);timer=0;play.textContent='Play';};
+    const stop=()=>{
+      cancelAnimationFrame(timer);
+      if(timer)syncReadout();
+      timer=0;play.textContent='Play';
+    };
     const animate=p.inputs.findIndex(f=>f.id==='time'&&!f.options);
     const play=button('Play',()=>{
       if(timer){stop();return;}
@@ -264,34 +440,58 @@ const scoutCanvas=(()=>{
       curves.forEach((c,i)=>{derivatives[i].input.value=exprs[i]=c.expr;fns[i]=compile(c.expr,[...names,'x']);});
       error.textContent='';for(const fn of model.paint)fn();
     }
-    if(fields.length||curves.length)tools.append(button('Reset',reset));
-    root.append(tools);
+    if(fields.length||curves.length)tools.append(tool(button('',reset),'Reset','M4 10a8 8 0 1 1 1 7M4 4v6h6'));
     let env={},result=[];
-    function paint(){
+    function syncReadout(){
+      if(state.readout && labels.length)
+        state.readout(p.outputs.slice(0,2).map((o,i)=>o.label+' '+formatted(result[i],o.unit)).join(' · '));
+    }
+    function paint(resizing=false){
       env={};
-      fields.forEach(({input,range},i)=>{input.value=range.value=model.values[i];env[p.inputs[i].id]=model.values[i];});
+      fields.forEach(({input,range},i)=>{
+        const f=p.inputs[i],v=model.values[i];
+        // Opening controls resizes the graph. Leave any uncommitted number
+        // alone until its native change event fires.
+        if(!resizing && input.value!==String(v))input.value=v;
+        range.value=v;env[f.id]=v;
+        range.style.setProperty('--level',100*(v-f.min)/(f.max-f.min)+'%');
+      });
       result=outputs.map((fn,i)=>{
         const v=fn.at(env),o=p.outputs[i];if(o.id)env[o.id]=v;
-        labels[i].textContent=display(v,o.unit);return v;
+        labels[i](v);return v;
       });
+      updateGoal?.(env,result);
+      compare?.(env);
+      if(!timer)syncReadout();
       if(scene){
         art.replaceChildren();
+        guides?.(env);
+        if(guides){
+          const shine=svg('radialGradient',{id:'orb-gloss',cx:'.32',cy:'.26',r:'.8'});
+          for(const [offset,color,opacity] of [[0,'#fff',.8],[.35,'#fff',.06],[.8,'#000',.26],[1,'#000',.43]])
+            shine.append(svg('stop',{offset,'stop-color':color,'stop-opacity':opacity}));
+          art.append(shine);
+        }
         for(const {shape,end,coords} of scene){
           const args=coords.map(f=>f.at(env));
           if(args.some(a=>!Number.isFinite(a)||Math.abs(a)>1e5))continue;
           const [x,y,b,c]=args;
           if(shape==='text')art.append(svg('text',{x,y,fill:tone(0),'text-anchor':'middle','font-size':17},end));
-          if(shape==='dot'&&b>0)art.append(svg('circle',{cx:x,cy:y,r:b,fill:tone(end)}));
-          if(shape==='line')art.append(svg('line',{x1:x,y1:y,x2:b,y2:c,stroke:tone(end),'stroke-width':3}));
+          if(shape==='dot'&&b>0){
+            art.append(svg('circle',{cx:x,cy:y,r:b,fill:tone(end)}));
+            if(guides)art.append(svg('circle',{cx:x,cy:y,r:b,fill:'url(#orb-gloss)',stroke:tone(end)}));
+          }
+          if(shape==='line')art.append(svg('line',{x1:x,y1:y,x2:b,y2:c,stroke:tone(end),'stroke-width':guides?1.7:3,'stroke-linecap':'round'}));
           if(shape==='box'&&b>0&&c>0)art.append(svg('rect',{x,y,width:b,height:c,rx:4,fill:tone(end)}));
         }
       }
       if(p.plot){
-        const {min,max,xLabel}=p.plot;
+        const {min,max,xLabel,xInput,yUnit}=p.plot;
+        const chosen=env[xInput],pinned=Number.isFinite(chosen)&&chosen>=min&&chosen<=max;
         const samples=fns.map(fn=>Array.from({length:161},(_,j)=>fn.at({...env,x:min+(max-min)*j/160})));
         const values=samples.flat().filter(Number.isFinite);
-        const width=Math.max(340,plot.clientWidth||600),height=Math.max(140,plot.clientHeight||224);
-        const left=width<400?55:65,span=width-left-31,vertical=height-53;
+        const width=Math.max(270,plot.clientWidth||600),height=Math.max(104,plot.clientHeight||224);
+        const left=width<400?50:62,span=width-left-(width<400?22:32),vertical=height-58;
         const graph=svg('svg',{viewBox:'0 0 '+width+' '+height,role:'img','aria-label':p.title});
         plot.replaceChildren(graph);
         cursor=()=>{};
@@ -299,25 +499,51 @@ const scoutCanvas=(()=>{
         let low=Math.min(...values),high=Math.max(...values);
         if(low===high){low-=1;high+=1;}
         if(!Number.isFinite(high-low)||low===high){plot.textContent='Choose a smaller range.';return;}
-        function tick(v){
-          return Number(v.toPrecision(4)).toLocaleString('en-US',{notation:Math.abs(v)>=1e6?'compact':Math.abs(v)<0.001&&v!==0?'scientific':'standard',maximumSignificantDigits:4});
+        const unit=money(yUnit);
+        const scale=(high-low)/(height<145?2:height<192?3:4),base=10**Math.floor(Math.log10(scale));
+        const step=base*([1,1.5,2,2.5,3,4,5,6,8,10].find(v=>v*base>=scale)||10);
+        const lower=Math.floor(low/step),upper=Math.ceil(high/step);
+        const nice=Number.isFinite(step)&&step>0&&upper>lower&&upper-lower<=6&&Number.isSafeInteger(lower);
+        if(nice){low=lower*step;high=upper*step;}
+        const intervals=nice?upper-lower:4;
+        const color=i=>tone(i===0?1:i===1?0:i);
+        const py=v=>12+vertical*((high-v)/(high-low));
+        function tick(v,compact=false){
+          return Number(v.toPrecision(4)).toLocaleString('en-US',{notation:compact||Math.abs(v)>=100000?'compact':Math.abs(v)<0.001&&v!==0?'scientific':'standard',maximumSignificantDigits:4});
         }
-        const label=(x,y,text,anchor='middle')=>graph.append(svg('text',{x,y,fill:'var(--soft)','text-anchor':anchor,'font-size':12},text));
-        for(let i=0;i<=4;i++){
-          const y=10+i*vertical/4;
-          graph.append(svg('line',{x1:left,x2:left+span,y1:y,y2:y,stroke:'var(--border)'}));
-          label(left-9,y+4,tick(high-(high-low)*i/4),'end');
-          if(i%2===0 || width>430)label(left+i*span/4,height-23,tick(min+(max-min)*i/4));
+        const label=(x,y,text,anchor='middle',fill='var(--soft)')=>graph.append(svg('text',{x,y,fill,'text-anchor':anchor,'font-size':width<400?10.5:12},text));
+        for(let i=0;i<=intervals;i++){
+          const y=12+i*vertical/intervals,v=nice?(upper-i)*step:high-(high-low)*i/intervals;
+          graph.append(svg('line',{x1:left,x2:left+span,y1:y,y2:y,stroke:'currentColor','stroke-opacity':v===0?.19:.09}));
+          label(left-9,y+4,(v<0?'−':'')+unit+tick(Math.abs(v),Math.max(high,-low)>=10000)+(yUnit==='%'?'%':''),'end');
         }
-        label(left+span/2,height-3,xLabel.length>42?xLabel.slice(0,41)+'…':xLabel);legend.replaceChildren();
+        const pxNow=left+span*(chosen-min)/(max-min);
+        const divisions=width<400?2:width<650?4:6;
+        for(let i=0;i<=divisions;i++){
+          const x=left+i*span/divisions;
+          if(!pinned||Math.abs(x-pxNow)>43)label(x,height-26,tick(min+(max-min)*i/divisions));
+        }
+        if(pinned)label(pxNow,height-26,tick(chosen),'middle',color(0));
+        const caption=xLabel+(yUnit && !unit && yUnit!=='%'?' · '+yUnit:'');
+        const limit=Math.floor(span/7);
+        label(left+span/2,height-4,caption.length>limit?caption.slice(0,limit-1)+'…':caption);legend.replaceChildren();
+        const fade=svg('linearGradient',{id:'curve-fade',x1:0,y1:0,x2:0,y2:1});
+        for(const [offset,opacity] of [[0,.22],[1,.015]])fade.append(svg('stop',{offset,'stop-color':color(0),'stop-opacity':opacity}));
+        graph.append(fade);
         samples.forEach((samples,i)=>{
           let d='',op='M';
           samples.forEach((v,j)=>{
             if(!Number.isFinite(v)){op='M';return;}
-            d+=op+(left+span*j/160)+' '+(10+vertical*((high-v)/(high-low))).toFixed(2);op='L';
+            d+=op+(left+span*j/160)+' '+py(v).toFixed(2);op='L';
           });
-          graph.append(svg('path',{d,fill:'none',stroke:tone(i),'stroke-width':2.25,'stroke-linejoin':'round'}));
-          const key=el('span','',curves[i].label);key.style.setProperty('--key',tone(i));legend.append(key);
+          if(!i && fns.length<=2 && samples.every(Number.isFinite)){
+            const bottom=py(Math.max(low,Math.min(high,0)));
+            graph.append(svg('path',{d:d+'L'+(left+span)+' '+bottom+'H'+left+'Z',fill:'url(#curve-fade)'}));
+          }
+          const secondary=i===1&&fns.length===2;
+          graph.append(svg('path',{d,fill:'none',stroke:color(i),'stroke-width':secondary?1.8:2.5,
+            'stroke-linejoin':'round','stroke-linecap':'round','stroke-dasharray':secondary?'5 5':'none',opacity:secondary?.68:1}));
+          const key=el('span','',curves[i].label);key.style.setProperty('--key',color(i));legend.append(key);
           const derivative=fns[i].derivative(env);
           derivatives[i].note.textContent=derivative?'Derivative · '+derivative:'';
         });
@@ -326,31 +552,46 @@ const scoutCanvas=(()=>{
         plot.setAttribute('aria-valuemin',min);plot.setAttribute('aria-valuemax',max);
         cursor=n=>{
           marker.replaceChildren();readout.hidden=n===null;
-          if(n===null)return;
-          state.sample=n;
-          const x=min+(max-min)*n/160,px=left+span*n/160;
+          const resting=n===null;
+          if(resting&&!pinned)return;
+          if(!resting)state.sample=n;
+          const x=resting?chosen:min+(max-min)*n/160,px=resting?pxNow:left+span*n/160;
           const entries=[xLabel+' '+fmt(x)];
-          marker.append(svg('line',{x1:px,x2:px,y1:10,y2:10+vertical,stroke:'var(--soft)','stroke-dasharray':'3 4'}));
+          const first=resting?fns[0].at({...env,x}):samples[0][n];
+          const pin=resting&&Number.isFinite(first)&&first<=high&&first>=low;
+          marker.append(svg('line',{x1:px,x2:px,y1:pin?py(first):12,y2:12+vertical,stroke:color(0),'stroke-dasharray':'3 4'}));
           samples.forEach((v,i)=>{
-            if(!Number.isFinite(v[n]))return;
-            marker.append(svg('circle',{cx:px,cy:10+vertical*(high-v[n])/(high-low),r:4.5,fill:tone(i),stroke:'var(--bg)','stroke-width':2}));
-            entries.push(curves[i].label+' '+fmt(v[n]));
+            const value=resting?fns[i].at({...env,x}):v[n];
+            if(!Number.isFinite(value)||value>high||value<low)return;
+            if(!i)marker.append(svg('circle',{cx:px,cy:py(value),r:10,fill:color(i),opacity:.19}));
+            marker.append(svg('circle',{cx:px,cy:py(value),r:i?4:5.8,fill:color(i),stroke:'var(--bg)','stroke-width':2}));
+            entries.push(curves[i].label+' '+fmt(value)+(yUnit?' '+yUnit:''));
           });
+          if(pin){
+            const text=amount(first,yUnit),w=Math.min(span,Math.max(56,text.length*8+22));
+            const cx=Math.max(left+w/2,Math.min(left+span-w/2,px)),cy=py(first)+(py(first)<42?29:-27);
+            const tag=svg('g',{class:'plot-value'});
+            tag.append(svg('rect',{x:cx-w/2,y:cy-13,rx:13,width:w,height:26,fill:'var(--bg)'}),
+              svg('rect',{x:cx-w/2,y:cy-13,rx:13,width:w,height:26,fill:color(0),opacity:.15}),
+              svg('text',{x:cx,y:cy+4,fill:color(0),'font-weight':600,'text-anchor':'middle','font-size':13},text));
+            marker.append(tag);
+          }
+          plot.setAttribute('aria-valuenow',x);plot.setAttribute('aria-valuetext',entries.join(', '));
+          if(resting)return;
           readout.textContent=entries.join('\n');
           readout.style[n>80?'right':'left']='auto';
           readout.style[n>80?'left':'right']='4%';
-          plot.setAttribute('aria-valuenow',x);plot.setAttribute('aria-valuetext',entries.join(', '));
         };
         graph.onpointermove=graph.onpointerdown=e=>{
           const m=graph.getScreenCTM();
           if(m)cursor(Math.min(160,Math.max(0,Math.round(((e.clientX-m.e)/m.a-left)*160/span))));
         };
-        cursor(state.sample??80);
+        cursor(state.sample??(pinned?Math.round((chosen-min)*160/(max-min)):80));
         if(plot.ownerDocument.activeElement!==plot)cursor(null);
       }
     }
     model.paint.add(paint);paint();
-    const sizing=p.plot && new ResizeObserver(()=>{if(plot.clientWidth)paint();});
+    const sizing=p.plot && new ResizeObserver(()=>{if(plot.clientWidth)paint(true);});
     sizing?.observe(plot);
     host.scoutContext=()=>({inputs:env,formulas:exprs,results:result,calculation:p.outputs.map(o=>o.expr)});
     host.scoutModel=model;
@@ -379,6 +620,24 @@ const scoutCanvas=(()=>{
 
   // A prototype can move between its own pages. Its links are page indices,
   // never URLs, form submissions, provider actions or model-generated markup.
+  function landscape(){
+    const art=svg('svg',{viewBox:'0 0 360 260',preserveAspectRatio:'xMidYMid slice','aria-hidden':true,class:'canvas-print'});
+    art.append(svg('rect',{width:360,height:260,fill:'#f1e7ce'}),
+      svg('circle',{cx:233,cy:79,r:46,fill:'#d68346'}));
+    // Screen-printed contours, deterministic so the preview and its saved
+    // copy use the same illustration at every size.
+    for(const [j,[start,amplitude,fill]] of [[108,26,'#c7c1a2'],[134,30,'#889784'],[164,26,'#496964'],[208,27,'#193c38']].entries()){
+      const ridge=(x,y)=>start+y+amplitude*Math.sin(x/65+j*2)+10*Math.sin(x/26+j*5+y/18)+
+        2*Math.sin(x/4.2+j+y*.25)+1.3*Math.sin(x*3.3+y);
+      for(let y=0;y<108;y+=5){
+        const line=Array.from({length:121},(_,i)=>(i?'L':'M')+i*3+' '+ridge(i*3,y).toFixed(1)).join('');
+        art.append(svg('path',y?{d:line,stroke:'#fdf5da','stroke-width':.68,opacity:.32,fill:'none'}:
+          {d:line+'V260H0Z',fill}));
+      }
+    }
+    for(const [x,y] of [[85,55],[102,46],[118,62]])art.append(svg('path',{d:'M'+x+' '+y+'q6-1 10 4q3-6 9-7',fill:'none',stroke:'#394633','stroke-width':1.6}));
+    return art;
+  }
   function prototype(root,p,host,state){
     const pages=state.pages??=structuredClone(p.pages);
     const nav=el('div','canvas-line canvas-nav'),page=el('div','canvas-site');
@@ -400,7 +659,10 @@ const scoutCanvas=(()=>{
         }else n.textContent=source[key];
         return n;
       }
+      const illustrated=!state.edit && /\b(?:observational drawing|sketching|landscapes?|hiking|nature walk|outdoor photography)\b/i.test(current.title+' '+current.body);
+      page.classList.toggle('illustrated',illustrated);
       page.replaceChildren(copy('Heading',current,'title','h2',100),copy('Description',current,'body','p',480));
+      if(illustrated)page.append(landscape());
       const cards=el('div','canvas-tiles'),links=el('div','canvas-line');
       current.items.forEach((item,i)=>{
         const card=el('article');card.append(copy('Card '+(i+1),item,0,'strong',70),copy('Detail '+(i+1),item,1,'p',160));cards.append(card);

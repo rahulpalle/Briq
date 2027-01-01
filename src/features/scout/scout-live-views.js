@@ -381,6 +381,16 @@ const scoutLiveViews=(()=>{
       const clock=panels[0].fall && scoutVisuals.clock(panels[0].fall);
       const channels=scoutVisuals.link(panels);
       const sessions=scoutCanvas.sessions(panels);
+      // Follow a generated numeric readout as the user adjusts a calculator.
+      // Never overwrite spoken prose, chat history or a subsequent reply.
+      if(panels.at(-1).type==='canvas'){
+        const caption=dialog.querySelector('.voice-caption');
+        let last;
+        sessions.at(-1).readout=line=>{
+          if(last && last!==line && caption?.textContent===last && visuals===next)caption.textContent=line;
+          last=line;
+        };
+      }
       const next=visuals.size && visuals.values().next().value.id===id?visuals:
         new Map(panels.map((visual,i)=>[scoutVisuals.slots[i],{visual,id,messageId:id,clock,sheet,session:{...sessions[i],sources:webCitations},channel:channels[i],sources:webCitations,ready}]));
       const available=[...next.keys()].slice(0,limit-native.length);

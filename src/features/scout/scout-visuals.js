@@ -309,7 +309,7 @@ const scoutVisuals=(()=>{
     if(!raw || typeof raw!=='object')return;
     const type=raw.type;
     const base={type,name:text(raw.name,32) || 'Visual',title:text(raw.title,90) || 'Overview',note:text(raw.note,300)};
-    if(scoutCanvas.types.includes(type))return scoutCanvas.panel(raw,base);
+    if(scoutCanvas.types.includes(type))return scoutCanvas.panel(raw,base,shape);
     if(type==='practice')return practice(raw,base);
     if(type==='matrix')return matrix(raw,base);
     if(type==='forecast')return forecast(raw,base);
