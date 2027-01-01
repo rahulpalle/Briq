@@ -515,6 +515,11 @@ async function closeAssistantTab(id) {
 }
 
 function appendScoutText(paragraph,text) {
+  if(typeof scoutMath!=='undefined' && scoutMath.append(paragraph,text,appendScoutMarkdown))return;
+  appendScoutMarkdown(paragraph,text);
+}
+
+function appendScoutMarkdown(paragraph,text) {
   let offset=0;
   // No innerHTML. Only explicitly safe web links become active.
   const tokens=/^\x60\x60\x60[^\n]*\n([\s\S]*?)^\x60\x60\x60[ \t]*$|\x60([^\x60\n]+)\x60|\*\*(?=\S)([^\n]+?)\*\*|(?<!\*)\*(?!\*)(?=\S)([^*\n]+?)\*|(?<!\w)_([^_\n]+)_(?!\w)|(?<!!)\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/gm;
@@ -722,7 +727,7 @@ function scoutMessageActions(threadId,message,text,role) {
   const time=new Date(message.at);
   const hasTime=message.at!=null && Number.isFinite(time.getTime());
   const edit=()=>scoutEditPrompt(threadId,text);
-  const read=()=>speechSynthesis.speaking?speechSynthesis.cancel():briqPreferences.speak(text);
+  const read=()=>speechSynthesis.speaking?speechSynthesis.cancel():briqPreferences.speak(scoutMath.speech(text));
   const canRead=role==='assistant' && text && 'speechSynthesis' in window;
   const control=scoutCopyButton('Copy',()=>text);
   const copy=value=>scoutCopyText(control,value);
@@ -933,7 +938,9 @@ function syncAssistantConversation() {
         scoutChangeCard(entry,message,thread.id);
       if(role==='assistant' && message.scoutJob && message.proposal)scoutProposalButton(entry,message);
       if(detail.length) bubble.append(element('small',detail.join(' · '),'assistant-message-source'));
-      entry.append(scoutMessageActions(thread.id,message,body,role));
+      const controls=scoutMessageActions(thread.id,message,body,role);
+      if(role==='assistant' && paragraph.classList.contains('scout-math-reply'))scoutMath.work(paragraph,controls);
+      entry.append(controls);
       return entry;
     }));
     for(const held of assistantHeldReviews.values()){
@@ -1094,7 +1101,7 @@ function renderAssistantProgress(history,request) {
     line?.remove();
     return;
   }
-  if(line?.textContent===text)return;
+  if(line?.scoutSource===text)return;
   const follow=history.scrollHeight-history.scrollTop-history.clientHeight<40;
   if(!line){
     line=element('div','','assistant-progress');
@@ -1104,7 +1111,9 @@ function renderAssistantProgress(history,request) {
   }
   line.classList.toggle('scout-live-answer',!!request.preview);
   line.setAttribute('aria-live',request.preview?'off':'polite');
-  line.textContent=text;
+  line.scoutSource=text;
+  if(request.preview)scoutMath.show(line,scoutMath.preview(text));
+  else line.textContent=text;
   if(follow)history.scrollTop=history.scrollHeight;
 }
 
@@ -3343,10 +3352,12 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     const body=scoutReplyBody(reply);
     if(reply.generatedMedia && Array.isArray(reply.attachmentNames))
       scoutAttachmentViews.cards(host,id,reply,reply.attachmentNames);
-    if(scoutInline.isData(reply.inlineKind) || /^\s*(?:\x60\x60\x60(?:chart|bar|table)\b|\|.*\|)/m.test(body)){
+    if(scoutMath.formulas(body).length || scoutInline.isData(reply.inlineKind) || /^\s*(?:\x60\x60\x60(?:chart|bar|table)\b|\|.*\|)/m.test(body)){
       const content=element('div','','scout-rich-reply');
       scoutInline.append(content,body,reply.inlineKind);
       host.append(content);
+      const answer=content.querySelector(':scope > p.scout-math-reply:only-child');
+      if(answer)scoutMath.work(answer,host);
     }
     const group=element('div','','attachment-group');
     for(const link of scoutResultLinks(reply)){
@@ -4771,7 +4782,8 @@ function showScoutInlineTurn(field,turn) {
   const host=scoutInlineTurnHost(field);
   if(!host)return;
   host.hidden=false;
-  host.textContent=turn.pending?'Thinking':turn.text;
+  if(turn.pending)host.textContent='Thinking';
+  else scoutMath.show(host,turn.text);
   host.classList.toggle('scout-pending',!!turn.pending);
 }
 

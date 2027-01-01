@@ -1,0 +1,37 @@
+const assert=require('node:assert/strict');
+const test=require('node:test');
+const math=require('../src/features/scout/scout-math.js');
+
+test('math ranges preserve source text and turn arithmetic fractions into stacked fractions',()=>{
+  const source='Crew B needs **8 days**. \\(4/12=1/3\\), \\(4/18=2/9\\).\n\\[\n(4/9)\\div(1/18)=8\n\\]';
+  const matches=math.formulas(source);
+  assert.deepEqual(matches.map(m=>m.block),[false,false,true]);
+  assert.equal(matches[0].tex,'\\frac{4}{12}=\\frac{1}{3}');
+  assert.equal(source.slice(matches[1].start,matches[1].end),'\\(4/18=2/9\\)');
+  assert.equal(matches[2].tex,'(\\frac{4}{9})\\div(\\frac{1}{18})=8');
+  assert.match(math.speech(source),/4 over 9\) divided by \(1 over 18\) equals 8/);
+});
+test('ordinary powers, explicit half powers, roots and display equations',()=>{
+  assert.deepEqual(math.formulas('x^2, x^1/2, x^(1/2), x^{1/2}, y^12, sqrt(36)').map(m=>m.tex),
+    ['x^2','\\sqrt{x}','\\sqrt{x}','\\sqrt{x}','y^{12}','\\sqrt{36}']);
+  assert.equal(math.formulas('(9-r)^2 + (2-r)^2 = r^2')[0].block,true);
+  assert.equal(math.speech('The answer is **5 units**. $x^2$ and $$r=11\\pm\\sqrt{36}$$.'),
+    'The answer is 5 units. x squared and r equals 11 plus or minus square root of (36).');
+  assert.equal(math.speech('\\(\\frac{x^{2}}{\\sqrt{3}}\\)').includes('over'),true);
+});
+test('code, prose, links, file paths, dates, dollar amounts and escaped dollars stay literal',()=>{
+  const text='See \x60x^2\x60 and [help](https://example.org/x^2) on 1/2/2026. $25.50 for A and $100 for B. \\$5. /tmp/x^2\n\x60\x60\x60js\nconst x = 2^3;\n\x60\x60\x60';
+  assert.deepEqual(math.formulas(text),[]);
+  assert.equal(math.speech(text),text);
+  assert.equal(math.formulas(text+'\n\\(x_i*y_i\\)').length,1);
+});
+test('streaming math hides unfinished commands and a completed expression comes back intact',()=>{
+  assert.equal(math.preview('Answer \\[\\frac{x}'),'Answer …');
+  assert.equal(math.preview('Answer \\[x^2\\]'),'Answer \\[x^2\\]');
+  assert.equal(math.preview('$$x^2'),'…');
+  assert.equal(math.preview('Pay $5 now.'),'Pay $5 now.');
+});
+test('render work is bounded per reply',()=>{
+  assert.equal(math.formulas('a^2 '.repeat(1000)).length,96);
+  assert.equal(math.formulas(' '.repeat(20000)+'é').length,0);
+});

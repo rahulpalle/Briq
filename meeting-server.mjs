@@ -37,6 +37,10 @@ const assets = new Map([['/meeting-links.js','text/javascript'],['/meeting-exit.
 assets.set('/brand-kits.js','text/javascript');
 assets.set('/office-export.js','text/javascript');
 assets.set('/scout-stage.js','text/javascript');
+assets.set('/scout-math.css','text/css');
+assets.set('/scout-math.js','text/javascript');
+assets.set('/vendor/math/load-renderer.js','text/javascript');
+assets.set('/vendor/math/tex-svg-3.2.2.js','text/javascript');
 assets.set('/participant.js','text/javascript');
 assets.set('/participant.css','text/css');
 createServer(async (req,res) => {

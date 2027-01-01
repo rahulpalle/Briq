@@ -1,0 +1,97 @@
+/* MathJax paths use currentColor so theme changes need no re-render. */
+.scout-math-reply {
+  min-width:0;
+  max-width:100%;
+  line-height:1.58;
+  letter-spacing:-.013em;
+  text-wrap:pretty;
+  overflow-wrap:anywhere;
+}
+.scout-math-reply :is(b,strong) {font-weight:680;letter-spacing:-.018em}
+.scout-math-reply .scout-paragraph-break:not([hidden]) {
+  display:block; height:.6em; line-height:0; white-space:normal;
+}
+.scout-math-reply .scout-paragraph-break:first-of-type:not([hidden]) {height:.82em}
+.scout-math {
+  display:inline-block;
+  position:relative;
+  max-width:calc(100% - .1em);
+  margin-inline:.05em;
+  font-size:1.085em;
+  line-height:1.1;
+  vertical-align:baseline;
+  letter-spacing:normal;
+  white-space:normal;
+}
+.scout-math svg {
+  display:inline-block;
+  overflow:visible;
+  max-width:100%;
+  color:inherit;
+  fill:currentColor;
+  stroke:none;
+}
+.scout-math-copy {
+  position:absolute;
+  width:1px;height:1px;
+  overflow:hidden;
+  clip-path:inset(50%);
+}
+.scout-math.scout-equation {
+  display:block;
+  text-align:center;
+  font-size:1.16em;
+  line-height:1.38;
+  margin:1em auto;
+  max-width:100%;
+}
+
+.scout-math.scout-wide {
+  display:block;
+  overflow-x:auto;
+  overflow-y:hidden;
+  text-align:center;
+  padding-block:.35em;
+  margin:.55em auto;
+  overscroll-behavior-inline:contain;
+}
+.scout-math.scout-wide svg {max-width:none;vertical-align:middle!important}
+.scout-message-actions:has(.scout-work-toggle) {flex-wrap:wrap}
+button.scout-work-toggle,#messages li button.scout-work-toggle {
+  width:fit-content;
+  padding:4px 6px;
+  border:0;
+  border-radius:6px;
+  background:transparent;
+  font-weight:500;
+  font-family:inherit;
+  font-size:12px;
+  line-height:1.45;
+  color:var(--muted);
+  cursor:pointer;
+}
+button.scout-work-toggle:hover,#messages li button.scout-work-toggle:hover {color:inherit;text-decoration:underline}
+#messages li button.scout-math-reply {box-sizing:border-box;line-height:1.58;max-width:100%}
+#scout-reply #scout-reply-text.scout-math-reply {line-height:1.58;color:inherit}
+#scout-voice .voice-content .scout-math-reply {white-space:pre-wrap;margin:0;font-size:16px}
+#assistant-thread .assistant-message p.scout-math-reply {font-size:16px;line-height:1.58}
+#assistant-thread .assistant-user:has(+ .assistant-assistant .scout-math-reply) .scout-user-bubble {
+  padding:10px 15px;
+  border-radius:17px;
+  line-height:1.45;
+  letter-spacing:-.013em;
+}
+#assistant-thread .assistant-user:has(+ .assistant-assistant .scout-math-reply) p {font-size:16px;text-wrap:pretty}
+@media (min-width:641px) {
+  .scout-home-page #assistant-thread .assistant-message p.scout-math-reply {font-size:17px}
+  .scout-home-page #assistant-thread .assistant-message:has(.scout-math-reply) {padding-inline:24px}
+}
+@media (max-width:640px) {
+  .scout-math.scout-equation {font-size:1.08em;margin-block:.81em}
+}
+@media (max-width:360px) {
+  .scout-math.scout-equation {font-size:1em}
+}
+.scout-math.scout-leading {margin-top:0}
+.scout-math.scout-trailing {margin-bottom:0}
+html.large-chat #assistant-thread .assistant-message p.scout-math-reply {font-size:18px}

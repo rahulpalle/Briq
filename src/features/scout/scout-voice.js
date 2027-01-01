@@ -35,7 +35,12 @@ window.installScoutVoice=function(logo){
       state==='Thinking' && active.stream?'Speak to steer':''
     const label=hint && dialog.matches(':modal')?state+' · '+hint:state
     if(el('output').textContent!==label)el('output').textContent=label
-    if(line!==undefined){caption.textContent=line;caption.hidden=!line;caption.scrollTop=0}
+    if(line!==undefined){
+      caption.textContent=line
+      caption.classList.remove('scout-math-reply')
+      caption.hidden=!line
+      caption.scrollTop=0
+    }
   }
   function keyboard(show){
     form.hidden=!show
@@ -455,7 +460,7 @@ window.installScoutVoice=function(logo){
       }
       panel.hidden=false
     }
-    const spoken=body.replace(/\x60\x60\x60[\s\S]*?\x60\x60\x60/g,'')
+    const spoken=scoutMath.speech(body).replace(/\x60\x60\x60[\s\S]*?\x60\x60\x60/g,'')
       .replace(/^\s*\|.*\|\s*$/gm,'').replace(/!?\[([^\]]*)\]\([^)]+\)/g,'$1')
       .replace(/^#{1,6}\s+/gm,'').replace(/\s+/g,' ').trim() || 'Your result is ready.'
     listen(c,visual && panel.querySelector('.scout-rich-reply')?'':body)
@@ -700,7 +705,10 @@ window.installScoutVoice=function(logo){
     const chatPane=scoutVisiblePanes().find(pane=>scoutIsChatPane(pane) && pane.scoutChatVisible?.())
     const lifecycle=new AbortController()
     const session=owner=>owner.createScoutVoiceSession(lifecycle.signal,reply=>answer(c,reply),preview=>{
-      if(active===c && !c.pending && !c.recording && !c.displayed && !c.chat.status().away)listen(c,preview)
+      if(active===c && !c.pending && !c.recording && !c.displayed && !c.chat.status().away){
+        listen(c,preview)
+        scoutMath.show(caption,scoutMath.preview(preview))
+      }
     })
     const c=active={ctx,chat:session(chatPane || window),lifecycle,attempt:0,in:ctx.createAnalyser(),out:ctx.createAnalyser(),
       holds:new Set(),deferred:[],pending:0,generation:0,input:0,inputs:Promise.resolve(),playback:Promise.resolve()}
