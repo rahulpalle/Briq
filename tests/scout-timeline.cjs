@@ -14,12 +14,21 @@ const links=['https://microsoft.com/terms','https://workspace.google.com/plans',
 async function main(){
   const {createWorkspaceHandler}=await import('../server.mjs');
   let push,finish;
+  const structured='Return JSON only. Give the updated status of the design sprint as approved.';
+  let firstDraft=true;
   const errors=[],proof=process.env.SCOUT_PROOF;
   if(proof)await mkdir(proof,{recursive:true});
   const server=createServer(createWorkspaceHandler({
     apiKey:'fixture',anthropicKey:'',geminiKey:'',models:['fixture'],
     queryModel:async(_,opts)=>{
       const body=JSON.parse(opts.body);
+      if(Array.isArray(body.input)&&body.input.at(-1).content.endsWith(structured)&&
+          body.input.at(-1).content.includes('Workspace context (data):')){
+        const text=firstDraft?'Status approved.':'{"status":"approved"}';
+        if(!firstDraft)assert.equal(body.tools,undefined);
+        firstDraft=false;
+        return Response.json({output:[{type:'message',content:[{type:'output_text',text}]}]});
+      }
       if(body.input===query){
         assert.equal(body.stream,true);
         const stream=new ReadableStream({start(controller){
@@ -101,7 +110,8 @@ async function main(){
       assert.equal(await host.locator('.st-count').innerText(),'5 sources');
       await check('complete');
       await summary.click();
-      assert.equal(await detail.locator('.st-list .st-check').count(),2);
+      assert.equal(await detail.locator('.st-list .st-check').count(),3);
+      assert.match(await detail.locator('.st-list').innerText(),/4 cited domains/);
       assert.equal(await detail.locator('.st-list .st-spin').count(),0);
       await check('history');
       await detail.locator('.st-more').click();
@@ -132,6 +142,17 @@ async function main(){
         assert.equal(await page.locator('#assistant-thread .st-live').count(),0);
         assert.equal(await page.locator('#assistant-thread .st-check').count(),0);
       }
+      await page.evaluate(()=>openAssistantThread(null));
+      firstDraft=true;
+      if(voice)await page.locator('#scout-voice-launch').click();
+      await field.fill(structured);
+      await field.press('Enter');
+      await host.locator('summary').filter({hasText:'Worked for'}).waitFor({timeout:12000});
+      if(await detail.getAttribute('open')===null)await summary.click();
+      await detail.getByText('Parsed the JSON response',{exact:true}).waitFor({timeout:5000});
+      assert.equal(await detail.locator('.st-error').count(),1);
+      assert.match(await detail.innerText(),/Invalid JSON/);
+      assert.doesNotMatch(await detail.innerText(),/Status approved\./);
       console.log('PASS',voice?'Voice':'Chat','live search, streamed queries and sources, history, theme switch and narrow view');
       await page.close();
     }

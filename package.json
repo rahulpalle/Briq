@@ -14,7 +14,7 @@
     "start": "node server.mjs",
     "start:scout:local": "node tools/scout-local.mjs",
     "pretest": "npm run office:install",
-    "test:scout": "node --test tests/scout-quality.cjs tests/scout-integrity.cjs tests/scout-specialists.mjs tests/scout-providers.mjs tests/scout-jobs.mjs && node tests/scout-intelligence.cjs && node tests/scout-phases.cjs && node tests/scout-boardroom.cjs",
+    "test:scout": "node --test tests/scout-verification.mjs tests/scout-quality.cjs tests/scout-integrity.cjs tests/scout-specialists.mjs tests/scout-providers.mjs tests/scout-jobs.mjs && node tests/scout-intelligence.cjs && node tests/scout-phases.cjs && node tests/scout-boardroom.cjs",
     "test:scout:agent": "node tests/scout-agent-work.cjs && node tests/scout-steering.cjs && node tests/scout-drafts.cjs && node tests/scout-message-files.cjs && node tests/scout-attachments.cjs && node tests/scout-inline.cjs && node tests/scout-outputs.cjs && node tests/scout-changes.cjs",
     "check:scout:live": "node tests/scout-live-parity.mjs",
     "test:scout:timeline": "node tests/scout-timeline.cjs && WEB_RESEARCH=1 node tests/meeting-scout-stage.cjs",

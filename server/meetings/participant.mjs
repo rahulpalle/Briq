@@ -101,7 +101,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     if(!work)return;
     const ms=Math.max(0,Date.now()-work.started);
     if(ms<3000&&work.steps[0].label==='Thinking')return;
-    return {ms,steps:work.steps.map(step=>({...step,status:'done'}))};
+    return {ms,steps:work.steps.map(step=>({...step,status:step.status||'done'}))};
   }
   function message(room,text,report,worklog){
     // Preserve long explanations across chat entries without breaking a Unicode character.
@@ -166,6 +166,9 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         const query=clip(event.query.replace(/\s+/g,' ').trim(),400);
         if(!query||queries.includes(query)||queries.length>=12)return;
         queries.push(query);
+      }else if(event.kind==='checked'){
+        s.lookup.check={label:event.label,status:event.failed?'failed':'done'};
+        s.lookup.steps.push(s.lookup.check);
       }else if(event.kind==='read'){
         s.lookup.steps=[{label:'Searched the web',queries,status:'done'},
           {label:'Reading web results',detail:event.opened+(event.opened===1?' page opened':' pages opened')}];
@@ -176,7 +179,8 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     void fetchVisual(spec.plan,{signal,fetchPage:visualFetch,search}).then(view=>{
       if(!current())return;
       spec.lookup={ms:Date.now()-started,steps:[{label:web?'Searched the web':'Checked public sources',queries,status:'done'}]};
-      if(s.lookup.steps.length>1)spec.lookup.steps.push({label:'Reviewed web results',status:'done',detail:s.lookup.steps[1].detail});
+      if(s.lookup.steps[1]?.detail)spec.lookup.steps.push({label:'Reviewed web results',status:'done',detail:s.lookup.steps[1].detail});
+      if(s.lookup.check)spec.lookup.steps.push(s.lookup.check);
       s.lookup=null;
       spec.snapshot=view;
       view=sourceFormat(view,spec.plan,spec.display)||view;
@@ -399,6 +403,15 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     s.controller=abort;
     s.thinking=true;
     s.work={started:Date.now(),steps:[{label:'Thinking'}]};
+    const onVerification=({kind,label,failed})=>{
+      if(!current()||!s.work||abort.signal.aborted||typeof label!=='string')return;
+      const steps=s.work.steps;
+      if(steps[0]?.label==='Thinking')steps.shift();
+      if(kind==='check')steps.push({label});
+      else if(kind==='checked'&&steps.length)Object.assign(steps.at(-1),{label,status:failed?'failed':'done'});
+      if(steps.length>16)steps.shift();
+      publish(room);
+    };
     publish(room);
     try{
       const entries=lines(room,s);
@@ -438,7 +451,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         }
         if(askShared){
           try{
-            answer=await askShared({question,history,entries,spoken,preferred:s.model,signal:AbortSignal.any([abort.signal,AbortSignal.timeout(30000)])});
+            answer=await askShared({question,history,entries,spoken,preferred:s.model,onVerification,feedbackScope:s,signal:AbortSignal.any([abort.signal,AbortSignal.timeout(30000)])});
           }catch{ /* Shared transcript fallback below. */ }
         }else if(apiKey&&entries.length&&question.length<=500){
           try{

@@ -1057,6 +1057,7 @@ async function scoutStreamResult(response,request,signal){
         }
         if(event.activity && !request.run && assistantReadingMode()===request.scopeMode){
           const {kind,query,links}=event.activity;
+          if(kind==='check'||kind==='checked')scoutCheckProgress(request,event.activity);
           if(kind==='search')setAssistantProgress(request,'Searching the web',{query});
           if(kind==='page')setAssistantProgress(request,'Reading the public page');
           if(kind==='app')setAssistantProgress(request,'Reading a connected app');
@@ -1282,7 +1283,7 @@ async function scoutLocalTurn(request,prompt){
     const inference=new AbortController();
     request.steer=()=>inference.abort();
     try{
-      const reply=await scoutReasonLocally(prompt,AbortSignal.any([request.signal,inference.signal]),scoutLocalHistory(request));
+      const reply=await scoutReasonLocally(prompt,AbortSignal.any([request.signal,inference.signal]),scoutLocalHistory(request),request);
       await scoutWaitForVoice(request);
       request.signal.throwIfAborted();
       if(!inference.signal.aborted){
@@ -1297,10 +1298,22 @@ async function scoutLocalTurn(request,prompt){
   }
 }
 
-async function scoutReasonLocally(prompt,signal,history=[]){
+function scoutCheckProgress(request,{kind,label,failed}){
+  if(request.run||request.signal?.aborted||typeof label!=='string')return;
+  if(kind==='check'){
+    if(request.timeline?.steps.at(-1)?.queries)scoutTimeline.finish(request,'Searched the web');
+    setAssistantProgress(request,label);
+  }else if(kind==='checked'){
+    scoutTimeline.finish(request,label,!!failed);
+    request.progress='Preparing your answer';
+    if(assistantRequests.get(assistantThreadId)===request)renderAssistantProgress($('assistant-thread'),request);
+  }
+}
+
+async function scoutReasonLocally(prompt,signal,history=[],request){
   // Only replay a read-only local completion when a successful response
   // carried no usable payload. Never resend the surrounding workspace turn.
-  const body=JSON.stringify({prompt,history});
+  const body=JSON.stringify({prompt,history,...(request?{liveActivity:true}:{})});
   const started=performance.now();
   for(let attempt=0;attempt<2;attempt++){
     signal?.throwIfAborted();
@@ -1313,6 +1326,7 @@ async function scoutReasonLocally(prompt,signal,history=[]){
     }
     signal?.throwIfAborted();
     if(!response.ok)throw Error(result?.error || 'Local reasoning is unavailable.');
+    if(request&&Array.isArray(result?.events))for(const event of result.events.slice(0,24))scoutCheckProgress(request,event);
     if(typeof result?.text==='string' && result.text.trim())return result.text;
     if(result?.error || performance.now()-started>5000)break;
   }
@@ -1509,9 +1523,9 @@ async function scoutWorkspaceSearch(getFiles,query,offset,request){
     ['Doc','Slide','PDF','Sheet'].includes(f.type));
   if(!binary.length)return scoutKnowledge.search(originals,query,offset);
   const cache=request.searchExcerpts??=new Map();
-  for(const file of binary){
+  await scoutUtilities.parallelReads(binary,async file=>{
     const cached=cache.get(file.id);
-    if(cached?.revision===file.officeBlob && cached.updated===file.updated)continue;
+    if(cached?.revision===file.officeBlob && cached.updated===file.updated)return;
     scoutCheckReading(request);
     const row={revision:file.officeBlob,updated:file.updated,partial:true,text:''};
     try{
@@ -1530,8 +1544,9 @@ async function scoutWorkspaceSearch(getFiles,query,offset,request){
         }
       }
     }catch{scoutCheckReading(request);}
+    scoutCheckReading(request);
     cache.set(file.id,row);
-  }
+  },request.signal);
   scoutCheckReading(request);
   let partial=0;
   const current=getFiles().map(file=>{
@@ -4005,10 +4020,14 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       request.artifactId=crypto.randomUUID();
       const result=await assistantBuildArtifact(type,instruction,inputs,parent,draft,request.artifactId,sampleFinancialDashboard);
       await workspaceStorage.flushFiles?.();
+      setAssistantProgress(request,'Checking the saved file');
       const file=scoutStoredFile(request.artifactId);
       const saved=JSON.parse(workspaceStorage.getItem('synchronous.files') || '[]').find(row=>row.id===request.artifactId);
-      if(!file || file.type!==type || file.name!==result.name || file.updated!==result.updated || !sameScoutValue(saved,file))
+      if(!file || file.trash || file.type!==type || file.name!==result.name || file.updated!==result.updated || !sameScoutValue(saved,file)){
+        if(!request.run)scoutTimeline.finish(request,'Saved file could not be verified',true);
         throw Error('Scout could not verify the saved file. Check the workspace before continuing.');
+      }
+      if(!request.run)scoutTimeline.finish(request,'Verified the saved file');
       submission.voice?.live?.saved?.(file);
       if(continuing){
         const links=[{id:file.id,name:file.name}];
