@@ -23,10 +23,22 @@
 .scout-worklog .st-live .assistant-progress {padding:0;min-height:0;margin:0;display:block}
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
   @supports (background-clip:text) or (-webkit-background-clip:text) {
-    .scout-worklog .st-live .assistant-progress {
-      color:transparent;background-size:260% 100%;background-clip:text;
-      background-image:linear-gradient(100deg,var(--st-secondary) 35%,
-        color-mix(in srgb,var(--text) 58%,var(--bg)) 50%,var(--st-secondary) 65%);
+    /* Only the live text shimmers. Sources, elapsed time and history stay still. */
+    .scout-worklog .st-live :is(.st-label,.st-now) {
+      --st-glow:color-mix(in srgb,var(--text) 50%,var(--bg));
+      color:transparent;
+      background-image:linear-gradient(102deg,var(--st-secondary) 38%,var(--st-glow) 50%,var(--st-secondary) 62%);
+      background-size:250% 100%;
+      -webkit-background-clip:text;
+      background-clip:text;
+      animation:st-shimmer 2.2s ease-in-out infinite;
+    }
+    html[data-theme=dark] .scout-worklog .st-live :is(.st-label,.st-now) {
+      --st-glow:color-mix(in srgb,var(--text) 86%,var(--bg));
+    }
+    @keyframes st-shimmer {
+      from {background-position:100% center}
+      84%,to {background-position:0% center}
     }
   }
 }
@@ -47,7 +59,7 @@
 .scout-worklog .st-step {position:relative;padding:0 0 15px 29px;font-size:14.5px;line-height:23px;font-weight:450}
 .scout-worklog .st-step:last-child {padding-bottom:0}
 .scout-worklog .st-step:has(+.st-step)::before {content:'';position:absolute;top:23px;bottom:1px;left:8.5px;border-left:1px solid var(--st-line)}
-.scout-worklog .st-now {color:var(--text);font-weight:570}
+.scout-worklog .st-now {color:var(--st-secondary);font-weight:500}
 .scout-worklog .st-pin {position:absolute;left:0;top:3px;width:17px;height:17px;display:grid;place-items:center}
 .scout-worklog .st-check svg {width:18px;height:18px;color:#008364}
 html[data-theme=dark] .scout-worklog .st-check svg {color:#56d5aa}

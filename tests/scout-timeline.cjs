@@ -77,7 +77,8 @@ async function main(){
           await host.waitFor();
           assert.ok(await host.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Timeline overflow '+name);
           if(proof){
-            const box=await host.boundingBox();
+            const message=host.locator('xpath=parent::article');
+            const box=await (!voice && await message.count()?message:host).boundingBox();
             const clip=voice?{x:box.x-10,y:box.y-10,width:box.width+20,height:box.height+20}:
               {x:box.x-14,y:box.y-148,width:box.width+28,height:box.height+176};
             await page.screenshot({clip,path:join(proof,(voice?'voice':'chat')+'-'+name+'-'+theme+'.png'),animations:'disabled'});
@@ -114,6 +115,12 @@ async function main(){
       await field.fill(prompt);
       await field.press('Enter');
       await summary.getByText(query,{exact:true}).waitFor();
+      assert.equal(await summary.locator('.st-heading > :first-child').getAttribute('role'),'status');
+      const label=summary.locator('.st-label');
+      assert.equal(await label.evaluate(el=>getComputedStyle(el).animationName),'st-shimmer');
+      await page.emulateMedia({reducedMotion:'reduce'});
+      assert.equal(await label.evaluate(el=>getComputedStyle(el).animationName),'none');
+      await page.emulateMedia({reducedMotion:'no-preference'});
       await check('compact');
       assert.equal(await host.locator('.st-source').count(),0);
       const first=await host.locator('.st-clock').innerText();
@@ -134,6 +141,7 @@ async function main(){
       await host.locator('summary').filter({hasText:'Worked for'}).waitFor();
       assert.equal(await detail.getAttribute('open'),null);
       assert.equal(await host.locator('.st-count').innerText(),'5 sources');
+      assert.equal(await summary.locator('.st-label').evaluate(el=>getComputedStyle(el).animationName),'none');
       await check('complete');
       await summary.click();
       assert.equal(await detail.locator('.st-list .st-check').count(),3);
@@ -142,6 +150,7 @@ async function main(){
       await check('history');
       await detail.locator('.st-more').click();
       assert.equal(await detail.locator('.st-source').count(),5);
+      if(proof)await check('sources');
       assert.equal(await detail.locator('.st-source').first().getAttribute('href'),links[0]);
       assert.ok(await detail.locator('.st-source').evaluateAll(links=>links.every(a=>a.rel.includes('noreferrer'))));
       if(voice)await page.locator('.end-voice').click();

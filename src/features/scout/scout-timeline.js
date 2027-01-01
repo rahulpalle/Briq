@@ -77,7 +77,6 @@ const scoutTimeline=(()=>{
 
   // Icons stay local. Drawing a source chip must never contact that domain.
   const paths={
-    logo:'<path fill="currentColor" stroke="none" d="M9.66 2.72c.99-2.4 3.69-2.4 4.68 0 1.51 3.68 3.26 5.43 6.94 6.94 2.4.99 2.4 3.69 0 4.68-3.68 1.51-5.43 3.26-6.94 6.94-.99 2.4-3.69 2.4-4.68 0-1.51-3.68-3.26-5.43-6.94-6.94-2.4-.99-2.4-3.69 0-4.68 3.68-1.51 5.43-3.26 6.94-6.94"/>',
     up:'<path d="m5 15 7-7 7 7"/>',
     tick:'<circle cx="12" cy="12" r="10.2" stroke-width="1.55"/><path d="m7.6 12.2 2.9 3 5.9-6.15" stroke-width="1.9"/>',
     search:'<circle cx="10.4" cy="10.4" r="6.9"/><path d="m15.5 15.5 5 5"/>',
