@@ -56,9 +56,19 @@ const scoutMath=(()=>{
 
   const words={'+':'plus','-':'minus','=':'equals','*':'times','/':'divided by','<':'less than','>':'greater than',
     div:'divided by',times:'times',cdot:'times',pm:'plus or minus',leq:'less than or equal to',geq:'greater than or equal to',
-    neq:'does not equal',approx:'approximately',infty:'infinity',sum:'sum',int:'integral',to:'to',circ:'degrees'};
+    neq:'does not equal',approx:'approximately',infty:'infinity',sum:'sum',int:'integral',to:'approaches',circ:'degrees',sin:'sine',cos:'cosine',tan:'tangent'};
   function readable(tex,spoken){
-    let value=tex.replace(/\\(?:left|right|big|Big|displaystyle|quad|qquad)\b|\\[,;! ]/g,' ')
+    // TeX allows a single unbraced token as a fraction argument.
+    let value=tex.replace(/\\([td]?frac)\s*([0-9a-zA-Z])/g,'\\$1{$2}')
+      .replace(/(\\[td]?frac\{[^{}]+\})\s*([0-9a-zA-Z])/g,'$1{$2}');
+    if(spoken)value=value
+      .replace(/\\(sum|prod|int)_\s*(?:\{([^{}]+)\}|(\w))\s*\^\s*(?:\{([^{}]+)\}|(\w))/g,
+        (_,op,lo,a,hi,b)=>({sum:'sum',prod:'product',int:'integral'})[op]+' from '+(lo||a)+' to '+(hi||b)+' of ')
+      .replace(/\\lim_\{([^{}]+)\}/g,' limit as $1 of ')
+      .replace(/\\sqrt\[([0-9]+)\]\{([^{}]+)\}/g,(_,n,x)=>' '+(n==='3'?'cube root':n==='2'?'square root':'root of order '+n)+' of ('+x+')')
+      .replace(/\\begin\{([pbvBV]?matrix)\}([\s\S]*?)\\end\{\1\}/g,(_,type,body)=>
+        'matrix '+body.split('\\\\').map((s,i)=>'row '+(i+1)+', '+s.replace(/&/g,', ')).join('. ')+'. ');
+    value=value.replace(/\\(?:left|right|big|Big|displaystyle|quad|qquad)\b|\\[,;! ]/g,' ')
       .replace(/\\(?:begin|end)\{[\w*]+\}|\\\\|&/g,' ')
       .replace(/\\(?:text|mathrm|operatorname|mathbf|mathit)\{([^{}]*)\}/g,' $1 ')
       .replace(/\\%/g,spoken?' percent ':'%');

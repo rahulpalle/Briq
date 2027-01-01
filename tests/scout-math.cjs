@@ -31,6 +31,12 @@ test('streaming math hides unfinished commands and a completed expression comes 
   assert.equal(math.preview('$$x^2'),'…');
   assert.equal(math.preview('Pay $5 now.'),'Pay $5 now.');
 });
+test('speech names bounds and roots and preserves matrix rows',()=>{
+  assert.equal(math.speech('\\(\\sqrt[3]{8}=2\\)'),'cube root of (8) equals 2');
+  assert.equal(math.speech('\\(\\sum_{i=1}^n i\\)'),'sum from i equals 1 to n of i');
+  assert.equal(math.speech('\\(\\int_0^1 x^2\\,dx=\\frac13\\)'),'integral from 0 to 1 of x squared dx equals 1 over 3');
+  assert.equal(math.speech('\\(\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}\\)'),'matrix row 1, 1, 2. row 2, 3, 4.');
+});
 test('render work is bounded per reply',()=>{
   assert.equal(math.formulas('a^2 '.repeat(1000)).length,96);
   assert.equal(math.formulas(' '.repeat(20000)+'é').length,0);
