@@ -706,14 +706,81 @@ const mailBrandDomains = new Map([
   ['alphasights.com','alphasights'],
   ['linkedinmail.com','linkedin'],
   ['trueclassictees.com','trueclassic'],
-  ['netflix.net','netflix']
+  ['netflix.net','netflix'],
+  ['americanmarketnews.com','americanmarketnews'],
+  ['anthropic.com','anthropic'],
+  ['bananarepublicfactory.gapfactory.com','bananarepublicfactory'],
+  ['capitalone.com','capitalone'],
+  ['kalshi.com','kalshi'],
+  ['newbalance.com','newbalance'],
+  ['stocknews.com','stocknews'],
+  ['tacobell.com','tacobell'],
+  ['target.com','target'],
+  ['tickertalk.com','tickertalk'],
+  ['ubereats.com','ubereats'],
+  ['zacks.com','zacks'],
+  ['zillow.com','zillow'],
+
 ]);
+// Shared newsletter delivery domains cannot identify the publisher on their own.
+const mailBrandNames=new Map([
+  ['alpha signals','alphasignals'],
+  ['capital one','capitalone'],
+  ['taco bell','tacobell'],
+  ['american market news','americanmarketnews'],
+  ['anthropic','anthropic'],
+  ['banana republic factory','bananarepublicfactory'],
+  ['capital one | quicksilver','capitalone'],
+  ['kalshi','kalshi'],
+  ['new balance','newbalance'],
+  ['stocknews','stocknews'],
+  ['taco bell rewards','tacobell'],
+  ['target','target'],
+  ['uber eats','ubereats'],
+  ['zacks','zacks'],
+  ['zillow','zillow'],
+]);
+function mailAddressBrand(address){
+  let domain=address?.trim().match(/@([a-z0-9.-]+)>?$/i)?.[1]?.toLowerCase();
+  while(domain?.includes('.')){
+    if(mailBrandDomains.has(domain))return mailBrandDomains.get(domain);
+    domain=domain.slice(domain.indexOf('.')+1);
+  }
+}
+function mailCompanyInitials(address,name){
+  const mailbox=address?.trim().match(/(?:^|<)([^<>@\s]+)@([\w.-]+)>?$/i);
+  if(!mailbox)return;
+  const [,local,host]=mailbox;
+  const words=name.replace(/@.*$/,'').match(/[\p{L}\p{N}]+/gu);
+  if(!words || /^(gmail|outlook|hotmail|icloud|yahoo|live|protonmail)\.com$/i.test(host))return;
+  const key=words.join('').toLowerCase();
+  const automated=/^(no[._-]?reply|alerts?|news(letter)?|updates?|notifications?|marketing|offers?|deals|orders?|rewards|support|info|sales|billing|team|hello|contact|promotions|receipts?)([.+_-]|$)/i.test(local);
+  if(!automated && !host.toLowerCase().split('.').some(part=>part.replaceAll('-','')===key))return;
+  return words.slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase();
+}
+// Spread consecutive companies around the color wheel. 137 and 360 are
+// coprime, so all hues are used before the sequence wraps.
+const mailCompanyHues=new Map();
+function mailCompanyHue(name){
+  const key=name.trim().toLowerCase();
+  if(!mailCompanyHues.has(key)){
+    mailCompanyHues.set(key,(216+137*mailCompanyHues.size)%360);
+  }
+  return mailCompanyHues.get(key);
+}
 function mailProfile(address,name){
-  const domain=address?.match(/@([a-z0-9.-]+)>?$/i)?.[1]?.toLowerCase();
-  const brand=mailBrandDomains.get(domain?.split('.').slice(-2).join('.'));
+  const brand=mailAddressBrand(address) || mailBrandNames.get(name.toLowerCase());
   const profile=element('span',brand ? '' : Array.from(name)[0]?.toUpperCase() || '?','mail-profile');
   profile.setAttribute('aria-hidden','true');
   if(brand)profile.dataset.brand=brand;
+  else{
+    const initials=mailCompanyInitials(address,name);
+    if(initials){
+      profile.dataset.tone=mailCompanyHue(name);
+      profile.style.setProperty('--company-hue',profile.dataset.tone);
+      profile.textContent=initials;
+    }
+  }
   return profile;
 }
 
@@ -721,6 +788,10 @@ function mailSenderLabel(item,message={}) {
   const raw=(item.from || message.details?.from || message.from || '').trim();
   const display=raw.replace(/\s*<[^>]+>.*$/, '').trim();
   let name=(item.fromName?.trim() || display || message.fromName?.trim() || raw).replace(/^"|"$/g,'').trim();
+  // LinkedIn invitation notifications often put the inviter in the display name.
+  if(mailAddressBrand(raw)==='linkedin' && !/^LinkedIn\b/i.test(name) &&
+    (/(?:^|<)(?:invitations?|messages-noreply|notifications?|updates?|jobs?-noreply|news|noreply|no-reply|inmail)@/i.test(raw) ||
+      /\bvia LinkedIn$/i.test(name) || /@(?:[\w.-]+\.)?linkedinmail\.com>?$/i.test(raw)))return 'LinkedIn';
   // A spaced @ separates a sender's name from their organization.
   name=name.replace(/\s+@\s+[^@]+$/u,'');
   if(/^ASOS\s+Sale$/i.test(name))return 'ASOS';
