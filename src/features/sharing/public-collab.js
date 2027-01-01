@@ -1,4 +1,18 @@
 const messagesWorkspaceKey='briq.messages.workspace';
+// Scope the match to one account and workspace. Never send a contact name,
+// email address, or phone number to the avatar-matching endpoint.
+async function mailContactToken(workspace,user,email){
+  if(!email)return '';
+  const bytes=new TextEncoder().encode(JSON.stringify([workspace,user,email.trim().toLowerCase()]));
+  const hash=await crypto.subtle.digest('SHA-256',bytes);
+  return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+async function syncMailMatches(workspace,owner,people,edit=false){
+  const entries=await Promise.all(people.map(async person=>[
+    person.id,await mailContactToken(workspace,owner,person.email)
+  ]));
+  return collabRequest('mail-matches',{workspace},{owner,entries,edit});
+}
 function currentMessagesWorkspace(){
   try{return localStorage.getItem(messagesWorkspaceKey) || 'default';}catch{return 'default';}
 }
@@ -927,6 +941,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       const updated={id:contact.id,name:label,email:email.value.trim().toLowerCase(),phone:phone.value.trim(),workPhone:workPhone.value.trim(),timeZone};
       workspaceStorage.setItem(contactsKey(),JSON.stringify([...savedContacts().filter(person=>person.id!==updated.id),updated]));
       dialog.close();
+      void syncMailMatches(workspaceId,user,[updated],true).catch(errorText);
       activeContact=updated;
       if(room?.kind==='direct' && directContactId(room)===contact.id)open(room);
       else if(listSectionOpen())paintSection();

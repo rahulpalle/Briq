@@ -779,27 +779,75 @@ function mailProfileEmail(address){
 }
 
 // Resolve the same directory and personal contacts as Messages without blocking Mail.
-async function mailContactEmails(){
+async function mailContactEmails(root){
   const workspace=currentMessagesWorkspace();
   const session=await collabRequest('session',{workspace});
-  const emails=new Set();
-  if(!session.user)return emails;
+  const user=session.user;
+  if(!user)return new Set();
   const id=session.workspace || workspace;
-  const key='briq.messageContacts.'+JSON.stringify([id,session.user]);
-  const people=new Map();
-  try{
-    const directory=await collabRequest('directory',{workspace:id});
-    for(const person of directory.members || [])people.set(person.id,person);
-  }catch{} // Saved contacts still work when the directory is unavailable.
-  for(const person of JSON.parse(workspaceStorage.getItem(key) || '[]')){
-    people.set(person.id,{...people.get(person.id),...person});
+  const key='briq.messageContacts.'+JSON.stringify([id,user]);
+  const tokens=new Map();
+  let synced=new Map(),members=[],generation=0;
+  function savedContacts(){
+    try{
+      const saved=JSON.parse(workspaceStorage.getItem(key) || '[]');
+      if(Array.isArray(saved))return saved.filter(person=>person?.id);
+    }catch{}
+    return [];
   }
-  for(const person of people.values()){
-    const email=mailProfileEmail(person.email);
-    if(email)emails.add(email);
+  async function refresh(localOnly=false){
+    const request=++generation;
+    const [directory,remote]=await Promise.all([
+      collabRequest('directory',{workspace:id}).catch(()=>null),
+      localOnly?null:collabRequest('mail-matches',{workspace:id}).catch(()=>null)
+    ]);
+    if(request!==generation)return root.mailContacts || new Set();
+    const saved=savedContacts();
+    if(directory?.members)members=directory.members;
+    const matches=new Map(remote?.entries || synced);
+    if(localOnly)for(const person of saved)matches.delete(person.id);
+    if(remote?.entries){
+      const missing=saved.filter(person=>person.email && !matches.has(person.id));
+      if(missing.length){
+        const result=await syncMailMatches(id,user,missing).catch(()=>null);
+        for(const [personId,token] of result?.entries || [])matches.set(personId,token);
+      }
+    }
+    const people=new Map(members.map(person=>[person.id,person.email]));
+    for(const person of saved)people.set(person.id,person.email);
+    for(const personId of matches.keys())people.delete(personId);
+    const emails=new Set([...people.values()].map(mailProfileEmail).filter(Boolean));
+    const remoteTokens=new Set([...matches.values()].filter(Boolean));
+    const contacts={async has(email){
+      if(emails.has(email))return true;
+      if(!remoteTokens.size)return false;
+      if(!tokens.has(email))tokens.set(email,mailContactToken(id,user,email).catch(()=>null));
+      return remoteTokens.has(await tokens.get(email));
+    }};
+    if(generation===request){
+      if(remote?.entries)synced=matches;
+      root.mailContacts=contacts;
+      for(const avatar of root.querySelectorAll('.mail-profile'))avatar.updateContactTone?.(contacts);
+    }
+    return contacts;
   }
-  return emails;
+  root.refreshMailContacts=changedKey=>{
+    if(changedKey && changedKey!==key)return;
+    void refresh(Boolean(changedKey)).catch(()=>{});
+  };
+  return refresh();
 }
+
+// Refresh only mounted avatars. Never remount the message or discard drafts.
+function refreshMailAvatars(key){
+  for(const root of document.querySelectorAll('.comm-connected-mail'))root.refreshMailContacts?.(key);
+}
+window.addEventListener('storage',event=>{
+  if(event.key?.startsWith('briq.messageContacts.'))refreshMailAvatars(event.key);
+});
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)refreshMailAvatars();
+});
 
 function mailProfileHue(email,name){
   const host=email.split('@')[1];
@@ -822,15 +870,26 @@ function mailProfile(address,name,contacts){
     return profile;
   }
   const email=mailProfileEmail(address);
-  profile.dataset.tone=mailProfileHue(email,name);
-  profile.style.setProperty('--company-hue',profile.dataset.tone);
-  if(company)profile.textContent=company.initials;
-  else if(email && contacts)contacts.then(saved=>{
-    if(saved.has(email)){
+  const hue=mailProfileHue(email,name);
+  let version=0;
+  async function setTone(saved){
+    const request=++version;
+    const contact=saved && await saved.has(email);
+    if(request!==version)return;
+    if(contact){
       delete profile.dataset.tone;
       profile.style.removeProperty('--company-hue');
+    }else{
+      profile.dataset.tone=hue;
+      profile.style.setProperty('--company-hue',hue);
     }
-  });
+  }
+  setTone();
+  if(company)profile.textContent=company.initials;
+  else if(email && contacts){
+    profile.updateContactTone=setTone;
+    contacts().then(setTone);
+  }
   return profile;
 }
 
@@ -1079,7 +1138,8 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     ? account.provider===provider && (!connection || account.connectionId===connection)
     : mailAccountFilter.size ? mailAccountFilter.has(mailboxKey(account)) : !hiddenMailProviders.has(account.provider)));
 
-  const contacts=sources.length && !directory ? mailContactEmails().catch(()=>new Set()) : null;
+  const initialContacts=sources.length && !directory ? mailContactEmails(root).catch(()=>new Set()) : null;
+  const contacts=initialContacts && (()=>root.mailContacts?Promise.resolve(root.mailContacts):initialContacts);
   const tools = element('div', '', 'comm-tools');
   const display = element('div', '', 'comm-display');
   const folders = accountSelect('Mail folder', provider ? mailFolders : {...mailFolders, inbox:'All inboxes'}, folder, value => openMailFolder(value, provider));
