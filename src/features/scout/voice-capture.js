@@ -149,9 +149,17 @@ class ScoutCapture extends AudioWorkletProcessor {
     // relaxing the peak check. This is independent of the command spoken.
     const softVoice=this.noise>.004 && this.quiet<.012 && this.peak>this.quiet*2.2 &&
       this.voiced>=sampleRate*.032 && this.edgeMax>this.edgeMin*2.2
+    // An abrupt broadband impact can briefly look periodic. Ask for one
+    // extra voiced frame on very sharp transients. A sustained, quiet vowel
+    // with changing energy is useful even if it never reaches the peak gate.
+    const impact=this.edgeMax>=.20 && this.voiced<sampleRate*.024
+    const quietVowel=this.noise>.004 && this.quiet<.012 && this.peak>2*this.quiet &&
+      this.edgeMax<.014 && this.edgeMax>=this.edgeMin*1.65 &&
+      this.hot>=sampleRate*.064 && this.voiced>=sampleRate*.056
     const minimum=shortCommand ? .040 : overSpeech && !lowFloor ? .072 : .056
-    if(!this.started && loud && speechLike && this.hot>=sampleRate*minimum && voiced &&
-       (softVoice || this.peak>this.quiet*2.8 || this.strong>=sampleRate*.048)){
+    const distinct=speechLike && this.hot>=sampleRate*minimum && voiced &&
+      (softVoice || this.peak>this.quiet*2.8 || this.strong>=sampleRate*.048)
+    if(!this.started && loud && !impact && (quietVowel || distinct)){
       this.started=true
       this.port.postMessage({type:'start'})
     }

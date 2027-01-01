@@ -63,3 +63,28 @@ python3 "$lab/refit.py" "$run"
 ```
 
 These scripts use the final token features from 27B with a frozen trunk. The residual update changes four columns of the output projection for A–D decisions only. The first experiment chooses a checkpoint on validation before opening the test split. The second uses six training folds grouped by task family, then checks validation. It does not reopen the test split. A candidate with no validation gain, a lost answer or worse log loss fails. Any future trial requires a fresh blind check. Neither script installs a weight update or changes the running model.
+
+## Paired 300-prompt transfer round
+
+Use a new, private output directory with the two pinned GGUF files and Chrome.
+Include any previous prompt banks after the output path to exclude their prompts.
+
+~~~sh
+lab=tools/scout-lab/transfer
+mkdir -m 700 "$run"
+node "$lab/round.cjs" "$run/trial.json" "$prior/trial.json"
+export SCOUT_BASE_GGUF="$model9" SCOUT_NEXT_GGUF="$model27"
+node "$lab/compare-round.cjs" "$run" --pilot
+node "$lab/compare-round.cjs" "$run"
+node "$lab/compare-round.cjs" "$run" --report
+~~~
+
+Each block includes all 12 categories. The first block checks the pipeline.
+The full round uses synthesized variations of task families. It measures Scout
+with its shared tools and local models, including deterministic answers. It
+does not measure raw model quality, live speech recognition or public rankings.
+The report compares paired results and never promotes a model. Repeating the
+run command resumes the same bank. Keep each run on a fixed code revision.
+After changing the app, create a new directory and exclude previous prompts.
+The optional margin.py experiment takes a cached training directory and a
+fresh output directory. It never loads the transfer round or alters the model.

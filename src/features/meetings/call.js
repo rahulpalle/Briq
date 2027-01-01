@@ -3097,4 +3097,5 @@ if(document.querySelector('meta[name="briq-meeting-origin"]')){
     }).catch(()=>{});
 }
 
-scoutMath.bindComposer(document.getElementById('message'));
+scoutMath.bindComposer(byId('message'),(field,chunk)=>
+  !!field._scoutMention||!!meetingScoutParts(field.value)||!!meetingScoutParts(chunk));

@@ -78,6 +78,8 @@ test('only standalone binary questions with an explicit response format constrai
     const {sent,body}=await classify(q+' Reply yes or no.','No',[],profile);
     assert.equal(sent.grammar,'root ::= "Yes" | "No"');
     assert.equal(body.text.toLowerCase(),'no');
+    const compact=await classify('A ride is open if and only if there are four people. Three arrived. Open? Yes or no.','No',[],profile);
+    assert.equal(compact.sent.grammar,sent.grammar);
     for(const prompt of [q,q+' Reply yes or no and explain.',q+' Reply yes or no or unknown.',
       'If unsure, ask. '+q+' Reply yes or no.',q+' Reply in uppercase.',
       'Has my order arrived? Answer yes or no.','I have no notes. Was my file shared? Answer yes or no.']){

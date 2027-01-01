@@ -30,7 +30,12 @@ async function run(bank,output){
         reply=meetingCalculation(input)??await ask({question:input,spoken:true,signal:AbortSignal.timeout(meetingAnswerTimeoutMs)});
       }else reply=await turn(page,input,mode==='call-transcript',{requireReply:true});
       if(!reply?.trim())error='blank';
-    }catch(e){error=e.name==='TimeoutError'?'timeout':'turn failed';}
+    }catch(e){
+      // A crashed browser cannot grade subsequent turns. Stop and resume
+      // from the last recorded turn, without dropping real model timeouts.
+      if(page?.isClosed()||/Target .*closed|browser has been closed|[Pp]age crashed/i.test(e.message))throw e;
+      error=e.name==='TimeoutError'?'timeout':'turn failed';
+    }
     const pass=item.science!==undefined ? !error&&require('./science.cjs').gradeScience(reply,item.science)
       : item.manual?null:!error&&grade(reply,target);
     const record={i,id,inputHash:item.id,mode,pass,error,elapsed:Date.now()-start,answer:digest(reply||''),profile:process.env.SCOUT_LOCAL_PROFILE};

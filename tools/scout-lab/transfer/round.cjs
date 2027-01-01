@@ -47,12 +47,18 @@ function round(seed,excluded=[],size=300){
   }
   for(let index=0;index<size;index++){
     const pending=new Set(groups);
-    const source=[fresh,()=>sample(rand(2**32)),()=>holdout(rand(2**32))][index%3];
+    // Draw each subject independently so nearby prompts never imply an
+    // answer key. Rotate all three sources within every balanced block.
+    const queue=shuffle(groups.slice());
+    const sources=[fresh,()=>sample(rand(2**32)),()=>holdout(rand(2**32))];
     for(let tries=0;pending.size;tries++){
       assert(tries<100,'Insufficient fresh prompts');
-      for(const row of shuffle(tries>=8?fresh():source())){
-        if(!pending.has(row.group)||seen.has(row.id))continue;
-        pending.delete(row.group);
+      for(const group of queue){
+        if(!pending.has(group))continue;
+        const source=tries>=8?fresh:sources[(index+groups.indexOf(group))%3];
+        const row=shuffle(source()).find(item=>item.group===group&&!seen.has(item.id));
+        if(!row)continue;
+        pending.delete(group);
         seen.add(row.id);
         rows.push({...row,i:rows.length});
       }

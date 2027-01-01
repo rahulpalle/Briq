@@ -134,20 +134,24 @@ const scoutMath=(()=>{
     }
     return out+text.slice(pos);
   }
-  function bindComposer(field){
+  function bindComposer(field,enabled=()=>true){
     if(!field||field.dataset.mathInput)return;
     field.dataset.mathInput='true';
     let editing=false;
     function insert(event,chunk,paste){
       if(editing||event.defaultPrevented||event.isComposing||!event.cancelable||!chunk)return;
       const {selectionStart:start,selectionEnd:end,value}=field;
-      if(start==null||value.length+chunk.length>64000||document.activeElement!==field)return;
+      if(start==null||value.length+chunk.length>64000||document.activeElement!==field||!enabled(field,chunk))return;
       const before=value.slice(0,start),after=value.slice(end);
       const candidate=before+chunk;
       // Do not rewrite old prompts, programmatic drafts or text beyond the caret.
-      if(!paste&&(!/[)\]}\d$]$/.test(chunk)||!/[\\^$]|sqrt\(/.test(candidate.slice(-2048))))return;
       if(!paste&&/^\d/.test(after))return;
-      const formatted=compose(candidate);
+      // Delay the ambiguous first digit of x^1/2. Continue a multi-digit
+      // exponent without leaving a baseline digit after a superscript.
+      if(!paste&&/\^1$/.test(candidate))return;
+      const exponent=!paste&&/^[0-9]$/.test(chunk)&&/[⁰¹²³⁴⁵⁶⁷⁸⁹]$/.test(before);
+      if(!paste&&!exponent&&(!/[)\]}\d$]$/.test(chunk)||!/[\\^$]|sqrt\(/.test(candidate.slice(-2048))))return;
+      const formatted=exponent?before+script(chunk,supers):compose(candidate);
       if(formatted===candidate||field.maxLength>=0&&formatted.length+after.length>field.maxLength)return;
       let same=0;
       while(same<start&&formatted[same]===before[same])same++;

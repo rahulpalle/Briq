@@ -427,9 +427,10 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
       // Restrict an explicit yes/no answer only for a self-contained
       // question with supplied premises. Leave room to ask for missing data.
       const binary=!previous.length && !labels.length && !format &&
-        /[.!]\s+(?:does|do|can|could|may|is|are|has|have|will|would|must)\b/i.test(prompt) &&
+        (/[.!]\s+(?:does|do|can|could|may|is|are|has|have|will|would|must)\b/i.test(prompt) ||
+          /\bif and only if\b.+[.!]\s+[a-z]{2,20}\?/i.test(prompt)) &&
         /\b(?:all|no|only|every|none|always|never|under (?:this|that) rule|necessarily|it follow(?:s)?)\b/i.test(prompt) &&
-        /\?\s+(?:reply|answer|respond)(?: only)?(?: with)? yes or no(?: only)?[.!]?$/i.test(prompt) &&
+        /\?\s+(?:(?:reply|answer|respond)(?: only)?(?: with)? )?yes or no(?: only)?[.!]?$/i.test(prompt) &&
         !/\b(?:explain|justify|why|proof|reason|unknown|unsure|uncertain|maybe|if unclear|lowercase|uppercase|json|quote|transcript|my|your|file|account|send|publish|delete|transfer|diagnosis|medication|prescription|dose|symptoms|investment|unclear|insufficient)\b/i.test(prompt);
       const grammar=binary?'root ::= "Yes" | "No"':tokenChoice?'root ::= ['+labels.join('')+']':names?'root ::= '+names.map(s=>JSON.stringify(s)).join(' | '):choice?'root ::= "(" ['+labels.join('')+'] ")"':undefined;
       // A negative formatting instruction such as “no explanation” must
