@@ -104,6 +104,7 @@ const sources = new Map([
   ['scout-editors.js', 'src/features/scout/scout-editors.js'],
   ['scout-file-edit.js', 'src/features/scout/scout-file-edit.js'],
   ['scout-finance.js', 'src/features/scout/scout-finance.js'],
+  ['scout-visuals.js', 'src/features/scout/scout-visuals.js'],
   ['scout-inline.js', 'src/features/scout/scout-inline.js'],
   ['scout-passage-model.js', 'src/features/scout/scout-passage-model.js'],
   ['scout-evidence.js', 'src/features/scout/scout-evidence.js'],

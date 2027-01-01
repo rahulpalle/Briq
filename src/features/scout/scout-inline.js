@@ -70,7 +70,8 @@ const scoutInline=(()=>{
       /\b(?:live|current|today|now|latest|recent|real[ -]?time|web|online)\b/i.test(prompt) &&
       !/\b(?:mock|demo|sample|example|simulated|hypothetical|fictional|my data|using these|from this)\b/i.test(prompt);
   }
-  function callIntent(prompt){
+  function callIntent(prompt,live){
+    if(live?.visual)return 'answer';
     const format=callFormat(prompt);
     return format==='watchlist'?'table':isData(format)?format:format?'answer':intent(prompt);
   }

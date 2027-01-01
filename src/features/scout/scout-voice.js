@@ -411,7 +411,7 @@ window.installScoutVoice=function(logo){
   }
   function answer(c,reply){
     if(c!==active)return
-    const body=scoutInline.callText(reply).replace(/\*\*([^*]+)\*\*/g,'$1')
+    const body=(reply.presentation?.speech || scoutInline.callText(reply)).replace(/\*\*([^*]+)\*\*/g,'$1')
     const {decision,parked,away}=c.chat.status()
     if(c.outside || c.recording || c.pending || (decision && !parked) || away){
       c.deferred.push(reply)

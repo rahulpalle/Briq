@@ -208,7 +208,7 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
         // Opening the picker never sends a search or overwrites typed text.
         document.body.classList.add('scout-result-pane');
         const start=node('section','scout-result-start');
-        const ask=button(name==='Web'?'Search the web':name==='Dashboard'?'Build a dashboard':'Choose stocks',()=>{
+        const ask=button(window.frameElement.scoutDismiss?'Ask for a visual':name==='Web'?'Search the web':name==='Dashboard'?'Build a dashboard':'Choose stocks',()=>{
           const call=window.frameElement?.closest('#scout-voice');
           if(!call?.open)return;
           const form=call.querySelector('footer form');
@@ -348,6 +348,7 @@ function installCallFiles(name,strip){
     sequence++;
     clearTimeout(refreshTimer);
     output?.scoutGridSize?.disconnect();
+    output?.disposeVisual?.();
     output?.remove();
     output=null;
     strip.querySelector('.scout-output-tools')?.remove();
@@ -472,6 +473,8 @@ function installCallFiles(name,strip){
         if(preview.note)panel.append(element('p',preview.note));
         if(!panel.childElementCount)panel.append(element('p','No results.'));
       }
+    }else if(data.visual){
+      panel.dataset.reply=data.id;
     }else if(data.inline){
       const {text,kind,preview,sources}=data.inline;
       function renderData(markdown){
@@ -527,7 +530,7 @@ function installCallFiles(name,strip){
     if(!available())return;
     if(scoutEditorHere() && !closeEditor())return;
     close();
-    if(!panel.childElementCount){
+    if(!panel.childElementCount && !data.visual){
       if(file)openWorkspaceFile(file,false,{nativeFileTab:true});
       return strip;
     }
@@ -536,19 +539,29 @@ function installCallFiles(name,strip){
       panel.dataset.fileId=file.id;
       panel.scoutSource=file;
     }
-    const title=file?.name || data.preview?.title || data.inline?.title;
+    if(data.visual){
+      const frame=window.frameElement;
+      frame.title=data.visual.name+' in Scout call';
+      strip.querySelector('.pane-name').textContent=data.visual.name;
+    }
+    const title=file?.name || data.preview?.title || data.inline?.title || data.visual?.title;
     panel.ariaLabel=title || name+' preview';
-    tools(title || 'Preview',name==='Plugins'?()=>window.scoutOpenPlugin():showLibrary,file && (()=>{
+    tools(title || 'Preview',name==='Plugins'?()=>window.scoutOpenPlugin():window.frameElement.scoutDismiss || showLibrary,file && (()=>{
       const latest=scoutStoredFile(file.id);
       if(latest && safeToSwitch()){
         close();
         openWorkspaceFile(latest,false,{nativeFileTab:true});
       }
     }));
+    if(data.visual){
+      panel.disposeVisual=scoutVisuals.render(panel,data.visual,data.clock);
+      const links=scoutInline.callSources(data.sources);
+      if(links.childElementCount)panel.append(links);
+    }
     document.body.append(panel);
     const selected=panel.querySelector('[aria-selected=true]');
     selected?.scrollIntoView({block:'nearest',inline:'nearest'});
-    return selected || panel.querySelector('.scout-data-title,td') || strip;
+    return panel.querySelector('[data-focus]') || selected || panel.querySelector('.scout-data-title,td') || strip;
   };
   const editor=document.getElementById('editor');
   // The standard file path is hidden in a call. Keep its native Back action

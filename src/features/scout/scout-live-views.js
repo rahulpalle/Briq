@@ -231,7 +231,7 @@ const scoutLiveViews=(()=>{
     const frames=new Map();
     let active=[],recent=[],previous=[],displayed=[],promoted,suspended=false;
     let expanded;
-    const fileViews=new Set(['Docs','Sheets','Charts','Slides','Notes','Snippets','Forms','PDFs','Drawings','Databases']);
+    const fileViews=new Set([...scoutVisuals.slots,'Docs','Sheets','Charts','Slides','Notes','Snippets','Forms','PDFs','Drawings','Databases']);
     // Expansion is a presentation change. Never rebuild the layout, unload
     // another editor, or change the user's previous-layout history.
     function exitFile(){
@@ -257,6 +257,39 @@ const scoutLiveViews=(()=>{
       if(expanded.origin!=='Fullscreen')showFileMode('Fullscreen');
       resize();
     }
+    const visual=name=>scoutVisuals.slots.includes(name);
+    // Keep only the current set of visual results. A user can bring back a
+    // removed panel or replace an app from Manage views without asking again.
+    let visuals=new Map();
+    const label=name=>visuals.get(name)?.visual.name || name;
+    function paint(name,frame){
+      const data=visuals.get(name),win=frame.contentWindow;
+      if(!data || frame.hidden || !win?.scoutShowOutput || frame.painting===data ||
+          frame.contentDocument.querySelector('.scout-visual')?.dataset.reply===data.id)return;
+      const valid=()=>!signal.aborted && !suspended && visuals.get(name)===data &&
+        frames.get(name)===frame && frame.contentWindow===win && !frame.hidden;
+      frame.painting=data;
+      win.scoutShowOutput(data,valid).then(anchor=>{
+        if(anchor && valid())data.ready(anchor,frame);
+      }).catch(()=>{}).finally(()=>{if(frame.painting===data)delete frame.painting;});
+    }
+    function present({id,presentation:{panels},webCitations},ready){
+      const native=active.filter(v=>!visual(v));
+      const clock=panels[0].fall && scoutVisuals.clock(panels[0].fall);
+      const next=new Map(panels.map((visual,i)=>[scoutVisuals.slots[i],{visual,id,clock,sources:webCitations,ready}]));
+      const available=[...next.keys()].slice(0,limit-native.length);
+      const old=visuals;
+      visuals=next;
+      const error=available.length && apply({views:[...native,...available]});
+      if(error){visuals=old;return error;}
+      old.values().next().value?.clock?.stop();
+      const keep=name=>!visual(name) || next.has(name);
+      previous=previous.filter(keep);
+      recent=recent.filter(keep);
+      for(const name of old.keys())if(!next.has(name) && frames.has(name))remove(name);
+      if(!available.length)return 'All four views are in use. Choose a visual in Manage views to replace one.';
+    }
+    const menuIcon=name=>viewIcon(visual(name)?'Dashboard':name);
     const header=dialog.querySelector('header');
     const options=dialog.querySelector('.voice-options');
     const modes=dialog.querySelector('#voice-views');
@@ -295,7 +328,7 @@ const scoutLiveViews=(()=>{
       const title=document.createElement('div');
       title.className='live-picker-title';
       const heading=document.createElement('strong');
-      heading.textContent=replacing?'Replace a view with '+replacing:'Manage views';
+      heading.textContent=replacing?'Replace a view with '+label(replacing):'Manage views';
       const dismiss=document.createElement('button');
       dismiss.type='button';
       dismiss.ariaLabel='Close Manage views';
@@ -312,8 +345,8 @@ const scoutLiveViews=(()=>{
       };
       if(replacing){
         for(const name of active){
-          const action=row('Replace '+name,{views:active.map(v=>v===name?replacing:v),drop:[name]});
-          action.prepend(viewIcon(name));
+          const action=row('Replace '+label(name),{views:active.map(v=>v===name?replacing:v),drop:[name]});
+          action.prepend(menuIcon(name));
           panel.append(action);
         }
         const cancel=row('Cancel',null);
@@ -332,33 +365,33 @@ const scoutLiveViews=(()=>{
       };
       panel.append(filter);
       for(const name of displayed){
-        if(!returnControl(name))continue;
+        if(visual(name) || !returnControl(name))continue;
         const action=row('Back to '+(name==='Mail'?'email list':name==='Messages'?'conversations':name),null);
         action.prepend(outlineIcon('previous'));
         action.onclick=()=>{toggle(false);options.focus();back(name);};
         panel.append(action);
       }
-      for(const name of [...active,...choices.filter(p=>!active.includes(p))]){
+      for(const name of [...active,...[...visuals.keys(),...choices].filter(p=>!active.includes(p))]){
         const group=document.createElement('div');
         group.className='live-choice';
-        group.dataset.terms=[name.toLowerCase(),...[...destinations].filter(([,v])=>v===name).map(([key])=>key)].join(' ');
+        group.dataset.terms=[label(name).toLowerCase(),name.toLowerCase(),...[...destinations].filter(([,v])=>v===name).map(([key])=>key)].join(' ');
         const selected=active.includes(name);
         const action=selected?{views:active.filter(p=>p!==name),drop:[name]}:{views:[...active,name]};
-        const main=row(name,selected?{views:[name,...active.filter(p=>p!==name)]}:action);
-        main.prepend(viewIcon(name));
-        if(selected)main.title='Move '+name+' first';
+        const main=row(label(name),selected?{views:[name,...active.filter(p=>p!==name)]}:action);
+        main.prepend(menuIcon(name));
+        if(selected)main.title='Move '+label(name)+' first';
         const control=row('',action);
-        control.ariaLabel=control.title=(selected?'Remove ':'Add ')+name;
+        control.ariaLabel=control.title=(selected?'Remove ':'Add ')+label(name);
         control.setAttribute('aria-pressed',String(selected));
         control.append(document.createElement('span'));
         if(!selected && active.length>=limit){
           main.onclick=control.onclick=()=>toggle(true,name);
-          control.ariaLabel=control.title='Replace a view with '+name;
+          control.ariaLabel=control.title='Replace a view with '+label(name);
         }
         group.append(main,control);
         panel.append(group);
       }
-      if(active.length>1)panel.append(row('Only '+active[0],{views:[active[0]]}));
+      if(active.length>1)panel.append(row('Only '+label(active[0]),{views:[active[0]]}));
       if(previous.length)panel.append(row('Previous layout',{views:previous}));
       panel.scrollTop=0;
       dismiss.focus({preventScroll:true});
@@ -411,6 +444,7 @@ const scoutLiveViews=(()=>{
         f.hidden=slot<0;
         f.inert=slot<0;
         if(returning)f.contentWindow?.scoutRefreshPreview?.();
+        if(slot>=0 && visual(name))paint(name,f);
         f.style.order=String(slot);
         f.dataset.slot=String(slot+1);
         // The tall pane in a three-way split cannot infer the height of
@@ -439,7 +473,11 @@ const scoutLiveViews=(()=>{
       frame.dataset.scoutView=name;
       if(widgets.includes(name))frame.dataset.scoutWidget=name;
       if(templates[name])frame.scoutTemplate=templates[name];
-      const params={...(pages[name] || extras[name])};
+      if(visual(name)){
+        frame.scoutTemplate='Explain visually ';
+        frame.scoutDismiss=()=>change({views:active.filter(v=>v!==name),drop:[name]});
+      }
+      const params={...(pages[name] || extras[name] || {view:'Docs'})};
       if(name==='Mail' || name==='Drafts')frame.dataset.scoutMail='';
       if(name==='Mail'){
         Object.assign(params,{mailFolder:initial?.folder || 'inbox',mailAccount:initial?.provider || '',mailConnection:initial?.connectionId || ''});
@@ -469,6 +507,7 @@ const scoutLiveViews=(()=>{
           doc.addEventListener(type,event=>{toggle(false);interact(name,event);},{capture:true,passive:true});
         }
         win.installScoutPane?.(name);
+        if(visual(name))paint(name,frame);
       };
       frame.addEventListener('load',frame.scoutPaneReady);
       frame.src=workspaceRoute.hrefFromParams(params);
@@ -476,6 +515,7 @@ const scoutLiveViews=(()=>{
       surface.insertBefore(frame,pointer);
     }
     function protectedPage(frame){
+      if(frame.scoutDismiss)return false;
       const doc=frame.contentDocument;
       const editor=doc?.defaultView?.scoutEditorHere?.();
       return editor?.dirty?.() || editor?.busy?.() || editor?.isNew?.() ||
@@ -483,6 +523,7 @@ const scoutLiveViews=(()=>{
         doc?.activeElement?.matches('input:not([type=search]),textarea');
     }
     function remove(key){
+      frames.get(key)?.contentDocument?.querySelector('.scout-visual')?.disposeVisual?.();
       frames.get(key)?.remove();
       frames.delete(key);
       discarded(key);
@@ -500,14 +541,14 @@ const scoutLiveViews=(()=>{
       dialog.removeAttribute('data-live-mail');
       for(const [key,f] of frames)if(discard || !protectedPage(f))remove(key);
       if(!frames.size)surface.remove();
-      if(discard){recent=[];previous=[];}
+      if(discard){recent=[];previous=[];visuals.values().next().value?.clock?.stop();visuals.clear();}
       else if(active.length)previous=active;
       active=[];displayed=[];
     }
     function apply({views,drop=[],notice},initial){
       if(!panel.hidden)toggle(false);
       if(notice)return notice;
-      if(views.length>limit || !views.every(v=>choices.includes(v)) || new Set(views).size!==views.length)return capacity;
+      if(views.length>limit || !views.every(v=>choices.includes(v) || visual(v)) || new Set(views).size!==views.length)return capacity;
       if(!views.length){clear(false);return '';}
       // Reject the whole change before evicting anything if it would destroy
       // a dialog or editor. A hidden editor uses one of the four frame slots.
@@ -526,7 +567,7 @@ const scoutLiveViews=(()=>{
       surface.hidden=false;
       if(!surface.isConnected){surface.append(pointer);stage.prepend(surface);}
       if(!closeButton.isConnected)header.append(closeButton);
-      closeButton.ariaLabel=closeButton.title=active.length===1?'Close '+active[0]:'Close all views';
+      closeButton.ariaLabel=closeButton.title=active.length===1?'Close '+label(active[0]):'Close all views';
       surface.ariaLabel=views.join(', ');
       dialog.dataset.liveMail='';
       for(const name of needed)mount(name,initial);
@@ -564,11 +605,21 @@ const scoutLiveViews=(()=>{
       if(!displayed.includes(name)){promoted=name;resize();}
       return displayed.includes(name);
     }
-    return {back,clear,apply,ensureMail,suspend,resume,reveal,resize,exitFile,restoreFile,
+    return {back,clear,apply,present,ensureMail,suspend,resume,reveal,resize,exitFile,restoreFile,
       get active(){return active.slice();},get displayed(){return suspended?[]:displayed.slice();},
       get suspended(){return suspended;},frame:name=>frames.get(name),get mail(){return frames.get('Mail');},
       visible:name=>!suspended && displayed.includes(name),get open(){return active.length>0;},
-      parse:text=>plan(text,active,recent,previous)};
+      parse:text=>{
+        // Only treat a generated heading as a target in a layout command.
+        // It is a label, never a route or an instruction.
+        const cmd=/^(?:please )?(remove|close|hide|show only|keep only|focus on|just show|only show) (?:the )?(.+?)(?: (?:pane|view|screen))?[.?!]*$/i.exec(text.trim());
+        if(cmd){
+          const matches=[...visuals.keys()].filter(v=>label(v).toLowerCase()===cmd[2].toLowerCase());
+          if(matches.length===1)return /^(remove|close|hide)$/i.test(cmd[1])?
+            {views:active.filter(v=>v!==matches[0]),drop:matches}:{views:matches};
+        }
+        return plan(text,active,recent,previous);
+      }};
   }
   return {plan,create,names:names.slice(),choices:choices.slice(),identify:word=>destinations.get(word.toLowerCase()),
     params:name=>choices.includes(name)?{...(pages[name] || extras[name])}:null};

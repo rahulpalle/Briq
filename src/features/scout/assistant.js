@@ -2076,8 +2076,8 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       // Web search receives only its public query and a fixed format hint,
       // never the private conversation or workspace context.
       if(request.submission?.voice?.live && !selection && !artifactType && !digest)
-        payload.callFormat=scoutInline.callFormat(question);
-      if(!digest && !selection && !webQuery && !readWeb && (briefing || !allowActions &&
+        payload.callFormat=request.submission.voice.live.visual?'visual':scoutInline.callFormat(question);
+      if(payload.callFormat!=='visual' && !digest && !selection && !webQuery && !readWeb && (briefing || !allowActions &&
           !artifactType && (!request.inlineKind || request.inlineKind==='answer')))payload.previewText=true;
       let bytes=new Blob([JSON.stringify(payload)]).size;
       while(bytes>512000 && payload.messages.length>1+(payload.steerCount || 0)){
@@ -2206,7 +2206,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         request.run.steering=false;
         request.run.evidence=false;
       }
-      request.inlineKind=selection?null:request.submission?.voice?.live?scoutInline.callIntent(question):scoutInline.intent(question);
+      request.inlineKind=selection?null:request.submission?.voice?.live?scoutInline.callIntent(question,request.submission.voice.live):scoutInline.intent(question);
       allowActions=assistantActionsEnabled() && !request.inlineKind;
       artifactType=request.inlineKind?null:assistantArtifactType(question);
       scoutEndCheckpoint(request);
@@ -3200,8 +3200,13 @@ function createScoutVoiceSession(signal,onReply,onPreview){
       await sendAssistantMessage(entry.prompt,entry);
       if(signal.aborted || entry.voice.cancelled)return;
       promptId=entry.voice.promptId;
-      const reply=promptId && assistantConversation(id)?.content.findLast(m=>m.replyTo===promptId);
-      if(here() && reply)entry.voice.live?.step('reply',reply);
+      let reply=promptId && assistantConversation(id)?.content.findLast(m=>m.replyTo===promptId);
+      const live=entry.voice.live;
+      if(reply && live?.visual && !reply.retryable && !reply.generatedMedia && !reply.changes?.length && !reply.links?.length && !reply.deliveries?.length){
+        const presentation=live.presentation || scoutVisuals.prepare(entry.prompt,scoutInline.callText(reply));
+        if(presentation.panels && (!live.presentation || presentation.text===reply.text))reply={...reply,presentation};
+      }
+      if(here() && reply)live?.step('reply',reply);
       if(here())onReply((reply && entry.voice.mailDraft?.(reply)) || reply || {text:$('assistant-status').textContent || 'Check the chat for the status of this request.'});
     }catch{
       if(!signal.aborted)onReply({text:'I couldn’t finish that request. Please try again.'});
@@ -3546,7 +3551,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     }
   }
   const inlineKind=!useSelection && !resume && !guided ?
-    (submission.voice?.live?scoutInline.callIntent(prompt):scoutInline.intent(prompt)):null;
+    (submission.voice?.live?scoutInline.callIntent(prompt,submission.voice.live):scoutInline.intent(prompt)):null;
   let artifactType = inlineKind?null:assistantArtifactType(prompt);
   const sampleFinancialDashboard = !inlineKind && model==='local' && !useSelection && !attached.length &&
     /^(?:(?:please|(?:can|could|would) (?:you|u)|help me)\s+)*(?:build|create|make|generate)(?: me)? (?:an? )?(?:(?:entire|full|complete) )?(?:mock|sample|demo) (?:financial|finance) dash?b(?:oa|ao)rd\b/i.test(prompt.replace(/\s+/g,' '));
@@ -3651,7 +3656,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true,localExchange:readingMode}))throw Error('Could not save the reply.');
       return;
     }
-    const media=!guided && !useSelection && !attached.length && !unfinished && !resume && scoutMedia.intent(fullPrompt);
+    const media=!submission.voice?.live?.visual && !guided && !useSelection && !attached.length && !unfinished && !resume && scoutMedia.intent(fullPrompt);
     if(media){
       setAssistantProgress(request,media.video?'Rendering video':'Drawing image');
       const output=media.provider?await scoutMedia.renderProvider(media,request):await scoutMedia.generate(media,model,request.signal);
@@ -4239,6 +4244,14 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       request.awaitingReply=false;
     }
     const latest = assistantConversation(id);
+    const live=submission.voice?.live;
+    if(live?.visual && inlineKind==='answer' && !artifact && !actions && typeof reply==='string'){
+      const content=scoutInline.callText({text:reply,webCitations:request.webCitations});
+      live.presentation=scoutVisuals.prepare(prompt,content);
+      reply=live.presentation.text;
+      // Marker positions in the transport JSON aren't valid in the readable transcript.
+      if(request.webCitations?.length)request.webCitations=request.webCitations.map(({url,title})=>({url,title,after:reply.length}));
+    }
     if (latest && !writeAssistantMessage(latest,'assistant',reply,{...(request.localQuestion?{localExchange:readingMode}:{}),inlineKind:request.inlineKind || undefined,links:artifact?[{id:artifact.id,name:artifact.name}]:taskLinks,
       edits:artifact?[{after:scoutStoredFile(artifact.id) || artifact}]:[],finalAnswer:!artifact,appTarget:request.appTarget,notificationTarget:request.notificationTarget,
       ...(request.webCitations?{webCitations:request.webCitations}:{})})) throw Error('Could not save the reply.');

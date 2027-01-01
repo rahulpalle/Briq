@@ -322,7 +322,7 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
     const locate=()=>{
       const r=el.getBoundingClientRect();
       const x=Math.max(4,Math.min(owner.clientWidth-72,r.x+Math.min(r.width*.53,375)));
-      const y=Math.max(4,Math.min(owner.clientHeight-43,r.y+Math.min(22,r.height*.58)));
+      const y=Math.max(4,Math.min(owner.clientHeight-43,r.y+Math.min(22,r.height*.58)+(el.hasAttribute('data-focus')?20:0)));
       pointer.style.transform='translate('+(owner.offsetLeft+x)+'px,'+(owner.offsetTop+y)+'px)';
     };
     locate();
@@ -726,7 +726,8 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
     const command=scoutLiveWorkflows.normalize(text,views.displayed);
     const focused=shown() && workflow.focus()==='Mail';
     const requestedLayout=views.parse(command);
-    const presentation=(!requestedLayout?.views || requestedLayout.review) && scoutInline.callFormat(text);
+    const presentation=(!requestedLayout?.views || requestedLayout.review) &&
+      (scoutInline.callFormat(text) || scoutVisuals.requested(text,views.active.some(v=>scoutVisuals.slots.includes(v))));
     const parsed=presentation?null:scoutMailIntent(command,shown());
     // Generic "find" belongs to the focused pane. Never send a second
     // instruction, a pronoun or a CRM lookup as a provider search string.

@@ -679,6 +679,7 @@ const scoutLiveWorkflows=(()=>{
       const stamp=++revision;
       const valid=()=>revision===stamp && !signal.aborted && canRead();
       const request=requestText(input);
+      const visualRequest=!source && scoutVisuals.requested(input,views.active.some(v=>scoutVisuals.slots.includes(v)));
       const selected=(source || references.test(request))?current():null;
       // Retain only the topic across a date follow-up. Recount on each turn.
       overdue=views.active.includes('Tasks') && (dateFollowUp(input)?overdue:/\b(?:overdue|past due)\b/.test(request));
@@ -905,6 +906,18 @@ const scoutLiveWorkflows=(()=>{
           }
           // Display-only answers use the existing safe chat renderer. No
           // workspace file is created from a preview or from reply text.
+          if(result.presentation?.panels && valid()){
+            const issue=views.present(result,(anchor,frame)=>{
+              if(!valid())return;
+              presented?.();
+              if(anchor.hasAttribute('data-focus')){
+                const check=()=>{if(!valid() || frame.hidden)throw Error('View changed');};
+                void point(anchor,check,false,frame,false).catch(()=>{});
+              }
+            });
+            if(issue)status(issue);
+            return;
+          }
           const inline=scoutInline.callResult(input,result);
           if(inline){
             const {page}=inline;
@@ -951,7 +964,7 @@ const scoutLiveWorkflows=(()=>{
         try{fn(...args);}catch{pending.clear();}
       };
       if(pending.size)void flush();
-      following={get panes(){return !!views.active.length;},context,editor,targets,indicate,handlesFile,linkChart,previewSource,saved:visual(saved),
+      following={visual:visualRequest,get panes(){return !!views.active.length;},context,editor,targets,indicate,handlesFile,linkChart,previewSource,saved:visual(saved),
         step:visual(step),committed:visual(committed),flush};
       return following;
     }
