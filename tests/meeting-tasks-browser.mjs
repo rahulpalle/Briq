@@ -83,6 +83,36 @@ try{
   const tab=name=>page.getByRole('tab',{name,exact:true}).click();
   const allTasks=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('synchronous.files')).flatMap(f=>f.tasks||[]));
   const first='Update the release checklist',suggested='Share the mobile test results';
+  const summary=page.locator('[data-material=summary]');
+  await tab('Summary');
+  await summary.getByText('Overview',{exact:true}).waitFor();
+  assert.deepEqual(await summary.locator('h3').allTextContents(),['Overview','Insights','Tasks','Follow-ups']);
+  assert.equal(await summary.locator('.recap-section p').innerText(),transcript[2]);
+  assert.equal(await summary.locator('.recap-task').count(),2);
+  assert.ok((await summary.innerText()).includes(transcript[1]));
+  assert.ok(!(await summary.innerText()).includes(transcript[0]));
+  assert.ok((await summary.innerText()).includes(transcript[4]));
+  await summary.getByText('Review 1 Scout suggestion').click();
+  await byName('Create '+suggested).waitFor();
+  await tab('Notes');
+  const notes=page.locator('[data-material=notes]');
+  await notes.getByText('Maya: '+transcript[3],{exact:true}).waitFor();
+  await notes.locator('.recap-fact button').first().click();
+  assert.deepEqual(await page.locator('[data-material=transcript] .transcript-line').allTextContents(),transcript);
+  assert.ok(await page.locator('[data-material=transcript]').isVisible());
+  await tab('Chat');
+  assert.equal(await page.locator('[data-material=chat] details').count(),0);
+  await page.getByRole('button',{name:'Ask Scout',exact:true}).click();
+  await page.evaluate(()=>{
+    window.answerScoutInline=async (question,{page})=>{
+      if(!page.text.includes('The budget has not been approved.') || !page.text.includes('mobile test results'))throw Error('Missing discussion');
+      return page.label+' · '+question;
+    };
+  });
+  await page.getByLabel('Ask about this meeting',{exact:true}).fill('What was decided?');
+  await page.getByLabel('Ask about this meeting',{exact:true}).press('Enter');
+  await page.getByText('Launch review meeting · What was decided?',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Ask Scout',exact:true}).click();
   await tab('Tasks');
   await byName('Create '+suggested).waitFor();
   assert.equal(await list.locator('.meeting-task-suggestion').count(),1);
@@ -96,6 +126,12 @@ try{
     if(out){
       await panel.screenshot({path:join(out,'tasks-'+mode+'.png'),animations:'disabled'});
       await page.screenshot({path:join(out,'meeting-'+mode+'.png'),scale:'css',animations:'disabled'});
+      for(const title of ['Summary','Notes','Chat']){
+        await tab(title);
+        await page.mouse.move(5,20);
+        await panel.screenshot({path:join(out,title.toLowerCase()+'-'+mode+'.png'),animations:'disabled'});
+      }
+      await tab('Tasks');
     }
     await list.locator('summary').click();
     await byName('Finalize the launch deck').waitFor();
@@ -119,6 +155,7 @@ try{
   await list.getByRole('checkbox',{name:'Complete '+first}).click();
   assert.equal((await allTasks()).find(t=>t.title===first).status,'Done');
   assert.equal(await list.locator('summary').innerText(),'Completed (2)');
+  assert.equal(await summary.locator('.recap-task').count(),1);
   await list.locator('summary').click();
   await list.getByRole('checkbox',{name:'Reopen '+first}).click();
   assert.equal((await allTasks()).find(t=>t.title===first).status,'To do');
@@ -130,6 +167,7 @@ try{
   assert.equal(created[0].source.kind,'record');
   assert.equal(created[0].source.id,(await allTasks())[0].source.id);
   assert.equal(await list.locator('.meeting-task-suggestion').count(),0);
+  assert.equal(await summary.locator('.recap-task').count(),3);
   await byName(suggested).click();
   await editor.getByLabel('Task name',{exact:true}).fill('Publish test results');
   await editor.getByLabel('Assignee',{exact:true}).fill('Maya');
@@ -151,11 +189,32 @@ try{
   },key);
   const live=(await allTasks()).find(t=>t.id===inCall);
   assert.equal(live.source.id,created[0].source.id);
+  const recaps=await page.evaluate(async()=>{
+    // Use a separate room without a ZIP backup or a recorded transcript.
+    const record={id:crypto.randomUUID(),type:'meeting',title:'Chat only'};
+    for(const title of ['First topic','Second topic','Second topic']){
+      await saveMeetingRecapNote(record,{chat:'[2026-12-04T10:30:00Z] Jo: '+title},'2026-12-04T10:30:00Z');
+    }
+    return files.filter(file=>file.type==='Note' && file.meetingId===record.id).map(file=>file.content);
+  });
+  assert.equal(recaps.length,1,JSON.stringify(recaps));
+  assert.equal(recaps[0].split('First topic').length,2);
+  assert.equal(recaps[0].split('Second topic').length,2);
   const fresh=await review(key,secret,'Unlinked meeting',saved.startedAt,false);
   await fresh.getByRole('tab',{name:'Tasks',exact:true}).click();
   await fresh.getByRole('button',{name:'Create '+suggested,exact:true}).waitFor();
   assert.equal(await fresh.locator('.meeting-task-suggestion').count(),3);
   assert.equal(await fresh.locator('.meeting-task-check').count(),0);
+  await fresh.getByRole('tab',{name:'Chat',exact:true}).click();
+  await fresh.getByRole('button',{name:'Ask Scout',exact:true}).click();
+  const prompt=fresh.getByLabel('Ask about this meeting',{exact:true});
+  await prompt.fill('What is 135 + 19?');
+  await prompt.press('Enter');
+  await fresh.locator('.recap-form [role=status]').filter({hasText:'154'}).waitFor();
+  await fresh.getByRole('tab',{name:'Notes',exact:true}).click();
+  await fresh.locator('[data-material=notes]').getByRole('button',{name:'Edit',exact:true}).click();
+  await fresh.waitForFunction(()=>JSON.parse(localStorage.getItem('synchronous.files')).some(f=>
+    f.type==='Note' && f.meetingId && f.content.includes('agreed to launch') && f.content.includes('mobile test results')));
   await fresh.close();
   assert.deepEqual(errors,[]);
   console.log('Passed meeting tasks, native editor, responsive layout, suggestions, persistence and live task links.');

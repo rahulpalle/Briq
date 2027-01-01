@@ -38,7 +38,7 @@ const meetingTasks = (() => {
 
   function suggestions(saved,when){
     const transcript=saved.transcriptLines?.length?saved.transcriptLines:parseMeetingTranscript(saved.transcript);
-    const chat=saved.chatLines?.length?saved.chatLines:parseMeetingTranscript(saved.chat);
+    const chat=saved.chatLines??parseMeetingTranscript(saved.chat,true);
     const items=new Map();
     const started=saved.startedAt || when;
     const people=new Map();
@@ -85,7 +85,7 @@ const meetingTasks = (() => {
     }
     for(const entry of [...transcript,...chat]){
       const speaker=entry.name?.trim();
-      if(entry.scoutSession || entry.scout || /^scout$/i.test(speaker))continue;
+      if(entry.scoutSession || entry.scout || entry.scoutPrompt || entry.type==='caption-interim' || entry.id==='scout' || /^scout$/i.test(speaker))continue;
       for(const line of String(entry.text||'').split(/(?:\r?\n|(?<=[.!?])\s+|;\s+)/)){
         consider(line,speaker,entry.at||started,false);
       }
@@ -129,7 +129,7 @@ const meetingTasks = (() => {
     });
   }
 
-  function attach(record,list){
+  function attach(record,list,onChange){
     const dueLabel=new Intl.DateTimeFormat('en-US',{weekday:'short',month:'short',day:'numeric'});
     let candidates=[],expanded=false;
     list.classList.add('meeting-task-list');
@@ -224,6 +224,7 @@ const meetingTasks = (() => {
         items.append(completed);
       }
       list.replaceChildren(items);
+      onChange?.(rows,pending);
       focus?.focus({preventScroll:true});
     }
     render();

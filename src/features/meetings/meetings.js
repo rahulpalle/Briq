@@ -101,7 +101,7 @@ function meetingSections(record){
   const slots={updateCounts};
   slots.review=createMeetingReviewTabs(slots);
   updateCounts();
-  slots.refreshTasks=meetingTasks.attach(record,slots.tasks);
+  slots.refreshTasks=meetingTasks.attach(record,slots.tasks,(rows,pending)=>slots.refreshSummary?.(rows,pending));
   if(!record.provider){
     const artifacts=element('div','','attachment-group');
     for(const file of local){
@@ -135,7 +135,7 @@ function createMeetingReviewTabs(slots){
       tab.setAttribute('aria-selected',String(i===index));
       tab.tabIndex=i===index?0:-1;
       panel.hidden=i!==index;
-      if(i===index && panel.dataset.material==='tasks')slots.refreshTasks?.();
+      if(i===index && ['tasks','summary'].includes(panel.dataset.material))slots.refreshTasks?.();
     });
   }
   review.append(tablist);
@@ -150,7 +150,7 @@ function createMeetingReviewTabs(slots){
     const panel=element('section','','meeting-review-tab-panel');
     const tab=button(label,()=>select(index));
     const body=element('div','','meeting-section-body');
-    slots[key]=element(key==='summary'?'pre':'div');
+    slots[key]=element('div');
     body.append(slots[key]);
     body.hidden=true;
     tab.id=prefix+'-tab-'+key;
@@ -535,18 +535,11 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
                 videoPane.querySelector('.meeting-player')?.setCaptions(captions);
               }
               if(slots.participants && saved.participants?.length)renderMeetingParticipants(slots.participants,record,saved.participants);
-              slots.chat.replaceChildren(element('pre',saved.chat || ''));
               slots.transcript.replaceChildren(transcriptView);
-              if(slots.summary){
-                const lines=saved.transcriptLines?.length ? saved.transcriptLines : parseMeetingTranscript(saved.transcript);
-                const hasSummary=Boolean(lines.length || saved.notes?.trim());
-                slots.summary.parentElement.hidden=!hasSummary;
-                slots.summary.textContent=hasSummary ? summarizeMeetingTranscript(lines,saved.notes || '').replace(/^Meeting summary\n/,'') : '';
-              }
-              if(saved.notes)slots.notes.replaceChildren(element('pre',saved.notes));
+              slots.refreshSummary=meetingRecap(record,saved,slots,session);
               slots.refreshTasks(saved);
             }else if(material)notes.replaceChildren(material==='notes' ? element('pre',saved.notes || 'No notes') : transcriptView);
-            else notes.replaceChildren(element('h4','Summary'),element('pre',summarizeMeetingTranscript(saved.transcriptLines || parseMeetingTranscript(saved.transcript),saved.notes || '')),
+            else notes.replaceChildren(element('h4','Summary'),element('pre',summarizeMeetingTranscript(saved.transcriptLines || parseMeetingTranscript(saved.transcript),saved.notes || '',saved.chatLines??saved.chat)),
               element('h4','Notes'),element('pre',saved.notes || 'No notes'),
               element('h4','Transcript'),transcriptView,
               element('h4','Chat'),element('pre',saved.chat || 'No messages'));
@@ -993,15 +986,16 @@ async function importFinishedMeetingArchives(){
 async function saveMeetingRecapNote(record,saved,created,{background=false}={}){
   const transcript=(saved.transcript || '').trim();
   const notes=(saved.notes || '').trim();
-  if(!transcript && !notes)return null;
-  const body=meetingNoteBody({notes:saved.notes,transcript:saved.transcript,entries:saved.transcriptLines});
+  if(!transcript && !notes && !saved.chat?.trim() && !saved.transcriptLines?.length)return null;
+  const body=meetingNoteBody({notes:saved.notes,transcript:saved.transcript,entries:saved.transcriptLines,chat:saved.chatLines??saved.chat});
   const stamp=created ? new Date(created).toLocaleString() : new Date().toLocaleString();
   const previous=files.find(file=>file.meetingId===record.id && !file.trash && file.type==='Note' && !file.scoutArtifact && !file.meetingArchiveKey);
   if(previous){
     const current=previous.content || '';
     if(current.includes(body) || (transcript && current.includes(transcript)))return previous;
     if(!transcript && notes && current.includes(notes) && !/No transcript/.test(current))return previous;
-    const content=!current.trim() || /No transcript/.test(current) && /No notes/.test(current)
+    // A chat-only recap uses both empty placeholders but still has content.
+    const content=!current.trim() || current.trim()===meetingNoteBody().trim()
       ? body
       : current.trim()+'\n\n'+stamp+'\n'+body;
     const next={...previous,content,updated:Date.now()};
