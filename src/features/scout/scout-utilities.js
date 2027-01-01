@@ -1215,7 +1215,7 @@ const scoutUtilities=(()=>{
   function arrayQuantity(question){
     if(question.length>1000 || !/\b(?:javascript|js)\b/i.test(question))return;
     const query=question.replace(/^(?:for|in) (?:issue|example|case|exercise|task|ticket) #?[a-z0-9-]{1,32},\s*/i,'');
-    const intro=query.match(/^(?:(?:in (?:javascript|js),? )?(?:(?:what|which value) (?:does|will) (?:this|the following)(?: (?:javascript|js))? (?:expression|code|snippet) (?:return|evaluate to)|what is the (?:result|value|output) of (?:this|the following)(?: (?:javascript|js))? (?:expression|code|snippet))|(?:evaluate|compute) (?:this|the following) (?:javascript|js) expression)[:?]\s*/i);
+    const intro=query.match(/^in (?:js|javascript),? what (?:number|value|result) (?:does|will) this (?:give me|return|produce)[:?]\s*/i) || query.match(/^(?:(?:in (?:javascript|js),? )?(?:(?:what|which value) (?:does|will) (?:this|the following)(?: (?:javascript|js))? (?:expression|code|snippet) (?:return|evaluate to)|what is the (?:result|value|output) of (?:this|the following)(?: (?:javascript|js))? (?:expression|code|snippet))|(?:evaluate|compute) (?:this|the following) (?:javascript|js) expression)[:?]\s*/i);
     if(!intro || !/\b(?:javascript|js)\b/i.test(intro[0]))return;
     let code=query.slice(intro[0].length).trim();
     const fenced=code.match(/^\x60{3}(?:javascript|js)?[ \t]*\r?\n([\s\S]+?)\r?\n\x60{3}$/i) || code.match(/^\x60([^\x60\n]+)\x60$/);
@@ -1348,6 +1348,11 @@ const scoutUtilities=(()=>{
   // An explicit partition gives two disjoint counts. A subgroup introduced
   // by "including" is already part of the first count, never a second debit.
   function partitionQuantity(q){
+    // Treat an explicitly nested group as a subset. Require an exact
+    // complement in the question and reject impossible counts.
+    const nested=q.match(/^(?:check (?:the |our )?(?:shipment |order |delivery )?(?:numbers|counts)\? )?(\d{1,10}) ([a-z]+s) (?:in )?total, (\d{1,10}) not (sent|shipped|delivered|paid|completed|processed|closed)(?: yet)?,? and (\d{1,10}) of (?:those|them|these) (?:are|were) (?:on hold|pending|delayed|flagged|escalated)\. how many(?: \2)? (?:have been|were|are) \4$/);
+    if(nested && +nested[5]<=+nested[3] && +nested[3]<=+nested[1])
+      return {n:nested[1]-nested[3],why:'The subgroup is already included. '+nested[1]+' − '+nested[3]+' = '+(nested[1]-nested[3])+'.'};
     const lines=q.split(/[.;] /);
     if(lines.length!==4)return;
     const total=lines[0].match(/^(?:there (?:are|were)|we (?:have|had)|(?:the |a |our )?(?:[a-z]+)(?: [a-z0-9-]{1,32})? (?:has|holds|contains)) (\d{1,10}) ([a-z]{2,24})s$/);
@@ -1373,20 +1378,168 @@ const scoutUtilities=(()=>{
     return {n,why:(subset?'The subgroup is already included in the first count. ':'')+size+' − '+group[1]+' = '+n+'.'};
   }
 
+  // Compute the endpoints of a literal range using Python's exclusive stop.
+  // Never run the loop. Reject other statements, shadows and empty outputs.
+  function rangeBounds(start,stop,stride){
+    const step=BigInt(stride),a=BigInt(start),b=BigInt(stop);
+    if(!step)return;
+    const dist=step>0n?b-a:a-b,unit=step>0n?step:-step;
+    const size=dist<=0n?0n:(dist+unit-1n)/unit;
+    return {size,first:a,last:a+(size-1n)*step};
+  }
+  function printedRange(text){
+    if(text.length>420||!text.includes('range'))return;
+    const [request,...source]=text.split(/\r?\n/);
+    const ask=request.match(/^(?:what is|find|give me) the (first|last|final) (?:number|value|integer) (?:printed|output) by (?:this|the following) python (?:loop|code|snippet)[:?]$/i);
+    if(!ask)return;
+    const loop=source.join('\n').match(/^for +([a-zA-Z_]\w{0,24}) +in +range\( *(-?(?:0|[1-9]\d{0,11})) *(?:, *(-?(?:0|[1-9]\d{0,11})) *(?:, *(-?(?:0|[1-9]\d{0,11})) *)?)?\) *: *(?:\n[ \t]+)?print\( *\1 *\) *$/);
+    if(!loop||/^(?:range|print|True|False|None|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)$/.test(loop[1]))return;
+    const [,variable,start,end,step='1']=loop;
+    const bounds=rangeBounds(end===undefined?'0':start,end??start,step);
+    if(!bounds?.size)return;
+    return {n:Number(ask[1].toLowerCase()==='first'?bounds.first:bounds.last),
+      why:'The stop value is excluded. '+variable+' starts at '+bounds.first+' and ends at '+bounds.last+' after '+bounds.size+' iterations.'};
+  }
+  // Reconcile a single missing deposit or withdrawal in cents. Require
+  // both balances, an explicit opposite movement and no competing source.
+  function cashBalance(source){
+    if(source.length>560||!/\b(?:deposit|withdrawal)\b/i.test(source))return;
+    const q=source.trim().toLowerCase().replace(/\s+/g,' ').replace(/[?.!]$/,'');
+    const money='\\$((?:0|[1-9]\\d{0,9})(?:\\.\\d{1,2})?)';
+    const opening='(?:(?:we|i) (?:had|started with)|(?:the )?(?:starting|opening|initial) balance was) '+money+'(?: to start| at first)?';
+    const closing='(?:ended with|(?:the )?(?:ending|closing|final) balance was) '+money;
+    const only='(?:we |i )?(?:recorded|had) no (inflows|outflows) (?:other than|besides|except for) (?:one|a single) (deposit|withdrawal)';
+    const movement='(?:there was (?:also )?a |there was (?:also )?one )'+money+' (withdrawal|deposit)';
+    const ask='(?:how (?:big|large|much) was|what was|find|calculate) (?:the )?(?:amount of the )?(deposit|withdrawal)(?: amount)?';
+    const parts=new RegExp('^'+opening+'(?:,? and |, |\\. )'+closing+'(?:,? and |\\. )'+only+'\\. '+movement+'\\. '+ask+'$').exec(q);
+    if(!parts)return;
+    const [,start,end,direction,missing,amount,known,requested]=parts;
+    if(missing!==requested||known===missing||(direction==='inflows')!==(missing==='deposit'))return;
+    const cents=value=>Math.round(Number(value)*100);
+    const delta=cents(end)-cents(start),total=cents(amount)+(missing==='deposit'?delta:-delta);
+    if(total<0)return;
+    const n=total/100;
+    return {n,why:'Closing balance equals opening balance plus deposits minus withdrawals. The missing '+missing+' is $'+n.toFixed(2)+'.'};
+  }
+
+  // Sequential filtering removes each item once. If two categories may
+  // overlap or duplicates are groups of unspecified size, leave it open.
+  function filteredRecords(text){
+    if(text.length>520||!/\b(?:valid|remaining|rest|remainder)\b/i.test(text))return;
+    const q=text.toLowerCase().replace(/\s+/g,' ').replace(/[?.!]$/,'');
+    const opening=q.match(/^(?:we (?:collected|captured|received|imported|started with|have)|there (?:are|were)|(?:the |a )?(?:table|file|export|dataset) (?:has|contains)) (\d{1,10}) (?:(?:telemetry|data|log|sensor|survey|sales|customer|device) )?(samples|records|rows|entries|observations|readings|submissions)\. (.+)$/);
+    if(!opening)return;
+    const [,amount,unit,content]=opening;
+    const lines=content.split(/\. /);
+    if(lines.length<3||lines.length>10)return;
+    const ask=lines.pop().match(/^how many(?: ([a-z]+))? (?:remain|are left|are still left)$/);
+    if(!ask || (ask[1]&&ask[1]!==unit))return;
+    let n=Number(amount);
+    const exclusions=[];
+    for(const [i,line] of lines.entries()){
+      const part=line.match(/^(?:of (?:the )?(remaining|valid|rest|remainder)(?: ([a-z]+))?, )?(\d{1,10}) (?:were|are) (invalid|excluded|removed|discarded|rejected|duplicates to (?:discard|remove|drop))$/);
+      if(!part||Boolean(part[1])!==Boolean(i)||part[2]&&part[2]!==unit||Number(part[3])>n)return;
+      if(part[1]==='valid'&&(i!==1||!lines[0].endsWith(' invalid')))return;
+      exclusions.push(part[3]);
+      n-=Number(part[3]);
+    }
+    return {n,why:'Each exclusion refers to the remaining set. '+[amount,...exclusions].join(' − ')+' = '+n+'.'};
+  }
+
+  // Explicit stock movements in German. Keep the original noun, verb
+  // direction and event order. A return to us increases the stock.
+  function germanInventory(text){
+    if(text.length>520||!/\bwie viele\b/i.test(text))return;
+    const q=text.trim().toLowerCase().replace(/\s+/g,' ').replace(/[?.!] (?:bitte )?nur (?:die )?(?:zahl|nummer)[.!]?$/,'').replace(/[?.!]$/,'');
+    const story=q.match(/^(?:im (?:lager|regal) (?:sind|waren|stehen|liegen)|wir (?:haben|hatten)) (\d{1,8}) ([a-zäöüß]+)(?: auf lager)?\. (.+)\. wie viele(?: ([a-zäöüß]+))? (?:sind (?:jetzt |noch )?(?:da|übrig|auf lager|im lager)|bleiben übrig|haben wir (?:jetzt|noch))$/u);
+    if(!story || story[4]&&story[4]!==story[2])return;
+    let n=Number(story[1]);
+    const events=story[3].split(/(?:\. |, | und )(?:dann |danach )?/);
+    for(const event of events){
+      const move=event.match(/^(\d{1,8})(?: ([a-zäöüß]+))? (gehen raus|gehen weg|werden verkauft|werden an kunden geliefert|werden verschickt|kommen zurück|kommen hinzu|kommen dazu|treffen ein|werden hinzugefügt)$/u);
+      if(!move || move[2]&&move[2]!==story[2])return;
+      n+=(/^(?:kommen|treffen|werden hinzugefügt)/.test(move[3])?1:-1)*Number(move[1]);
+      if(n<0)return;
+    }
+    return String(n);
+  }
+
+  // Proportions require the same speed and explicit, compatible dimensions.
+  function uniformDistance(text){
+    if(text.length>500||!/\b(?:same|constant) (?:speed|pace)\b/i.test(text))return;
+    const q=text.trim().toLowerCase().replace(/\s+/g,' ').replace(/[?.!]$/,'');
+    const setup=q.match(/^(?:(?:a|an|the) )?(light|signal|pulse|wave|car|runner|cyclist|train|plane|boat|vehicle|bus|drone|robot|sound) (?:travels?|cover(?:s|ed)?|moves?|goes|runs?|flies|traveled|travelled) (\d{1,8}(?:\.\d{1,4})?) (kilometers|meters|miles|feet|km|m)(?: (?:in|through) (?:a |the )?(?:medium|material|tunnel|water|air|glass)(?: while crossing it)?)? in (\d{1,8}(?:\.\d{1,4})?) (hours?|minutes?|seconds?|milliseconds?|microseconds?)\. (.+)$/);
+    if(!setup||!Number(setup[4]))return;
+    const ask=setup[6].match(/^(?:at (?:the same|a constant) (?:speed|pace),? )how far (?:would|will|does|can) (it|the [a-z]+) (?:go|travel|run|move|fly) in (\d{1,8}(?:\.\d{1,4})?) (hours?|minutes?|seconds?|milliseconds?|microseconds?)(?:,? in (kilometers|meters|miles|feet|km|m))?$/);
+    if(!ask || (ask[1]!=='it' && ask[1]!=='the '+setup[1]) || (ask[4] && ask[4]!==setup[3]))return;
+    const scale={hour:3600000000,minute:60000000,second:1000000,millisecond:1000,microsecond:1};
+    const ratio=(Number(ask[2])*scale[ask[3].replace(/s$/,'')])/(Number(setup[4])*scale[setup[5].replace(/s$/,'')]);
+    const n=Number(setup[2])*ratio;
+    if(!Number.isFinite(n)||Math.abs(n)>1e12)return;
+    return {n,unit:ask[4]?undefined:setup[3],tolerance:8*Number.EPSILON,
+      why:'At constant speed the distance scales with time. '+setup[2]+' × '+Number(ratio.toPrecision(12))+' = '+Number(n.toPrecision(12))+' '+setup[3]+'.'};
+  }
+
+  // Paraxial mirror equation with the real-is-positive sign convention.
+  // Only use explicit locations and a physical object. Unknown direction,
+  // inconsistent image type, competing sign conventions and lenses defer.
+  function mirrorQuantity(text){
+    if(!/\bmirror\b/i.test(text)||!/\bfocal length\b/i.test(text)||text.length>560)return;
+    const q=text.toLowerCase().replace(/\s+/g,' ').replace(/[?.!]$/,'');
+    const type='(?:concave|convex|diverging|converging|spherical)';
+    const measure='([1-9]\\d{0,5}(?:\\.\\d{1,4})?|0\\.\\d{1,4})\\s*(mm|cm|m)';
+    const object='(?:an? |the )?(?:real )?object (?:is |sits |stands |lies )?(?:placed |located |positioned )?'+measure+' in front of ';
+    const namedObject=object+'(?:a |the )?(?:'+type+' )?mirror';
+    const image='(?:an? |the |its )?(?:(?:real|virtual) )?image (?:is |is formed |appears |lies |forms |is located )?'+measure+' (behind|in front of) (?:the mirror|it)';
+    const ask='(?:what(?: is|\\x27s)|find|calculate|determine) (?:the |its )?(?:signed )?focal length(?: of (?:the |this )?mirror)?(?: in (mm|cm|m))?';
+    const forward=new RegExp('^'+namedObject+'[.,] '+image+'[.,] '+ask+'$').exec(q);
+    const conditional=new RegExp('^'+namedObject+'[.,] '+ask+' (?:if|when) '+image+'$').exec(q);
+    const reverse=new RegExp('^(?:a |the )?'+type+' mirror (?:forms|produces) '+image+'[.,] '+object+'it[.,] '+ask+'$').exec(q);
+    if(!forward&&!conditional&&!reverse)return;
+    const [,o,u,i,v,side,desired]=forward|| (conditional?
+      [null,conditional[1],conditional[2],conditional[4],conditional[5],conditional[6],conditional[3]]:
+      [null,reverse[4],reverse[5],reverse[1],reverse[2],reverse[3],reverse[6]]);
+    const scale={mm:1,cm:10,m:1000},unit=desired||u;
+    if(u!==v&&!desired)return;
+    const a=Number(o)*scale[u]/scale[unit],b=Number(i)*scale[v]/scale[unit]*(side==='behind'?-1:1);
+    if(!a||!b||Math.abs(a+b)<1e-10||(/\bvirtual image\b/.test(q)&&b>0)||(/\breal image\b/.test(q)&&b<0))return;
+    const n=a*b/(a+b);
+    if((n>0&&/\b(?:diverging|convex)\b/.test(q))||(n<0&&/\b(?:converging|concave)\b/.test(q)))return;
+    return {n,unit,why:'Using the real-positive convention, the object distance is '+a+' '+unit+' and the image distance is '+b+' '+unit+'. The mirror equation gives f = '+Number(n.toPrecision(12))+' '+unit+'.'};
+  }
+  function listStatistic(source){
+    if(source.length>500)return;
+    const q=source.trim().toLowerCase().replace(/[?.!]$/,'').replace(/\s+/g,' ');
+    const metric='(median|maximum|minimum|range|difference between the (?:largest and (?:the )?smallest|highest and (?:the )?lowest))';
+    const ask='(?:(?:what is|what\\x27s|give me|compute|find|calculate|report) (?:the )?)?';
+    const first=new RegExp('^'+ask+metric+'(?: of| for|:)(?: these (?:numbers|values|counts):?)? (.+)$').exec(q);
+    const last=new RegExp('^(?:here are (?:our |the )?|the )?(?:numbers|counts|values|scores|data)(?: are|:| are:) (.+?)[.?] '+ask+metric+'$').exec(q);
+    if(!first&&!last)return;
+    const list=first?first[2]:last[1],name=first?first[1]:last[2];
+    if(/\d,\d/.test(list))return;
+    const fields=list.split(/,\s+(?:and )?| and /);
+    if(fields.length<2||fields.length>48||fields.some(x=>!/^[-−]?\d{1,10}(?:\.\d{1,4})?$/.test(x)))return;
+    const values=fields.map(x=>Number(x.replace('−','-')));
+    if(name==='maximum')return {n:Math.max(...values)};
+    if(name==='minimum')return {n:Math.min(...values)};
+    const result=statistic(name==='median'?'median':'range',values);
+    if(result!==undefined)return {n:Number(result)};
+  }
+
   function computedChoice(text){
     if(text.length>1800 || !/[0-9]/.test(text))return;
     const [prompt,options,...other]=text.split(/\n(?:choices|options):\s*/i);
     if(other.length || !options || prompt.length>1000)return;
     // Preserve the requested explanation instead of reducing it to a label.
     const question=prompt.replace(/[.?!] (?:please )?(?:explain(?: your answer)?|justify your answer|show your work)[.!]?$/i,'');
-    const result=arrayQuantity(question) ?? (!/[\r\n]/.test(prompt) && (schoolQuantity(question) ?? storyQuantity(question)));
+    const result=printedRange(question) ?? arrayQuantity(question) ?? (!/[\r\n]/.test(prompt) && (filteredRecords(question) ?? uniformDistance(question) ?? mirrorQuantity(question) ?? listStatistic(question) ?? schoolQuantity(question) ?? storyQuantity(question)));
     if(question!==prompt && !result?.why)return;
     if(!result || !Number.isFinite(result.n) || Math.abs(result.n)>Number.MAX_SAFE_INTEGER)return;
     const rows=options.trim().split('\n');
     if(rows.length<2 || rows.length>26)return;
     const matches=[];
     for(const [i,row] of rows.entries()){
-      const m=row.trim().match(/^\(([A-Z])\)\s+(?:([a-zA-Z])\s*=\s*)?([-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d{1,2})?)(?: (?:over|\/) ([1-9]\d*))?(?:\s*([a-zA-Z%]+))?$/);
+      const m=row.trim().match(/^\(([A-Z])\)\s+(?:([a-zA-Z])\s*=\s*)?([-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d{1,2})?)(?:(?: over | *\/ *)([1-9]\d*))?(?:\s*([a-zA-Z%]+))?$/);
       if(!m || m[1]!==String.fromCharCode(65+i))return;
       if(m[2] && m[2].toLowerCase()!==result.variable)return;
       if((m[5]||'')!==(result.unit||''))return;
@@ -2044,11 +2197,15 @@ const scoutUtilities=(()=>{
     const metric=formattedMetric(prompt.trim());
     if(metric!==undefined)return metric;
     const short=concise(prompt);
+    if(short!==prompt.trim() && /[\r\n]/.test(short)){
+      const count=printedRange(short) ?? arrayQuantity(short);
+      if(count)return String(count.n);
+    }
     if(short!==prompt.trim() && !/[\r\n]/.test(short)){
       const result=solve(short);
       if(result!==undefined){
         if(/\b(?:(?:without|no) units?|number)\b/i.test(prompt.slice(short.length))){
-          const number=result.match(/^(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?) (?:J|s)$/);
+          const number=result.match(/^(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?) (?:J|s|mm|cm|m)$/);
           if(number)return number[1];
           const unitResult=conversion(short);
           if(unitResult!==undefined)return unitResult.split(' ')[0];
@@ -2262,11 +2419,10 @@ const scoutUtilities=(()=>{
     }
     const code=q.match(/^(?:what is |evaluate |calculate )?(sum|len)\(range\((-?\d{1,12}),\s*(-?\d{1,12})(?:,\s*(-?\d{1,12}))?\)\)$/);
     if(code){
-      const [,op,start,end,stride='1']=code,a=BigInt(start),b=BigInt(end),step=BigInt(stride);
-      if(!step)return;
-      const dist=step>0n?b-a:a-b,unit=step>0n?step:-step;
-      const size=dist<=0n?0n:(dist+unit-1n)/unit;
-      return String(op==='sum'?size*(2n*a+(size-1n)*step)/2n:size);
+      const [,op,start,end,stride='1']=code;
+      const bounds=rangeBounds(start,end,stride);
+      if(!bounds)return;
+      return String(op==='sum'?bounds.size*(bounds.first+bounds.last)/2n:bounds.size);
     }
     const error=q.match(/^(?:(?:a ?|the )?(?:loop|program|function) (?:adds|sums|counts)|(?:we |i )(?:sum|add|count)) (?:the )?integers from (-?\d{1,12}) (?:up )?to (?:but )?(?:not including|excluding) (-?\d{1,12})[.,] (?:the )?(?:last integer|upper (?:bound|limit|endpoint)|excluded endpoint) (?:is|was) (?:mistakenly|incorrectly|accidentally) included[.?,] (?:by how much is the (sum|count|total) too (high|low)|how much (?:higher|larger) is the (sum|count))$/);
     if(error){
@@ -2330,7 +2486,9 @@ const scoutUtilities=(()=>{
       const noun=(passive?passive[1]:active[3]).toLowerCase();
       if(noun!==work&&!(noun==='it'&&actions.size))return;
       const verb=(passive?passive[2]:active[2]).toLowerCase();
-      if(!bind(documentActions.get(verb),passive?passive[3]:active[1]))return;
+      // The active and passive past forms differ for write.
+      const action=passive && verb==='written'?'wrote':verb;
+      if(!bind(documentActions.get(action),passive?passive[3]:active[1]))return;
       actions.add(verb);
       if(!passive&&active[4]&&!bind('author',active[4]))return;
     }
@@ -2470,13 +2628,13 @@ const scoutUtilities=(()=>{
     if(inspection)return inspection;
     if(prompt.length>4000)return;
     const text=prompt.trim().replace(/^(?:please|(?:could|can|would) you)\s+/i,'');
-    const attribution=documentRole(text);
+    const attribution=germanInventory(text) ?? documentRole(text);
     if(attribution!==undefined)return attribution;
     const discrete=discreteQuantity(text);
     if(discrete!==undefined)return discrete;
     const quantitative=quantitativeRequest(text);
     if(quantitative!==undefined)return quantitative;
-    const computed=arrayQuantity(text);
+    const computed=printedRange(text) ?? arrayQuantity(text);
     if(computed)return String(computed.n);
     const sort=text.match(/^(?:alphabeti[sz]e|sort(?: (?:the |these )?(?:following )?(?:words|names|items|list))? (?:alphabetically|in alphabetical order|a to z))\s*:\s*(?:list\s*:\s*)?(.+)$/is);
     if(sort){
@@ -2487,7 +2645,7 @@ const scoutUtilities=(()=>{
     }
     if(/^(?:\d{4}[-/]\d\d?[-/]\d\d?|\d\d?[-/]\d\d?[-/]\d{4})$/.test(text))return;
     if(text.length<=1000 && /\d|\bequals\b/i.test(text) && !text.includes('\n')){
-      const value=storyQuantity(text) ?? (/^(?:find|what|calculate|compute|solve|determine|let|if|given|round|how much|(?:the )?length of a rectangle)\b/i.test(text) && schoolQuantity(text));
+      const value=cashBalance(text) ?? filteredRecords(text) ?? uniformDistance(text) ?? mirrorQuantity(text) ?? listStatistic(text) ?? storyQuantity(text) ?? (/^(?:find|what|calculate|compute|solve|determine|let|if|given|round|how much|(?:the )?length of a rectangle)\b/i.test(text) && schoolQuantity(text));
       if(value && Number.isFinite(value.n) && Math.abs(value.n)<=Number.MAX_SAFE_INTEGER)
         return String(Number.isInteger(value.n)?value.n:Number(value.n.toPrecision(15)))+(value.unit?' '+value.unit:'');
     }

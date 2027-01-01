@@ -40,9 +40,24 @@ async function run(bank,output){
   }
   await browserTest(async open=>{
     for(let start=0;start<rows.length;start+=10){
-      await Promise.all(modes.map(mode=>open(async p=>{
+      if(process.env.SCOUT_SERIAL_MODES==='paired'){
+        // Each turn starts a fresh thread. Keep the same question next to
+        // itself to reuse the prompt prefix, never another mode's answer.
+        await open(async p=>{
+          for(const item of rows.slice(start,start+10)){
+            for(const mode of modes)await attempt(item,mode,p);
+          }
+        });
+        continue;
+      }
+      const evaluate=mode=>open(async p=>{
         for(const item of rows.slice(start,start+10))await attempt(item,mode,p);
-      })));
+      });
+      // A single inference slot otherwise consumes the meeting deadline
+      // while waiting for two unrelated requests from other modes.
+      if(process.env.SCOUT_SERIAL_MODES==='1'){
+        for(const mode of modes)await evaluate(mode);
+      }else await Promise.all(modes.map(evaluate));
     }
   });
 }

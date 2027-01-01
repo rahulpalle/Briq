@@ -3744,6 +3744,8 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     if(model==='local' && standalone &&
        (/^(?:(?:give|show|return|what is) (?:the )?)?python repr(?:esentation)? of\s+/i.test(fullPrompt) ||
         /\n(?:choices|options):\s*\n\(A\) [\s\S]+\n\(B\) /i.test(fullPrompt) ||
+        /^(?:please )?(?:(?:put|rewrite|change|convert) (?:this|the following)(?: sentence)? (?:in|into|to) (?:the )?(?:active|passive) voice(?:,? (?:keeping|preserving) the meaning)?|(?:edit|correct|fix) (?:only )?(?:the )?(?:verb(?: to agree with the subject)?|grammar|spelling|punctuation)):\s+\S/i.test(fullPrompt) ||
+        /^(?:in (?:js|javascript),? )?what (?:does|will) this (?:javascript|js) (?:expression|snippet|code) (?:return|evaluate to)\?\s*\S/i.test(fullPrompt) ||
         /^what (?:does|will|would)\b[^\n]*\breturn\b[^\n]*\n\s*(?:\x60{3}(?:python|py)?\s*\n)?def [a-z_]\w*\(/i.test(fullPrompt) ||
         /^(?:predict|what is|what does|find)\b[^\n]*(?:output|return value|print)[\s\S]*\n/i.test(fullPrompt))){
       if(!localReasoningAvailable)throw Error('Choose a reasoning model in Settings → Chat to answer this question.');

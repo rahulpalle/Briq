@@ -72,6 +72,22 @@ async function classify(prompt,content,history,profile=null){
   const body=await handler(req,new EventEmitter(),(status,result)=>({status,...result}));
   return {sent,body};
 }
+test('only standalone binary questions with an explicit response format constrain decoding',async()=>{
+  const q='All boats here are blue. A red truck passed by. Does it follow the truck is a boat?';
+  for(const profile of ['qwen36-27b-q3','qwen35-9b-q6']){
+    const {sent,body}=await classify(q+' Reply yes or no.','No',[],profile);
+    assert.equal(sent.grammar,'root ::= "Yes" | "No"');
+    assert.equal(body.text.toLowerCase(),'no');
+    for(const prompt of [q,q+' Reply yes or no and explain.',q+' Reply yes or no or unknown.',
+      'If unsure, ask. '+q+' Reply yes or no.',q+' Reply in uppercase.',
+      'Has my order arrived? Answer yes or no.','I have no notes. Was my file shared? Answer yes or no.']){
+      const free=await classify(prompt,'No',[],profile);
+      assert.equal(free.sent.grammar,undefined,prompt);
+    }
+    const prior=await classify(q+' Reply yes or no.','No',[{role:'user',content:'Hello'},{role:'assistant',content:'Hi'}],profile);
+    assert.equal(prior.sent.grammar,undefined);
+  }
+});
 test('class names map back to the original selection, including when shuffled',async()=>{
   const p='Which relation holds between the two sentences?';
   const names=['contradiction','neutral','entailment'];

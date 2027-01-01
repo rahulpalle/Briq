@@ -424,7 +424,14 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
       // of generating punctuation around it. Reapply the user's label format
       // only after validating that the decoded token is one of the choices.
       const tokenChoice=choice && !names && !previous.length && knownProfile;
-      const grammar=tokenChoice?'root ::= ['+labels.join('')+']':names?'root ::= '+names.map(s=>JSON.stringify(s)).join(' | '):choice?'root ::= "(" ['+labels.join('')+'] ")"':undefined;
+      // Restrict an explicit yes/no answer only for a self-contained
+      // question with supplied premises. Leave room to ask for missing data.
+      const binary=!previous.length && !labels.length && !format &&
+        /[.!]\s+(?:does|do|can|could|may|is|are|has|have|will|would|must)\b/i.test(prompt) &&
+        /\b(?:all|no|only|every|none|always|never|under (?:this|that) rule|necessarily|it follow(?:s)?)\b/i.test(prompt) &&
+        /\?\s+(?:reply|answer|respond)(?: only)?(?: with)? yes or no(?: only)?[.!]?$/i.test(prompt) &&
+        !/\b(?:explain|justify|why|proof|reason|unknown|unsure|uncertain|maybe|if unclear|lowercase|uppercase|json|quote|transcript|my|your|file|account|send|publish|delete|transfer|diagnosis|medication|prescription|dose|symptoms|investment|unclear|insufficient)\b/i.test(prompt);
+      const grammar=binary?'root ::= "Yes" | "No"':tokenChoice?'root ::= ['+labels.join('')+']':names?'root ::= '+names.map(s=>JSON.stringify(s)).join(' | '):choice?'root ::= "(" ['+labels.join('')+'] ")"':undefined;
       // A negative formatting instruction such as “no explanation” must
       // not trigger the long explanatory reply used for “explain”.
       const direct=prompt.replace(/\s+(?:reply|answer|respond|return|give)(?: only)?(?: with)? (?:the )?(?:final )?(?:result|answer|value|number)(?: only)?(?:,? (?:without|no) (?:units?(?: (?:or|and) )?)?(?:explanation|commentary|steps)?)?[.!]?$/i,'');
@@ -572,7 +579,7 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
         const picked=await check(verify);
         if(picked)return reply(200,{text:'('+picked+')'});
       }
-      let result=await infer(shortCalculation && wordProblem && constraints ? system+' '+constraints:system,grammar,factOnly?128:choice?12:ranked?128:brief?192:worked?192:shortCalculation && wordProblem?96:1024);
+      let result=await infer(shortCalculation && wordProblem && constraints ? system+' '+constraints:system,grammar,binary?8:factOnly?128:choice?12:ranked?128:brief?192:worked?192:shortCalculation && wordProblem?96:1024);
       // A model may stop without emitting a label. Make at most one
       // additional read-only attempt within the same cancellation budget.
       const incompleteExplanation=reply=>reply?.finish_reason==='length' ||
@@ -644,6 +651,7 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
       if(result?.finish_reason==='length'){reason='token-limit';throw Error();}
       if(!text)throw Error();
       reason='invalid-format';
+      if(binary && !/^(?:Yes|No)$/.test(text))throw Error();
       if(tokenChoice){
         if(!labels.includes(text))throw Error();
         text='('+text+')';
