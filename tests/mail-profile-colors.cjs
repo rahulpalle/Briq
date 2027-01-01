@@ -56,7 +56,7 @@ async function checkProfile(browser,base,compact){
     });
     const row=i=>page.locator('.mailbox-row[data-id="sample'+i+'"]');
     async function snapshot(){
-      await row(2).locator('.mail-profile:not([data-tone])').waitFor();
+      await row(2).locator('.mail-profile[data-tone]').waitFor();
       await row(4).locator('.mail-profile:not([data-tone])').waitFor();
       return Promise.all(senders.map((_,i)=>row(i).locator('.mail-profile').evaluate(el=>
         el.dataset.brand || (el.dataset.tone?getComputedStyle(el).backgroundColor:'contact'))));
@@ -98,7 +98,7 @@ async function checkProfile(browser,base,compact){
     await row(6).click();
     await page.locator('.comm-reader-actions .mail-profile[data-brand=bestbuy]').waitFor();
     await page.locator('.comm-back').click();
-    assert.equal(colors[2],'contact');
+    assert.match(colors[2],/^rgb/, 'Unsaved workspace members must keep their color');
     assert.equal(colors[5],'linkedin');
     assert.equal(colors[4],'contact');
     for(const i of [1,3,13])assert.match(colors[i],/^rgb/);
@@ -112,6 +112,12 @@ async function checkProfile(browser,base,compact){
     const peer=await context.newPage();
     await peer.goto(base+'/favicon.ico');
     const save=people=>peer.evaluate(({key,people})=>localStorage.setItem(key,JSON.stringify(people)),{key:contactsKey,people});
+    // Directory membership alone must not turn the opened message gray either.
+    await row(2).click();
+    const member=page.locator('.comm-reader-actions .mail-profile');
+    await member.waitFor();
+    assert.equal(await member.evaluate(el=>getComputedStyle(el).backgroundColor),colors[2]);
+    await page.locator('.comm-back').click();
     await row(1).click();
     const head=page.locator('.comm-reader-actions .mail-profile');
     await head.waitFor();
@@ -136,7 +142,7 @@ async function checkProfile(browser,base,compact){
         await syncMailMatches('default',owner,[{id:'jordan',email:''}],true);
       },owner);
       await page.reload();
-      await row(2).locator('.mail-profile:not([data-tone])').waitFor();
+      await row(1).locator('.mail-profile[data-tone]').waitFor();
       assert.equal(await row(1).locator('.mail-profile').evaluate(el=>getComputedStyle(el).backgroundColor),colors[1]);
     }
     console.log(provider,colors);
