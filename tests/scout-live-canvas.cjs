@@ -12,8 +12,8 @@ const site={type:'prototype',name:'Preview',title:'Event page',pages:[
   {label:'Sessions',title:'Studio sessions',body:'Choose a morning or an afternoon session.',actions:[['Return',1]]}]};
 const lab={type:'lab',name:'Code',title:'Check the ticket model',entry:'net',source:'function net(tickets, price) {\n  const costs = 1200 + tickets * 8;\n  return tickets * price - costs;\n}',
   tests:[{args:[140,35],expected:2580},{args:[100,20],expected:0}]};
-const film={type:'film',name:'Video',title:'Working with light',scenes:[{title:'Find the light',caption:'Mark the lightest area first.',seconds:1},
-  {title:'Trace the shadow',caption:'Compare the length of the cast shadow.',seconds:1}]};
+const film={type:'film',name:'Video',title:'Light and shadow',scenes:[{title:'Locate the highlight',caption:'Look for the brightest spot on the sphere, facing the light source.',seconds:3,illustration:'light'},
+  {title:'Draw the cast shadow',caption:'Shade the ground on the side opposite the light. Start darkest where the sphere touches the ground.',seconds:2,illustration:'shadow'}]};
 const motion={type:'canvas',name:'Motion',title:'A swinging pendulum',inputs:[{id:'time',label:'Time',value:2,min:0,max:10,step:.1}],
   outputs:[{id:'angle',label:'Angle',expr:'0.7*cos(2*time)',unit:'radians'}],
   scene:[['line',180,25,460,25,0],['line',320,25,'320+180*sin(angle)','25+180*cos(angle)',0],
@@ -54,32 +54,54 @@ test(async({page,call,type,pane,wait,shot,proof})=>{
         await page.waitForTimeout(225);
         if(mode==='Miniplayer'){
           const {width,height}=await call.boundingBox();assert.deepEqual([width,height],[360,228]);
+          assert(!await call.locator('.voice-glow').isVisible());
+        }else{
+          const clearance=await call.evaluate(d=>{
+            const b=d.querySelector('.voice-glow').getBoundingClientRect();
+            return b.top-b.height*.12-d.querySelector('.scout-live').getBoundingClientRect().bottom;
+          });
+          assert(clearance>=10,JSON.stringify({theme,mode,count,clearance}));
         }
         const stats=await call.locator('iframe[data-scout-view]:visible').evaluateAll(frames=>frames.map(f=>{
           const d=f.contentDocument,h=d.querySelector('.pane-head'),b=d.querySelector('.scout-visual');
           return [d.documentElement.dataset.theme,!!b,Math.round(h.getBoundingClientRect().width-f.contentWindow.innerWidth),
-            b.scrollWidth-b.clientWidth,Math.round(b.getBoundingClientRect().height)];
+            b.scrollWidth-b.clientWidth,Math.round(b.getBoundingClientRect().height),b.scrollHeight-b.clientHeight];
         }));
         assert.equal(stats.length,count);
-        if(!stats.every(([t,vis,w,o,h])=>t===theme && vis && Math.abs(w)<=1 && o<=1 && h>0))await shot('debug-layout');
-        assert(stats.every(([t,vis,w,o,h])=>t===theme && vis && Math.abs(w)<=1 && o<=1 && h>0),JSON.stringify({mode,stats}));
+        const fit=stats.every(([t,vis,w,o,h,vertical])=>t===theme && vis && Math.abs(w)<=1 && o<=1 && h>0 && vertical<=1);
+        if(!fit)await shot('debug-layout');
+        assert(fit,JSON.stringify({mode,stats}));
         await shot('canvas-'+count+'-'+mode.toLowerCase()+'-'+theme);
       }
     }
-    console.log('PASS',count,'panes in both themes, three modes, full strip width and no horizontal overflow');
+    console.log('PASS',count,'panes in both themes, three modes, full strip width, no horizontal or vertical overflow');
   };
   if(!process.env.SCOUT_MEDIA_ONLY){
     await ask('Build an interactive calculator for a workshop in one screen',[demand]);
     await first.getByText('2,580').waitFor();
     const graph=first.getByRole('slider',{name:'Tickets sold',exact:true});
     await graph.press('Home');
-    assert.match(await graph.getAttribute('aria-valuetext'),/Revenue 0\nCosts 1,200|Revenue 0, Costs 1,200/);
+    assert.equal(await graph.getAttribute('aria-valuetext'),'Tickets sold 0, Revenue 0 USD, Costs 1,200 USD');
     await graph.press('End');
     assert.match(await graph.getAttribute('aria-valuetext'),/Revenue 10,500/);
     await graph.press('Tab');
+    await first.getByLabel('Tickets',{exact:true}).evaluate(el=>el.blur());
+    assert.equal(await first.locator('.plot-value').textContent(),'$4,900');
     await layouts(1);
     await ask('Compare costs with two linked calculators in two screens',[demand,margin]);
     await second.getByText('45',{exact:true}).waitFor();
+    assert.equal(await second.locator('.canvas-goal span').innerText(),'95 above break-even');
+    await second.locator('.scenario-list button').first().click();
+    assert.equal(await second.getByLabel('Price',{exact:true}).inputValue(),'25');
+    assert.equal(await first.locator('.plot-value').textContent(),'$3,500');
+    await first.getByLabel('Adjust linked inputs').click();
+    await first.getByLabel('Price',{exact:true}).fill('8');
+    await first.getByLabel('Price',{exact:true}).press('Tab');
+    await second.getByText('No break-even at this price').waitFor();
+    assert(!await second.locator('.goal-track').isVisible());
+    await first.getByLabel('Reset',{exact:true}).click();
+    await first.getByLabel('Adjust linked inputs').click();
+    assert.equal(await second.getByLabel('Price',{exact:true}).inputValue(),'35');
     await type('Set price to 48');
     await second.getByText('30',{exact:true}).waitFor();
     await first.getByText('4,400',{exact:true}).waitFor();
@@ -91,13 +113,23 @@ test(async({page,call,type,pane,wait,shot,proof})=>{
     await first.getByText('620',{exact:true}).waitFor();
     await type('Set price to $28');
     await first.getByText('1,600',{exact:true}).waitFor();
+    await type('Set price to $40 and tickets to 120 and tell me the margin');
+    await call.getByText('Margin 55%.',{exact:true}).waitFor();
+    await first.getByText('2,640',{exact:true}).waitFor();
+    await type('Undo the last canvas change');
+    await first.getByText('1,600',{exact:true}).waitFor();
     assert.equal(requests.length,2);
+    assert.equal(await call.locator('.voice-caption').textContent(),'Tickets needed 60 · Margin 40.82%');
+    assert.equal(await first.locator('.plot-value').textContent(),'$3,920');
+    await second.locator('body').evaluate(n=>n.ownerDocument.activeElement?.blur());
+    console.log('PASS live calculator caption, price comparisons, threshold unavailable, linked reset and accurate point label');
     await page.mouse.move(1,1);
     await layouts(2);
     console.log('PASS shared sliders, local command and editing update siblings without extra model calls');
     await ask('Prototype the event website beside the calculators in three screens',[demand,margin,site]);
     assert(requests.at(-1).replaceAll('\\','').includes('"price":28'));
-    await third.getByText('View sessions').click();
+    assert(requests.at(-1).replaceAll('\\','').includes('"display":"40.82%"'));
+    await third.getByRole('button',{name:'View sessions',exact:true}).click();
     await third.getByText('Studio sessions').waitFor();
     await third.getByText('Edit copy').click();
     await third.getByLabel('Heading').fill('Drawing sessions');
@@ -109,6 +141,26 @@ test(async({page,call,type,pane,wait,shot,proof})=>{
     await fourth.getByText('Run tests').click();
     await fourth.getByText('2 of 2 passed').waitFor();
     await layouts(4);
+    if(proof && !process.env.SCOUT_FAST){
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      const original=await page.evaluateHandle(()=>AnalyserNode.prototype.getFloatTimeDomainData);
+      await page.evaluate(()=>{AnalyserNode.prototype.getFloatTimeDomainData=data=>data.fill(.25);});
+      for(const theme of ['dark','light']){
+        await page.evaluate(t=>synchronousTheme.set(t),theme);
+        await page.waitForTimeout(400);
+        await page.waitForFunction(()=>{
+          const glow=document.querySelector('#scout-voice .voice-glow');
+          const peak=glow.children[1].getBoundingClientRect();
+          return peak.height>glow.getBoundingClientRect().height*1.22 &&
+            peak.top>document.querySelector('#scout-voice .scout-live').getBoundingClientRect().bottom+10;
+        });
+        await shot('peak-four-'+theme);
+      }
+      await page.evaluate(original=>{AnalyserNode.prototype.getFloatTimeDomainData=original;},original);
+      await original.dispose();
+      await page.evaluate(()=>synchronousTheme.set('dark'));
+      await page.emulateMedia({reducedMotion:'reduce'});
+    }
     const switchMode=async mode=>{
       await call.locator('.voice-options').click();
       await call.locator('#voice-views').getByRole('button',{name:mode,exact:true}).click();
@@ -163,6 +215,12 @@ test(async({page,call,type,pane,wait,shot,proof})=>{
     await page.waitForTimeout(410);
     await first.getByText('Pause',{exact:true}).click();
     assert(Number(await first.getByLabel('Time',{exact:true}).inputValue())>2);
+    await first.getByLabel('Time',{exact:true}).fill('3');
+    await first.getByLabel('Time',{exact:true}).press('Tab');
+    await first.getByLabel('Time slider').evaluate(n=>n.blur());
+    await first.getByText('38.5°').waitFor();
+    assert.match(await call.locator('.voice-caption').textContent(),/0.6721 radians/);
+    await page.mouse.move(0,0);
     await shot('motion');
     await type('Plot y = 2x^3 - 4*x from -3 to 3');
     await first.locator('summary').click();
@@ -184,6 +242,17 @@ test(async({page,call,type,pane,wait,shot,proof})=>{
   }
   await ask('Build a narrated video storyboard on sketching',[film]);
   await first.locator('.canvas-film').waitFor();
+  await first.getByLabel('Preview scene').press('End');
+  await page.mouse.move(0,0);
+  await first.getByLabel('Preview scene').evaluate(el=>el.blur());
+  for(const theme of ['light','dark']){
+    await page.evaluate(t=>synchronousTheme.set(t),theme);await page.waitForTimeout(200);
+    await shot('light-study-'+theme);
+  }
+  await first.getByRole('button',{name:/Draw the cast shadow/}).click();
+  assert.equal(await first.getByLabel('Scene heading').inputValue(),'Draw the cast shadow');
+  await page.mouse.move(0,0);await shot('shadow');
+  await first.getByLabel('Scene',{exact:true}).selectOption('0');
   await first.getByLabel('Subtitle',{exact:true}).fill('Find a highlight in your sketch.');
   await first.getByText(/Narrate ·/).click();
   await first.getByText('Render video').click();
@@ -191,6 +260,10 @@ test(async({page,call,type,pane,wait,shot,proof})=>{
   const media=first.locator('.canvas-film video');
   await media.evaluate(async n=>{await n.play();n.pause();});
   assert.equal(await media.evaluate(n=>n.videoWidth),1280);
+  await first.getByRole('button',{name:/Draw the cast shadow/}).click();
+  assert(!await media.isVisible());
+  await first.getByText('Watch export').click();
+  assert(await media.isVisible());
   const [d]=await Promise.all([page.waitForEvent('download'),first.getByText('Download',{exact:true}).click()]);
   await first.getByLabel('Scene',{exact:true}).selectOption('1');
   await first.locator('input[type=file]').setInputFiles(await d.path());
@@ -202,6 +275,21 @@ test(async({page,call,type,pane,wait,shot,proof})=>{
   await first.getByText(/Ready · 720p · Silent/).waitFor();
   await media.evaluate(async n=>{await n.play();n.pause();});
   await shot('movie');
+  const diagram={type:'film',name:'Storyboard',title:'Water cycle',scenes:[{
+    title:'From the ocean to the clouds',caption:'Water evaporates, cools and condenses into cloud droplets.',seconds:3,
+    shapes:[['box',14,80,146,82],['text',87,121,'Ocean'],['arrow',166,121,239,121],['text',201,94,'Heat'],
+      ['box',246,80,146,82],['text',319,121,'Water vapor'],['arrow',399,121,472,121],['text',435,94,'Cooling'],
+      ['box',479,80,146,82],['text',552,121,'Droplets']]}]};
+  await ask('Make a video storyboard for a science class about the water cycle',[diagram]);
+  await first.getByLabel('Scene heading').evaluate(n=>n.value);
+  await page.waitForFunction(()=>document.querySelector('#scout-voice iframe[data-scout-view="Visual 1"]').contentDocument
+    .querySelector('[aria-label="Scene heading"]')?.value==='From the ocean to the clouds');
+  await shot('diagram');
+  await first.getByRole('button',{name:'Add scene'}).click();
+  await first.getByRole('button',{name:'Move earlier'}).click();
+  await first.getByRole('button',{name:'Remove'}).click();
+  assert.equal(await first.getByLabel('Scene heading').inputValue(),'From the ocean to the clouds');
+  console.log('PASS editable storyboard, generated diagram, illustration selection and export preview toggle');
   if(!process.env.SCOUT_MEDIA_ONLY){
     await call.locator('.end-voice').click();
     await call.waitFor({state:'hidden'});

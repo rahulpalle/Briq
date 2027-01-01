@@ -1,14 +1,29 @@
 // Call-only interactive surfaces. Expressions, media and components cross a
 // typed boundary. Only the existing isolated QuickJS worker can run a snippet.
 const scoutCanvas=(()=>{
-  const types=['canvas','prototype','lab','film','evidence','explorer','app'];
+  const types=['canvas','prototype','lab','film','evidence','explorer','app','board'];
   const str=(s,n=80)=>typeof s==='string' && s.trim() && s.length<=n;
   const bounded=n=>Number.isFinite(n)&&Math.abs(n)<=1e12;
   const list=(a,max,min=1)=>Array.isArray(a)&&a.length>=min&&a.length<=max;
   const ok=b=>{if(!b)throw Error('Invalid canvas data');};
   const fmt=n=>Number.isFinite(n)?Number(n.toPrecision(7)).toLocaleString('en-US',{maximumSignificantDigits:7}):'—';
-  const display=(v,unit)=>unit==='%'&&Number.isFinite(v)?fmt(Number(v.toFixed(2)))+'%':fmt(v);
+  const display=(v,unit)=>Number.isFinite(v)&&money(unit)&&!Number.isInteger(v)?
+    v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:Math.abs(v)<.01?6:2}):
+    unit==='%'&&Number.isFinite(v)?fmt(Number(v.toFixed(2)))+'%':
+    Number.isFinite(v)&&/^(?:radians?|rad)$/i.test(unit)?fmt(Number(v.toPrecision(4))):fmt(v);
   const tone=i=>'var(--series-'+(i%6)+')';
+  const currency={__proto__:null,USD:'$',EUR:'€',GBP:'£',JPY:'¥','$':'$','€':'€','£':'£','¥':'¥'};
+  const money=unit=>currency[unit]||'';
+  const amount=(v,unit)=>Number.isFinite(v)&&money(unit)?
+    (v<0?'−':'')+money(unit)+display(Math.abs(v),unit):display(v,unit);
+  const formatted=(v,u)=>amount(v,u)+(u&&u!=='%'&&!money(u)&&Number.isFinite(v)?' '+u:'');
+  // Older saved models have labels but no explicit axis or target bindings.
+  // Infer only unambiguous numeric fields in compatible units.
+  function binding(inputs,id,label,unit=''){
+    const candidates=inputs.filter(f=>!f.options && (id?f.id===id:
+      (money(f.unit)||f.unit)===(money(unit)||unit) && f.label.toLowerCase()===label.toLowerCase()));
+    return candidates.length===1?candidates[0].id:undefined;
+  }
   const compile=scoutCanvasMath.compile;
   function field(row,names){
     const {id,label,min,max,value,step=1,unit='',options}=row;
@@ -23,9 +38,18 @@ const scoutCanvas=(()=>{
     ok([min,max,value,step].every(bounded)&&min<max&&value>=min&&value<=max&&step>0&&step<=max-min);
     return {id,label,min,max,step,value,unit};
   }
-  function panel(raw,base){
+  function panel(raw,base,validShape){
     try{
-      if(raw.type==='film')return scoutFilm.validate(raw,base);
+      if(raw.type==='film')return scoutFilm.validate(raw,base,validShape);
+      if(raw.type==='board'){
+        const {lanes,items=[]}=raw;
+        ok(list(lanes,6,2) && lanes.every(l=>str(l,36)) && new Set(lanes.map(s=>s.trim().toLowerCase())).size===lanes.length);
+        ok(list(items,80,0));
+        return {...base,lanes:lanes.map(s=>s.trim()),items:items.map(({title,detail='',lane=1})=>{
+          ok(str(title,96) && (detail===''||str(detail,240)) && Number.isInteger(lane) && lane>=1 && lane<=lanes.length);
+          return {title:title.trim(),detail:detail.trim(),lane};
+        })};
+      }
       if(raw.type==='evidence'){
         ok(list(raw.claims,24));
         return {...base,claims:raw.claims.map(({claim,finding,sources})=>{
@@ -59,19 +83,47 @@ const scoutCanvas=(()=>{
         return {...base,pages};
       }
       if(raw.type!=='canvas')return;
-      const {inputs=[],outputs=[],group='',plot,scene}=raw;
-      ok(list(inputs,12,0)&&list(outputs,12,0)&&(outputs.length||plot||scene)&&(!group||str(group,32)));
+      const {inputs=[],outputs=[],group='',plot,scene,space}=raw;
+      ok(list(inputs,12,0)&&list(outputs,12,0)&&(outputs.length||plot||scene||space)&&(!group||str(group,32)));
       const names=[],p={...base,group,inputs:inputs.map(r=>field(r,names))};
-      p.outputs=outputs.map(({label,expr,unit='',id})=>{
+      p.outputs=outputs.map(({label,expr,unit='',id,targetFor})=>{
         ok(str(label,54)&&(!unit||str(unit,18)));compile(expr,names);
         if(id!==undefined)field({id,label:'Value',min:0,max:1,value:0},names);
-        return {label,expr,unit,id};
+        const goal=/^(.+?) (?:required|needed|target)$/i.exec(label);
+        const key=(targetFor || goal) && binding(p.inputs,targetFor,goal?.[1]||'',unit);
+        // Legacy break-even models sometimes used 0 as the sentinel when
+        // price cannot cover unit cost. A missing threshold is not zero sales.
+        if(key && /\bbreak[ -]?even\b/i.test(base.name+' '+base.title) &&
+          /^if\(gt\([^,()]+,[^,()]+\),ceil\(.+\/.+\),0\)$/.test(expr.replace(/\s/g,'')))
+          expr=expr.replace(/,\s*0\s*\)\s*$/,',0/0)');
+        return {label,expr,unit,id,...(key?{targetFor:key}:{})};
       });
       if(plot){
         const {min,max,xLabel,curves}=plot;
         ok(bounded(min)&&bounded(max)&&min<max&&str(xLabel,60)&&list(curves,6));
         p.plot={min,max,xLabel,curves:curves.map(({label,expr})=>{
           ok(str(label,48));compile(expr,[...names,'x']);return {label,expr};
+        })};
+        const key=binding(p.inputs,plot.xInput,xLabel.replace(/\s+(?:sold|used|completed)$/i,''));
+        if(key)p.plot.xInput=key;
+        if(str(plot.yUnit,18))p.plot.yUnit=plot.yUnit;
+        else if(key && money(p.outputs[0]?.unit) && p.outputs.every(o=>o.unit===p.outputs[0].unit) &&
+          curves.every(c=>/^(?:sales|revenue|costs?|profit|expenses?)$/i.test(c.label)))p.plot.yUnit=p.outputs[0].unit;
+      }
+      if(space){
+        const {radius,points,edges=[],faces=[]}=space;
+        ok(!scene && bounded(radius) && radius>0 && list(points,64,2) && list(edges,120,0));
+        ok(list(faces,64,0));
+        p.space={radius,faces:faces.map(face=>{
+          ok(list(face,12,3) && new Set(face).size===face.length && face.every(i=>Number.isInteger(i)&&i>=0&&i<points.length));
+          return face.slice();
+        }),points:points.map(row=>{
+          ok(list(row,4,3) && (row[3]===undefined||row[3]===''||str(row[3],36)));
+          const xyz=row.slice(0,3).map(v=>{ok(bounded(v)||str(v,200));compile(String(v),names);return String(v);});
+          return [...xyz,row[3]||''];
+        }),edges:edges.map(pair=>{
+          ok(list(pair,2,2)&&pair[0]!==pair[1]&&pair.every(i=>Number.isInteger(i)&&i>=0&&i<points.length));
+          return pair.slice();
         })};
       }
       if(scene){
@@ -90,19 +142,20 @@ const scoutCanvas=(()=>{
   }
   // The chat receipt and the editor use the same validated expressions.
   // Never echo program text, hidden answers or whole datasets into chat.
-  function totals(p){
-    const env=Object.fromEntries(p.inputs.map(i=>[i.id,i.value]));
-    return p.outputs.map(o=>{
-      const v=compile(o.expr,Object.keys(env)).at(env);
+  function evaluateOutputs(p,env,compiled){
+    return p.outputs.map((o,i)=>{
+      const v=(compiled?.[i] || compile(o.expr,Object.keys(env))).at(env);
       if(o.id)env[o.id]=v;
-      const sign=({USD:'$',EUR:'€',GBP:'£','$':'$','€':'€','£':'£'})[o.unit];
-      const value=typeof sign==='string'? (v<0?'−':'')+sign+fmt(Math.abs(v)):
-        display(v,o.unit)+(o.unit && o.unit!=='%'?' '+o.unit:'');
-      return Number.isFinite(v)?{label:o.label,value}:null;
-    }).filter(Boolean);
+      return v;
+    });
+  }
+  function totals(p){
+    const results=evaluateOutputs(p,Object.fromEntries(p.inputs.map(i=>[i.id,i.value])));
+    return p.outputs.flatMap((o,i)=>Number.isFinite(results[i])?[{label:o.label,value:formatted(results[i],o.unit)}]:[]);
   }
   function describe(p){
     switch(p.type){
+      case 'board':return p.lanes.map((l,i)=>l+' · '+p.items.filter(v=>v.lane===i+1).length).join('\n');
       case 'app':return p.initial.heading+' · '+p.initial.text+' · '+p.initial.buttons.join(', ');
       case 'prototype':return p.pages.map(v=>v.label+' · '+v.title+' — '+v.body).join('\n');
       case 'film':return p.scenes.map(s=>s.title+' · '+s.caption).join('\n');
@@ -111,20 +164,136 @@ const scoutCanvas=(()=>{
       case 'explorer':return p.columns.join(' · ');
       default:{
         return totals(p).map(t=>t.label+' · '+t.value).join('\n') ||
-          (p.plot?'Interactive graph':p.scene?'Interactive diagram':'Interactive calculator');
+          (p.plot?'Interactive graph':p.space?'Interactive 3D model':p.scene?'Interactive diagram':'Interactive calculator');
       }
     }
   }
-  // Share only identically defined controls in an explicitly named group.
+  // Match each control by its complete validated definition within a group.
+  // A different order or an extra private slider needn't break a link.
   function sessions(panels){
     const groups=new Map();
     return panels.map(p=>{
       if(p.type!=='canvas')return {};
-      const key=p.group&&JSON.stringify([p.group,p.inputs]);
-      const model=key && groups.get(key) || {values:p.inputs.map(f=>f.value),paint:new Set()};
-      if(key)groups.set(key,model);
+      const group=p.group || Symbol();
+      if(!groups.has(group))groups.set(group,{models:new Map(),cells:new Map(),paint:new Set()});
+      const {models,cells,paint}=groups.get(group),key=JSON.stringify(p.inputs);
+      if(!models.has(key)){
+        const values=[],links=p.inputs.map((f,i)=>{
+          const id=JSON.stringify(f);
+          if(!cells.has(id))cells.set(id,{value:f.value});
+          const cell=cells.get(id);
+          Object.defineProperty(values,i,{enumerable:true,get:()=>cell.value,set:v=>{cell.value=v;}});
+          return cell;
+        });
+        models.set(key,{values,links,paint});
+      }
+      const model=models.get(key);
+      if(!p.plot)for(const link of model.links)link.hasControls=true;
       return {model};
     });
+  }
+  // Resolve against the controls that are actually on screen. A shared
+  // slider is one cell even when multiple panels render it in different orders.
+  const normal=s=>s.trim().toLowerCase().replace(/[-_ ]+/g,' ');
+  function matchesField(f,text){
+    return [f.label,f.id,f.id?.replace(/([a-z])([A-Z])/g,'$1 $2')].some(s=>s && normal(s)===normal(text));
+  }
+  function changeValue(f,current,verb,mode,raw){
+    if(f.options){
+      if(mode==='by'||mode==='scale')return;
+      const selected=f.options.filter(s=>s.toLowerCase()===raw);
+      return selected.length===1?f.options.indexOf(selected[0]):'Choose one of the listed options for '+f.label+'.';
+    }
+    const quantity=/^([$€£¥]?)(-?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+))\s*(.*)$/.exec(raw);
+    if(!quantity)return;
+    const [,sign,number,suffix]=quantity,v=Number(number.replaceAll(',',''));
+    const percent=/^(?:%|percent)$/.test(suffix),points=/^percentage points?$/.test(suffix);
+    const coin=({__proto__:null,dollar:'$',dollars:'$',euro:'€',euros:'€',pound:'£',pounds:'£',yen:'¥'})[suffix]||money(suffix.toUpperCase());
+    const scale=({__proto__:null,double:2,triple:3,halve:.5,multiply:v,divide:1/v})[verb];
+    if(scale!==undefined && (sign || suffix || !Number.isFinite(scale)))return 'Choose a valid multiplier or divisor.';
+    if(suffix && !coin && !percent && !points && suffix!==(f.unit||'').toLowerCase() && !/^units?$/.test(suffix))return;
+    if((sign && sign!==money(f.unit)) || (coin && coin!==money(f.unit)) ||
+      ((points || percent && mode!=='by') && f.unit!=='%'))return 'Check the units for '+f.label+'.';
+    const delta=percent?current*v/100:v;
+    const direction=/^(decrease|lower|drop|reduce|cut)$/.test(verb)?-1:1;
+    const next=scale!==undefined?current*scale:mode==='by'?current+direction*delta:v;
+    const value=Number(next.toPrecision(12));
+    return Number.isFinite(value)&&value>=f.min&&value<=f.max?value:
+      f.label+' must be between '+formatted(f.min,f.unit)+' and '+formatted(f.max,f.unit)+'.';
+  }
+  function adjust(cmd,panels,history={}){
+    if(!panels.length || cmd.length>600)return;
+    cmd=cmd.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ')
+      .replace(/^(?:(?:please|now|can you|could you|would you|what if(?: we| i)?)[, ]+)+/,'');
+    const scope=/^(?:in|on) (?:the )?([^,]+?)(?: (?:pane|panel|screen|view))?(?:, | (?=set |change |double |halve |what |tell me |raise |lower ))(.+)$/.exec(cmd);
+    const targets=scope?panels.filter(({p})=>[p.name,p.title].some(s=>s && normal(s)===normal(scope[1]))):panels;
+    if(!targets.length)return;
+    if(scope)cmd=scope[2];
+    const staged=new Map();
+    // Preview a hypothetical using exactly the formulas behind the displayed
+    // numbers. An explicit "what would ... be if" must leave sliders alone.
+    const preview=/^(?:(?:what|how much) would (.+?) be|what happens to (.+?)) if (?:we |i |you )?(.+)$/.exec(cmd);
+    const read=/^(?:(.+?),? (?:and |then )+)?(?:what is|what's|what’s|how much is|tell me|read out|give me) (.+)$/.exec(cmd);
+    const ask=(preview?.[1]||preview?.[2]||read?.[2])?.replace(/^(?:the |my |our )?(?:new |current |updated )?/,'').replace(/ (?:now|right now)$/,'');
+    const changes=preview?preview[3]:read?(read[1]||''):cmd;
+    let metric;
+    if(ask){
+      const found=[];
+      for(const {p,model} of targets)p.outputs.forEach((o,i)=>{
+        if(matchesField(o,ask))found.push({p,model,o,i});
+      });
+      if(!found.length)return;
+      if(found.length>1)return 'Which pane should I use for '+found[0].o.label+'?';
+      metric=found[0];
+    }
+    const undo=!scope && /^undo (?:the )?(?:last )?(?:canvas|slider|calculator) (?:edit|change|update)s?$/.test(changes);
+    if(undo){
+      if(!history.last || history.last.some(({cell,value})=>cell.value!==value || !panels.some(c=>c.model.links.includes(cell))))
+        return 'There’s no matching canvas change to undo in this view.';
+      for(const {cell,before} of history.last)staged.set(cell,before);
+    }else if(changes){
+      const parts=changes.split(/,\s+(?:(?:and |then )+)?| (?:and |then )+/);
+      if(parts.length>12)return;
+      for(const [index,clause] of parts.entries()){
+        const part=preview?clause.replace(/^(.+?) (?:was|were|went to|is) (.+)$/,'set $1 to $2'):clause;
+        const factor=/^(double|triple|halve) (.+)$/.exec(part);
+        const edit=factor?[part,factor[1],factor[2],'scale','1']:
+          /^(?:(set|change|make|adjust|increase|decrease|raise|lower|drop|reduce|cut|boost|multiply|divide) )?(.+?) (to|by|=) (.+)$/.exec(part);
+        if(!edit || (!edit[1] && ((!index && !preview) || edit[3]==='by')))return;
+        const [,verb,label,mode,raw]=edit;
+        const cells=new Map();
+        for(const {p,model} of targets)p.inputs.forEach((f,i)=>{
+          if(matchesField(f,label.replace(/^(?:the |my |our )/,'')))cells.set(model.links[i],f);
+        });
+        if(!cells.size)return;
+        if(cells.size>1)return 'Which pane should I use for '+label+'?';
+        const [[cell,f]]=cells;
+        const value=changeValue(f,staged.get(cell)??cell.value,verb,mode,raw);
+        if(typeof value!=='number')return value;
+        staged.set(cell,value);
+      }
+    }
+    let answer='';
+    if(metric){
+      const {p,model,o,i}=metric;
+      const reading=values=>{
+        const env=Object.fromEntries(p.inputs.map((f,j)=>[f.id,values.get(model.links[j])??model.values[j]]));
+        const value=evaluateOutputs(p,env)[i];
+        return Number.isFinite(value)?formatted(value,o.unit):'unavailable';
+      };
+      const result=reading(staged);
+      answer=preview?o.label+' would be '+result+' (currently '+reading(new Map())+').':o.label+' '+result+'.';
+      history.reply={output:o,text:answer};
+      if(preview)return answer;
+    }
+    if(!staged.size)return answer || undefined;
+    // Only write after every clause and requested result has resolved.
+    const groups=new Set(panels.filter(c=>c.model.links.some(cell=>staged.has(cell))).map(c=>c.model.paint));
+    for(const c of panels)if(groups.has(c.model.paint))c.prepare?.();
+    history.last=undo?null:Array.from(staged,([cell,value])=>({cell,value,before:cell.value}));
+    for(const [cell,value] of staged)cell.value=value;
+    for(const set of groups)for(const paint of set)paint();
+    return answer;
   }
   function el(tag,cls='',value){
     const n=document.createElement(tag);if(cls)n.className=cls;
@@ -152,8 +321,9 @@ const scoutCanvas=(()=>{
     const root=el('section','canvas-body canvas-'+p.type);host.append(root);
     const signal=new AbortController();
     if(p.type==='canvas')return calculator(root,p,host,state);
-    if(p.type==='film')return scoutFilm.render(root,p,host,state,{el,button,download,menu});
+    if(p.type==='film')return scoutFilm.render(root,p,host,state,{el,button,menu,tool});
     if(p.type==='prototype')prototype(root,p,host,state);
+    if(p.type==='board')board(root,p,host,state);
     if(p.type==='app')app(root,p,host,state,signal);
     if(p.type==='lab')lab(root,p,host,state,signal);
     if(p.type==='explorer')explorer(root,p,host,state);
@@ -172,6 +342,119 @@ const scoutCanvas=(()=>{
     }
     return ()=>{signal.abort();host.scoutCancel?.();};
   }
+  function tool(node,label,path){
+    node.ariaLabel=label;node.title=label;
+    const icon=svg('svg',{viewBox:'0 0 24 24','aria-hidden':true,fill:'none',stroke:'currentColor',
+      'stroke-linecap':'round','stroke-linejoin':'round','stroke-width':1.7});
+    icon.append(svg('path',{d:path}));node.append(icon);
+    return node;
+  }
+  function goalView(p,root){
+    const index=p.outputs.findIndex(o=>o.targetFor);
+    if(index<0)return;
+    const output=p.outputs[index],input=p.inputs.find(f=>f.id===output.targetFor);
+    const group=el('div','canvas-goal'),heading=el('div'),current=el('strong'),delta=el('span');
+    const targetLabel=/\bbreak[ -]?even\b/i.test(p.name+' '+p.title)?'break-even':'target';
+    const rail=el('div','goal-track'),target=el('i'),progress=el('b');
+    rail.ariaHidden='true';rail.append(progress,target);
+    heading.append(current,delta);group.append(heading,rail);root.append(group);
+    return (values,results)=>{
+      const value=values[input.id],goal=results[index],gap=Number((value-goal).toPrecision(10));
+      const lo=Math.min(0,input.min,goal),hi=Math.max(input.max,goal);
+      const valid=Number.isFinite(goal)&&hi>lo;
+      rail.hidden=!valid;
+      current.textContent=input.label+' · '+amount(value,input.unit);
+      delta.textContent=valid?(gap?amount(Math.abs(gap),input.unit)+(gap>0?' above ':' below ')+targetLabel:'On target'):
+        (targetLabel==='break-even'?'No break-even at this price':'Target unavailable');
+      group.classList.toggle('under',!valid||gap<0);
+      if(valid){
+        const position=v=>100*(v-lo)/(hi-lo)+'%';
+        target.style.left=position(goal);progress.style.width=position(value);
+      }
+    };
+  }
+  // Evaluate nearby settings with the panel's own expressions. A row changes
+  // the shared input, so every linked view uses the same assumptions.
+  function scenarios(p,root,fields,outputs){
+    if(p.plot||p.scene||!p.outputs.length||p.outputs.length>3)return;
+    const goal=p.outputs.find(o=>o.targetFor);
+    const i=p.inputs.findIndex(f=>!f.options&&f.id!==goal?.targetFor&&f.id!=='time'&&
+      p.outputs.some(o=>o.expr.split(/\W+/).includes(f.id)));
+    if(i<0)return;
+    const field=p.inputs[i],grid=el('div','scenario-list'),header=el('div');
+    const size=Math.max(1,Math.round((field.max-field.min)/field.step/14))*field.step;
+    grid.style.setProperty('--results',p.outputs.length);
+    header.append(el('span','',field.label),...p.outputs.map(o=>el('span','',o.label)));
+    const rows=[-2,-1,1,2].map(()=>{
+      const b=button('',()=>fields[i].update(+b.value));
+      b.append(el('span'),...p.outputs.map(()=>el('span')));return b;
+    });
+    grid.append(header,...rows);root.append(grid);
+    return env=>{
+      const now=env[field.id];
+      const alternatives=[-4,-3,-2,-1,1,2,3,4].map(n=>Number((now+size*n).toPrecision(12)))
+        .filter(v=>v>=field.min&&v<=field.max&&v!==now)
+        .sort((a,b)=>Math.abs(a-now)-Math.abs(b-now)).slice(0,4).sort((a,b)=>a-b);
+      grid.hidden=!alternatives.length;
+      rows.forEach((b,k)=>{
+        const v=alternatives[k];
+        b.hidden=v===undefined;if(b.hidden)return;
+        const data={...env,[field.id]:v};
+        b.value=v;
+        b.firstChild.textContent=formatted(v,field.unit);
+        b.title='Set '+field.label+' to '+b.firstChild.textContent;
+        outputs.forEach((fn,j)=>{
+          const o=p.outputs[j],value=fn.at(data);if(o.id)data[o.id]=value;
+          b.children[j+1].textContent=formatted(value,o.unit);
+        });
+      });
+    };
+  }
+  // Sample a time-driven scene only when non-time inputs change. Use the
+  // actual equations for the path, so scrubbing and playback stay in sync.
+  function motionGuides(p,scene,outputs,art){
+    const time=p.inputs.find(f=>f.id==='time'&&!f.options);
+    const dots=scene.filter(o=>o.shape==='dot');
+    if(!time||!dots.length)return;
+    const backdrop=svg('g',{'aria-hidden':true});
+    let stamp;
+    return env=>{
+      const key=JSON.stringify(p.inputs.filter(f=>f!==time).map(f=>env[f.id]));
+      if(key!==stamp){
+        stamp=key;
+        const paths=dots.map(()=>[]);
+        for(let step=0;step<=120;step++){
+          const data={...env,time:time.min+(time.max-time.min)*step/120};
+          outputs.forEach((fn,i)=>{const id=p.outputs[i].id;if(id)data[id]=fn.at(data);});
+          dots.forEach(({coords},i)=>{
+            const x=coords[0].at(data),y=coords[1].at(data);
+            if(x>=0&&x<=640&&y>=0&&y<=260)paths[i].push([x,y]);
+          });
+        }
+        const pattern=svg('pattern',{id:'scene-dots',width:16,height:16,patternUnits:'userSpaceOnUse'});
+        pattern.append(svg('circle',{cx:1,cy:1,r:.7,fill:'currentColor',opacity:.16}));
+        backdrop.replaceChildren(pattern,svg('rect',{width:640,height:260,fill:'url(#scene-dots)'}));
+        paths.forEach((path,i)=>{
+          if(path.length!==121||path.some(([x,y],j)=>j&&Math.hypot(x-path[j-1][0],y-path[j-1][1])>40))return;
+          const ink=tone(dots[i].end);
+          const d=path.map(([x,y])=>x.toFixed(2)+','+y.toFixed(2)).join('L');
+          backdrop.append(svg('path',{d:'M'+d,stroke:ink,'stroke-width':1.6,fill:'none',opacity:.48,'stroke-dasharray':'4 5'}));
+        });
+      }
+      art.append(backdrop);
+      if(!/\bpendulum\b/i.test(p.title+' '+p.name))return;
+      const [cx,cy]=dots[0].coords.map(fn=>fn.at(env));
+      const rod=scene.find(o=>o.shape==='line' && o.coords[2].at(env)===cx&&o.coords[3].at(env)===cy);
+      if(!rod)return;
+      const [x,y]=rod.coords.map(fn=>fn.at(env)),radius=Math.hypot(cx-x,cy-y);
+      if(!(radius>50&&radius<260&&cy>y))return;
+      const angle=Math.atan2(cx-x,cy-y),ink=tone(dots[0].end),r=radius*.42;
+      art.append(svg('line',{x1:x,y1:y,x2:x,y2:y+radius+16,stroke:'var(--soft)','stroke-dasharray':'4 5'}),
+        svg('path',{d:'M'+x+' '+y+'v'+r+'A'+r+' '+r+' 0 0 '+(angle>0?0:1)+' '+(x+r*Math.sin(angle))+' '+(y+r*Math.cos(angle))+'Z',fill:ink,'fill-opacity':.13,stroke:ink}),
+        svg('circle',{cx:x,cy:y,r:5,fill:'currentColor'}),
+        svg('text',{x:x+(angle>0?-14:14),y:y+r,'text-anchor':angle>0?'end':'start',fill:ink,'font-size':14,'font-weight':570},(angle*180/Math.PI).toFixed(1)+'°'));
+    };
+  }
   function calculator(root,p,host,state){
     const model=state.model??=sessions([p])[0].model;
     const names=p.inputs.map(f=>f.id);
@@ -182,11 +465,26 @@ const scoutCanvas=(()=>{
     const metrics=el('div','canvas-metrics'),controls=el('div','canvas-controls'),error=el('div','canvas-warning');
     error.role='status';
     const labels=p.outputs.map(o=>{
-      const value=el('strong'),row=el('div');
-      row.append(el('small','',o.label),value,el('small','canvas-unit',o.unit==='%'?'':o.unit));metrics.append(row);return value;
+      const value=el('strong'),row=el('div'),number=el('span'),unit=money(o.unit);
+      value.append(number);
+      const ring=o.unit==='%' && !p.plot && p.outputs.length<=2?el('i','metric-ring'):null;
+      if(ring){ring.ariaHidden='true';row.append(ring);row.classList.add('with-ring');}
+      row.append(el('small','',o.label),value,el('small','canvas-unit',o.unit==='%'||unit?'':o.unit));metrics.append(row);
+      return v=>{
+        const priced=unit&&Number.isFinite(v);
+        value.dataset.sign=priced?(v<0?'−':'')+unit:'';
+        number.textContent=display(priced?Math.abs(v):v,o.unit);
+        if(ring){
+          ring.hidden=!(v>=0&&v<=100);
+          ring.style.setProperty('--ratio',ring.hidden?'0%':v+'%');
+        }
+      };
     });
     const scene=p.scene?.map(([shape,...args])=>({shape,end:args.pop(),coords:args.map(a=>compile(a,names))}));
     const art=svg('svg',{viewBox:'0 0 640 260',role:'img','aria-label':p.title});
+    const dots=scene?.filter(o=>o.shape==='dot');
+    if(dots?.length===1)dots[0].end=0;
+    const guides=scene&&motionGuides(p,scene,outputs,art);
     const plot=el('div','canvas-plot'),legend=el('div','canvas-line canvas-key');
     const readout=el('div','canvas-readout');
     readout.hidden=true;
@@ -203,9 +501,18 @@ const scoutCanvas=(()=>{
     plot.onblur=()=>cursor(null);
     plot.onpointerleave=()=>cursor(null);
     let cursor=()=>{};
-    if(labels.length)root.append(metrics);
+    const heading=el('div','calculator-head'),tools=el('div','canvas-line calculator-tools');
+    if(labels.length)heading.append(metrics);
+    if(p.plot)heading.append(legend);
+    heading.append(tools);root.append(heading);
+    const updateGoal=goalView(p,root);
     if(scene)root.append(art);
-    if(p.plot)root.append(legend,plot);
+    const vectors=p.space?.points.map(row=>row.slice(0,3).map(expr=>compile(expr,names)));
+    const project=p.space && scoutVisuals.spatialView(host,{type:'model',name:p.name,title:p.title,
+      vertices:p.space.points.map(row=>[0,0,0,row[3]]),edges:p.space.edges,faces:p.space.faces,radius:p.space.radius},root);
+    const spatialError=el('small');
+    if(project)root.append(spatialError);
+    if(p.plot)root.append(plot);
     const fields=p.inputs.map((f,i)=>{
       const row=el('div','canvas-field'),title=el('div','canvas-line');
       const update=v=>{
@@ -220,15 +527,39 @@ const scoutCanvas=(()=>{
         input.type='number';input.ariaLabel=f.label;input.onchange=()=>update(input.valueAsNumber);
         range.type='range';range.ariaLabel=f.label+' slider';range.oninput=()=>update(range.valueAsNumber);
       }
-      title.append(el('span','',f.label+(f.unit?' · '+f.unit:'')),input);row.append(title);
+      const field=el('label','canvas-entry');
+      if(money(f.unit))field.append(el('span','',money(f.unit)));
+      field.append(input);
+      title.append(el('span','',f.label+(f.unit&&!money(f.unit)?' · '+f.unit:'')),field);row.append(title);
       if(!f.options)row.append(range);controls.append(row);
-      return {input,range,update};
+      return {input,range,update,row};
     });
-    if(fields.length)root.append(controls);
+    if(fields.length){
+      if(p.plot && model.links.some(link=>link.hasControls)){
+        const all=model.links.every(link=>link.hasControls);
+        const show=visible=>{
+          controls.hidden=all&&!visible;
+          if(!all)fields.forEach((f,i)=>{f.row.hidden=model.links[i].hasControls&&!visible;});
+        };
+        const adjust=tool(button('',()=>{
+          const visible=adjust.ariaExpanded!=='true';
+          show(visible);adjust.ariaExpanded=String(visible);
+        }),'Adjust linked inputs','M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0');
+        show(false);adjust.ariaExpanded='false';tools.append(adjust);
+      }
+      root.append(controls);
+    }
     root.append(error);
-    const details=el('details'),tools=el('div','canvas-line');
-    details.append(el('summary','','Formulas'));
-    for(const [i,o] of p.outputs.entries())details.append(el('code','',(o.id||o.label)+' = '+o.expr));
+    const compare=scenarios(p,root,fields,outputs);
+    const details=el('details'),formulas=el('section','canvas-formulas');
+    details.append(tool(el('summary'),'Formulas','M4 9h9m1-5c-3-1-5 0-5.5 3L7 17q-.5 4-4 3M13 14l7 7m-7 0 7-7'));
+    details.ontoggle=()=>{formulas.hidden=!details.open;};
+    formulas.hidden=true;
+    for(const o of p.outputs){
+      const line=el('div','output-formula');
+      line.append(el('span','',o.label),el('code','',(o.id?o.id+' = ':'')+o.expr));
+      formulas.append(line);
+    }
     const derivatives=curves.map((c,i)=>{
       const input=el('input'),note=el('small'),line=el('label','canvas-equation');
       input.type='text';input.maxLength=320;input.value=exprs[i];input.ariaLabel=c.label+' formula';
@@ -238,12 +569,16 @@ const scoutCanvas=(()=>{
           exprs[i]=input.value;fns[i]=fn;error.textContent='';paint();
         }catch(e){input.value=exprs[i];error.textContent=e.message;}
       };
-      line.append(el('span','',c.label+'(x)'),input,note);details.append(line);
+      line.append(el('span','',c.label+'(x)'),input,note);formulas.append(line);
       return {note,input};
     });
-    if(curves.length || labels.length)tools.append(details);
+    if(curves.length || labels.length){tools.append(details);heading.after(formulas);}
     let timer=0;
-    const stop=()=>{cancelAnimationFrame(timer);timer=0;play.textContent='Play';};
+    const stop=()=>{
+      cancelAnimationFrame(timer);
+      if(timer)syncReadout();
+      timer=0;play.textContent='Play';
+    };
     const animate=p.inputs.findIndex(f=>f.id==='time'&&!f.options);
     const play=button('Play',()=>{
       if(timer){stop();return;}
@@ -260,38 +595,67 @@ const scoutCanvas=(()=>{
     });
     if(animate>=0)tools.append(play);
     function reset(){
-      stop();model.values=p.inputs.map(f=>f.value);
+      stop();p.inputs.forEach((f,i)=>{model.values[i]=f.value;});
       curves.forEach((c,i)=>{derivatives[i].input.value=exprs[i]=c.expr;fns[i]=compile(c.expr,[...names,'x']);});
       error.textContent='';for(const fn of model.paint)fn();
     }
-    if(fields.length||curves.length)tools.append(button('Reset',reset));
-    root.append(tools);
+    if(fields.length||curves.length)tools.append(tool(button('',reset),'Reset','M4 10a8 8 0 1 1 1 7M4 4v6h6'));
     let env={},result=[];
-    function paint(){
+    function syncReadout(){
+      if(state.readout && labels.length)
+        state.readout(p.outputs.slice(0,2).map((o,i)=>o.label+' '+formatted(result[i],o.unit)).join(' · '),result);
+    }
+    function paint(resizing=false){
       env={};
-      fields.forEach(({input,range},i)=>{input.value=range.value=model.values[i];env[p.inputs[i].id]=model.values[i];});
-      result=outputs.map((fn,i)=>{
-        const v=fn.at(env),o=p.outputs[i];if(o.id)env[o.id]=v;
-        labels[i].textContent=display(v,o.unit);return v;
+      fields.forEach(({input,range},i)=>{
+        const f=p.inputs[i],v=model.values[i];
+        // Opening controls resizes the graph. Leave any uncommitted number
+        // alone until its native change event fires.
+        if(!resizing && input.value!==String(v))input.value=v;
+        range.value=v;env[f.id]=v;
+        range.style.setProperty('--level',100*(v-f.min)/(f.max-f.min)+'%');
       });
+      result=evaluateOutputs(p,env,outputs);
+      result.forEach((v,i)=>labels[i](v));
+      updateGoal?.(env,result);
+      compare?.(env);
+      if(project){
+        const points=vectors.map(row=>row.map(fn=>fn.at(env)));
+        const valid=points.every(row=>row.every(v=>bounded(v)&&Math.abs(v/p.space.radius)<100));
+        project(valid?points:null);
+        spatialError.hidden=valid;
+        spatialError.textContent=valid?'':'The model is undefined at these settings.';
+      }
+      if(!timer)syncReadout();
       if(scene){
         art.replaceChildren();
+        guides?.(env);
+        if(guides){
+          const shine=svg('radialGradient',{id:'orb-gloss',cx:'.32',cy:'.26',r:'.8'});
+          for(const [offset,color,opacity] of [[0,'#fff',.8],[.35,'#fff',.06],[.8,'#000',.26],[1,'#000',.43]])
+            shine.append(svg('stop',{offset,'stop-color':color,'stop-opacity':opacity}));
+          art.append(shine);
+        }
         for(const {shape,end,coords} of scene){
           const args=coords.map(f=>f.at(env));
           if(args.some(a=>!Number.isFinite(a)||Math.abs(a)>1e5))continue;
           const [x,y,b,c]=args;
           if(shape==='text')art.append(svg('text',{x,y,fill:tone(0),'text-anchor':'middle','font-size':17},end));
-          if(shape==='dot'&&b>0)art.append(svg('circle',{cx:x,cy:y,r:b,fill:tone(end)}));
-          if(shape==='line')art.append(svg('line',{x1:x,y1:y,x2:b,y2:c,stroke:tone(end),'stroke-width':3}));
+          if(shape==='dot'&&b>0){
+            art.append(svg('circle',{cx:x,cy:y,r:b,fill:tone(end)}));
+            if(guides)art.append(svg('circle',{cx:x,cy:y,r:b,fill:'url(#orb-gloss)',stroke:tone(end)}));
+          }
+          if(shape==='line')art.append(svg('line',{x1:x,y1:y,x2:b,y2:c,stroke:tone(end),'stroke-width':guides?1.7:3,'stroke-linecap':'round'}));
           if(shape==='box'&&b>0&&c>0)art.append(svg('rect',{x,y,width:b,height:c,rx:4,fill:tone(end)}));
         }
       }
       if(p.plot){
-        const {min,max,xLabel}=p.plot;
+        const {min,max,xLabel,xInput,yUnit}=p.plot;
+        const chosen=env[xInput],pinned=Number.isFinite(chosen)&&chosen>=min&&chosen<=max;
         const samples=fns.map(fn=>Array.from({length:161},(_,j)=>fn.at({...env,x:min+(max-min)*j/160})));
         const values=samples.flat().filter(Number.isFinite);
-        const width=Math.max(340,plot.clientWidth||600),height=Math.max(140,plot.clientHeight||224);
-        const left=width<400?55:65,span=width-left-31,vertical=height-53;
+        const width=Math.max(270,plot.clientWidth||600),height=Math.max(104,plot.clientHeight||224);
+        const left=width<400?50:62,span=width-left-(width<400?22:32),vertical=height-58;
         const graph=svg('svg',{viewBox:'0 0 '+width+' '+height,role:'img','aria-label':p.title});
         plot.replaceChildren(graph);
         cursor=()=>{};
@@ -299,25 +663,53 @@ const scoutCanvas=(()=>{
         let low=Math.min(...values),high=Math.max(...values);
         if(low===high){low-=1;high+=1;}
         if(!Number.isFinite(high-low)||low===high){plot.textContent='Choose a smaller range.';return;}
-        function tick(v){
-          return Number(v.toPrecision(4)).toLocaleString('en-US',{notation:Math.abs(v)>=1e6?'compact':Math.abs(v)<0.001&&v!==0?'scientific':'standard',maximumSignificantDigits:4});
+        const unit=money(yUnit);
+        const scale=(high-low)/(height<145?2:height<192?3:4),base=10**Math.floor(Math.log10(scale));
+        const step=base*([1,1.5,2,2.5,3,4,5,6,8,10].find(v=>v*base>=scale)||10);
+        const lower=Math.floor(low/step),upper=Math.ceil(high/step);
+        const nice=Number.isFinite(step)&&step>0&&upper>lower&&upper-lower<=6&&Number.isSafeInteger(lower);
+        if(nice){low=lower*step;high=upper*step;}
+        const intervals=nice?upper-lower:4;
+        const color=i=>i===1 && fns.length===2?'var(--soft)':tone(i);
+        const py=v=>12+vertical*((high-v)/(high-low));
+        function tick(v,compact=false){
+          return Number(v.toPrecision(4)).toLocaleString('en-US',{notation:compact||Math.abs(v)>=100000?'compact':Math.abs(v)<0.001&&v!==0?'scientific':'standard',maximumSignificantDigits:4});
         }
-        const label=(x,y,text,anchor='middle')=>graph.append(svg('text',{x,y,fill:'var(--soft)','text-anchor':anchor,'font-size':12},text));
-        for(let i=0;i<=4;i++){
-          const y=10+i*vertical/4;
-          graph.append(svg('line',{x1:left,x2:left+span,y1:y,y2:y,stroke:'var(--border)'}));
-          label(left-9,y+4,tick(high-(high-low)*i/4),'end');
-          if(i%2===0 || width>430)label(left+i*span/4,height-23,tick(min+(max-min)*i/4));
+        const label=(x,y,text,anchor='middle',fill='var(--soft)')=>graph.append(svg('text',{x,y,fill,'text-anchor':anchor,'font-size':width<400?10.5:12},text));
+        for(let i=0;i<=intervals;i++){
+          const y=12+i*vertical/intervals,v=nice?(upper-i)*step:high-(high-low)*i/intervals;
+          graph.append(svg('line',{x1:left,x2:left+span,y1:y,y2:y,stroke:'currentColor','stroke-opacity':v===0?.19:.09}));
+          label(left-9,y+4,(v<0?'−':'')+unit+tick(Math.abs(v),Math.max(high,-low)>=10000)+(yUnit==='%'?'%':''),'end');
         }
-        label(left+span/2,height-3,xLabel.length>42?xLabel.slice(0,41)+'…':xLabel);legend.replaceChildren();
+        const pxNow=left+span*(chosen-min)/(max-min);
+        const maxTicks=width<400?2:width<650?4:6;
+        const divisions=Array.from({length:maxTicks-1},(_,i)=>maxTicks-i)
+          .find(d=>Number.isInteger((max-min)/d))||maxTicks;
+        for(let i=0;i<=divisions;i++){
+          const x=left+i*span/divisions;
+          if(!pinned||Math.abs(x-pxNow)>43)label(x,height-26,tick(min+(max-min)*i/divisions));
+        }
+        if(pinned)label(pxNow,height-26,tick(chosen),'middle',color(0));
+        const caption=xLabel+(yUnit && !unit && yUnit!=='%'?' · '+yUnit:'');
+        const limit=Math.floor(span/7);
+        label(left+span/2,height-4,caption.length>limit?caption.slice(0,limit-1)+'…':caption);legend.replaceChildren();
+        const fade=svg('linearGradient',{id:'curve-fade',x1:0,y1:0,x2:0,y2:1});
+        for(const [offset,opacity] of [[0,.22],[1,.015]])fade.append(svg('stop',{offset,'stop-color':color(0),'stop-opacity':opacity}));
+        graph.append(fade);
         samples.forEach((samples,i)=>{
           let d='',op='M';
           samples.forEach((v,j)=>{
             if(!Number.isFinite(v)){op='M';return;}
-            d+=op+(left+span*j/160)+' '+(10+vertical*((high-v)/(high-low))).toFixed(2);op='L';
+            d+=op+(left+span*j/160)+' '+py(v).toFixed(2);op='L';
           });
-          graph.append(svg('path',{d,fill:'none',stroke:tone(i),'stroke-width':2.25,'stroke-linejoin':'round'}));
-          const key=el('span','',curves[i].label);key.style.setProperty('--key',tone(i));legend.append(key);
+          if(!i && fns.length<=2 && samples.every(Number.isFinite)){
+            const bottom=py(Math.max(low,Math.min(high,0)));
+            graph.append(svg('path',{d:d+'L'+(left+span)+' '+bottom+'H'+left+'Z',fill:'url(#curve-fade)'}));
+          }
+          const secondary=i===1&&fns.length===2;
+          graph.append(svg('path',{d,fill:'none',stroke:color(i),'stroke-width':secondary?1.8:2.5,
+            'stroke-linejoin':'round','stroke-linecap':'round','stroke-dasharray':secondary?'5 5':'none',opacity:secondary?.68:1}));
+          const key=el('span','',curves[i].label);key.style.setProperty('--key',color(i));legend.append(key);
           const derivative=fns[i].derivative(env);
           derivatives[i].note.textContent=derivative?'Derivative · '+derivative:'';
         });
@@ -326,59 +718,80 @@ const scoutCanvas=(()=>{
         plot.setAttribute('aria-valuemin',min);plot.setAttribute('aria-valuemax',max);
         cursor=n=>{
           marker.replaceChildren();readout.hidden=n===null;
-          if(n===null)return;
-          state.sample=n;
-          const x=min+(max-min)*n/160,px=left+span*n/160;
+          const resting=n===null;
+          if(resting&&!pinned)return;
+          if(!resting)state.sample=n;
+          const x=resting?chosen:min+(max-min)*n/160,px=resting?pxNow:left+span*n/160;
           const entries=[xLabel+' '+fmt(x)];
-          marker.append(svg('line',{x1:px,x2:px,y1:10,y2:10+vertical,stroke:'var(--soft)','stroke-dasharray':'3 4'}));
+          const first=resting?fns[0].at({...env,x}):samples[0][n];
+          const pin=resting&&Number.isFinite(first)&&first<=high&&first>=low;
+          marker.append(svg('line',{x1:px,x2:px,y1:pin?py(first):12,y2:12+vertical,stroke:color(0),'stroke-dasharray':'3 4'}));
           samples.forEach((v,i)=>{
-            if(!Number.isFinite(v[n]))return;
-            marker.append(svg('circle',{cx:px,cy:10+vertical*(high-v[n])/(high-low),r:4.5,fill:tone(i),stroke:'var(--bg)','stroke-width':2}));
-            entries.push(curves[i].label+' '+fmt(v[n]));
+            const value=resting?fns[i].at({...env,x}):v[n];
+            if(!Number.isFinite(value)||value>high||value<low)return;
+            if(!i)marker.append(svg('circle',{cx:px,cy:py(value),r:10,fill:color(i),opacity:.19}));
+            marker.append(svg('circle',{cx:px,cy:py(value),r:i?4:5.8,fill:color(i),stroke:'var(--bg)','stroke-width':2}));
+            entries.push(curves[i].label+' '+fmt(value)+(yUnit?' '+yUnit:''));
           });
+          if(pin){
+            const text=amount(first,yUnit),w=Math.min(span,Math.max(56,text.length*8+22));
+            const cx=Math.max(left+w/2,Math.min(left+span-w/2,px)),cy=py(first)+(py(first)<42?29:-27);
+            const tag=svg('g',{class:'plot-value'});
+            tag.append(svg('rect',{x:cx-w/2,y:cy-13,rx:13,width:w,height:26,fill:'var(--bg)'}),
+              svg('rect',{x:cx-w/2,y:cy-13,rx:13,width:w,height:26,fill:color(0),opacity:.15}),
+              svg('text',{x:cx,y:cy+4,fill:color(0),'font-weight':600,'text-anchor':'middle','font-size':13},text));
+            marker.append(tag);
+          }
+          plot.setAttribute('aria-valuenow',x);plot.setAttribute('aria-valuetext',entries.join(', '));
+          if(resting)return;
           readout.textContent=entries.join('\n');
           readout.style[n>80?'right':'left']='auto';
           readout.style[n>80?'left':'right']='4%';
-          plot.setAttribute('aria-valuenow',x);plot.setAttribute('aria-valuetext',entries.join(', '));
         };
         graph.onpointermove=graph.onpointerdown=e=>{
           const m=graph.getScreenCTM();
           if(m)cursor(Math.min(160,Math.max(0,Math.round(((e.clientX-m.e)/m.a-left)*160/span))));
         };
-        cursor(state.sample??80);
+        cursor(state.sample??(pinned?Math.round((chosen-min)*160/(max-min)):80));
         if(plot.ownerDocument.activeElement!==plot)cursor(null);
       }
     }
     model.paint.add(paint);paint();
-    const sizing=p.plot && new ResizeObserver(()=>{if(plot.clientWidth)paint();});
+    const sizing=p.plot && new ResizeObserver(()=>{if(plot.clientWidth)paint(true);});
     sizing?.observe(plot);
-    host.scoutContext=()=>({inputs:env,formulas:exprs,results:result,calculation:p.outputs.map(o=>o.expr)});
+    host.scoutContext=()=>({inputs:env,formulas:exprs,results:result,calculation:p.outputs.map(o=>o.expr),
+      group:p.group||undefined,
+      controls:p.inputs.map(({id,label,unit,min,max,options})=>({id,label,unit,min,max,choice:options?.[env[id]]})),
+      metrics:p.outputs.map(({label,unit},i)=>({label,unit,display:Number.isFinite(result[i])?formatted(result[i],unit):null}))});
+    host.scoutCalculator={p,model,prepare(){stop();error.textContent='';}};
     host.scoutModel=model;
     host.scoutCommand=cmd=>{
       if(/^(?:reset|restart) (?:the )?(?:calculator|canvas|controls)$/.test(cmd))return ()=>{reset();return '';};
       if(animate>=0 && /^(?:play|pause) (?:the )?(?:simulation|canvas|animation)$/.test(cmd))return ()=>{if(cmd.startsWith('play')!==!!timer)play.click();return '';};
-      const m=/^(?:(?:please|now|can you|could you|what if (?:we|i)) )*(set|change|make|adjust|increase|decrease|raise|lower|drop|reduce|cut|boost) (?:the |my |our )?(.+?) (to|by|=) (.+?)$/.exec(cmd);
-      if(!m)return;
-      const [,verb,label,mode,raw]=m;
-      const i=p.inputs.findIndex(f=>[f.label.toLowerCase(),f.id.toLowerCase()].includes(label));
-      if(i<0)return;
-      const f=p.inputs[i],quantity=raw.replace(/^[$€£]/,'').replaceAll(',','').match(/^(-?\d*\.?\d+)(?: (?:dollars?|euros?|units?|percentage points?)|( ?%| percent))?$/);
-      if(!f.options && !quantity)return;
-      if(f.options && mode==='by')return;
-      const v=f.options?f.options.findIndex(o=>o.toLowerCase()===raw):Number(quantity[1]);
-      return ()=>{
-        stop();
-        const delta=quantity?.[2]?model.values[i]*v/100:v;
-        const direction=/^(decrease|lower|drop|reduce|cut)$/.test(verb)?-1:1;
-        fields[i].update(mode==='by'?Number((model.values[i]+direction*delta).toPrecision(12)):v);
-        return error.textContent;
-      };
     };
     return ()=>{stop();sizing?.disconnect();model.paint.delete(paint);};
   }
 
   // A prototype can move between its own pages. Its links are page indices,
   // never URLs, form submissions, provider actions or model-generated markup.
+  function landscape(){
+    const art=svg('svg',{viewBox:'0 0 360 260',preserveAspectRatio:'xMidYMid slice','aria-hidden':true,class:'canvas-print'});
+    art.append(svg('rect',{width:360,height:260,fill:'#f1e7ce'}),
+      svg('circle',{cx:233,cy:79,r:46,fill:'#d68346'}));
+    // Screen-printed contours, deterministic so the preview and its saved
+    // copy use the same illustration at every size.
+    for(const [j,[start,amplitude,fill]] of [[108,26,'#c7c1a2'],[134,30,'#889784'],[164,26,'#496964'],[208,27,'#193c38']].entries()){
+      const ridge=(x,y)=>start+y+amplitude*Math.sin(x/65+j*2)+10*Math.sin(x/26+j*5+y/18)+
+        2*Math.sin(x/4.2+j+y*.25)+1.3*Math.sin(x*3.3+y);
+      for(let y=0;y<108;y+=5){
+        const line=Array.from({length:121},(_,i)=>(i?'L':'M')+i*3+' '+ridge(i*3,y).toFixed(1)).join('');
+        art.append(svg('path',y?{d:line,stroke:'#fdf5da','stroke-width':.68,opacity:.32,fill:'none'}:
+          {d:line+'V260H0Z',fill}));
+      }
+    }
+    for(const [x,y] of [[85,55],[102,46],[118,62]])art.append(svg('path',{d:'M'+x+' '+y+'q6-1 10 4q3-6 9-7',fill:'none',stroke:'#394633','stroke-width':1.6}));
+    return art;
+  }
   function prototype(root,p,host,state){
     const pages=state.pages??=structuredClone(p.pages);
     const nav=el('div','canvas-line canvas-nav'),page=el('div','canvas-site');
@@ -400,12 +813,18 @@ const scoutCanvas=(()=>{
         }else n.textContent=source[key];
         return n;
       }
+      const illustrated=!state.edit && /\b(?:observational drawing|sketching|landscapes?|hiking|nature walk|outdoor photography)\b/i.test(current.title+' '+current.body);
+      page.classList.toggle('illustrated',illustrated);
       page.replaceChildren(copy('Heading',current,'title','h2',100),copy('Description',current,'body','p',480));
+      if(illustrated)page.append(landscape());
       const cards=el('div','canvas-tiles'),links=el('div','canvas-line');
       current.items.forEach((item,i)=>{
         const card=el('article');card.append(copy('Card '+(i+1),item,0,'strong',70),copy('Detail '+(i+1),item,1,'p',160));cards.append(card);
       });
-      current.actions.forEach(([text,target])=>links.append(button(text,()=>go(target-1),'canvas-cta')));
+      current.actions.forEach(([text,target])=>{
+        const action=button(text,()=>go(target-1),'canvas-cta');
+        action.ariaLabel=text;links.append(action);
+      });
       page.append(cards,links);
     }
     host.scoutContext=()=>({page:pages[state.at].label,title:pages[state.at].title,preview:true});
@@ -527,6 +946,106 @@ const scoutCanvas=(()=>{
     host.scoutContext=()=>({entry:p.entry,passed:state.passed,total:p.tests.length});
     host.scoutCommand=cmd=>{if(/^(?:run|rerun) (?:the |these )?(?:code tests|tests|example tests)$/.test(cmd))return ()=>{run.click();return '';};};
   }
+  function csv(rows,name){
+    const escape=s=>typeof s==='number'?String(s):'"'+String(s??'').replace(/^\s*[=+\-@]/,"'$&").replaceAll('"','""')+'"';
+    download(new Blob([rows.map(row=>row.map(escape).join(',')).join('\r\n')],{type:'text/csv'}),name+'.csv');
+  }
+  // A planning surface is local to this answer. Moving or removing a card
+  // cannot mutate a workspace task, calendar event or external integration.
+  function board(root,p,host,state){
+    const history=state.history??=[];
+    state.items??=structuredClone(p.items);
+    const top=el('div','canvas-line board-tools'),summary=el('small'),list=el('div','board-lanes');
+    const undo=button('Undo',()=>{if(history.length){state.items=history.pop();draw();}});
+    top.append(summary,undo,button('Download CSV',()=>csv([['Column','Title','Details'],...state.items.map(x=>[p.lanes[x.lane-1],x.title,x.detail])],'plan')));
+    root.append(top,list);
+    function commit(change){
+      history.push(structuredClone(state.items));
+      if(history.length>25)history.shift();
+      change();draw();
+    }
+    function move(item,lane,before){
+      if(item===before || (!before && item.lane===lane))return;
+      commit(()=>{
+        state.items.splice(state.items.indexOf(item),1);
+        item.lane=lane;
+        state.items.splice(before?state.items.indexOf(before):state.items.length,0,item);
+      });
+    }
+    let dragging;
+    function edit(target,lane,item){
+      draw();
+      const column=list.children[lane-1],form=el('form','board-card');
+      const title=el('input'),detail=el('textarea'),actions=el('div','canvas-line');
+      title.type='text';title.ariaLabel=title.placeholder='Card title';title.maxLength=96;title.required=true;
+      detail.placeholder='Details';detail.ariaLabel='Card details';detail.maxLength=240;
+      title.value=item?.title||'';detail.value=item?.detail||'';
+      const save=el('button','canvas-cta','Save');save.type='submit';
+      actions.append(save,button('Cancel',draw));
+      if(item)actions.append(button('Remove',()=>commit(()=>state.items.splice(state.items.indexOf(item),1))));
+      form.append(title,detail,actions);
+      form.onsubmit=e=>{
+        e.preventDefault();
+        if(!title.value.trim())return title.focus();
+        const next={lane,title:title.value.trim(),detail:detail.value.trim()};
+        commit(()=>item?Object.assign(item,next):state.items.push(next));
+      };
+      form.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();draw();}};
+      if(item)column.children[target].replaceWith(form);
+      else column.append(form);
+      title.focus();
+    }
+    function draw(){
+      dragging=null;list.replaceChildren();undo.disabled=!history.length;
+      summary.textContent=state.items.length+' '+(state.items.length===1?'card':'cards')+' · Local plan';
+      p.lanes.forEach((label,i)=>{
+        const lane=i+1,column=el('section'),head=el('header'),items=state.items.filter(v=>v.lane===lane);
+        const add=button('+',()=>edit(0,lane));
+        add.ariaLabel='Add card to '+label;add.disabled=state.items.length>=80;
+        head.append(el('strong','',label),el('small','',items.length),add);column.append(head);
+        column.ondragover=e=>{if(dragging){e.preventDefault();e.dataTransfer.dropEffect='move';column.classList.add('over');}};
+        column.ondragleave=e=>{if(!column.contains(e.relatedTarget))column.classList.remove('over');};
+        column.ondrop=e=>{
+          e.preventDefault();column.classList.remove('over');
+          if(dragging)move(dragging,lane,e.target.closest('.board-card')?.item);
+        };
+        items.forEach((item,j)=>{
+          const card=el('article','board-card'),title=button(item.title,()=>edit(j+1,lane,item));
+          card.item=item;card.draggable=true;
+          card.ondragstart=e=>{dragging=item;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',item.title);};
+          card.ondragend=()=>{dragging=null;for(const col of list.children)col.classList.remove('over');};
+          title.ariaLabel='Edit '+item.title;
+          card.append(title);
+          if(item.detail)card.append(el('p','',item.detail));
+          card.append(menu('Move '+item.title,p.lanes,i,n=>move(item,n+1)));
+          column.append(card);
+        });
+        list.append(column);
+      });
+    }
+    host.scoutContext=()=>({lanes:p.lanes,items:state.items,local:true});
+    host.scoutCommand=(cmd,spoken=cmd)=>{
+      if(/^undo (?:the )?(?:last )?(?:board edit|card move|board change)$/.test(cmd))
+        return ()=>{undo.click();return '';};
+      const text=cmd.replace(/ on (?:the )?board$/,'');
+      const destinations=p.lanes.flatMap((l,i)=>[' to ',' into '].map(prefix=>({lane:i+1,end:prefix+l.toLowerCase()})))
+        .filter(d=>text.endsWith(d.end)).sort((a,b)=>b.end.length-a.end.length);
+      if(!destinations.length)return;
+      const {lane,end}=destinations[0],body=text.slice(0,-end.length);
+      const add=/^(?:please )?add (?:a )?card (?:called |named )?(.{1,96})$/.exec(body);
+      if(add)return ()=>{
+        if(state.items.length>=80)return 'This board is full.';
+        const title=spoken.slice(body.length-add[1].length,body.length).trim()||add[1];
+        commit(()=>state.items.push({title:title[0].toUpperCase()+title.slice(1),detail:'',lane}));
+        return '';
+      };
+      const m=/^(?:please )?move (?:the )?(?:card )?(.+)$/.exec(body);
+      if(!m)return;
+      const matches=state.items.filter(x=>x.title.toLowerCase()===m[1]);
+      if(matches.length)return ()=>{if(matches.length!==1)return 'Select the matching card on the board.';move(matches[0],lane);return '';};
+    };
+    draw();
+  }
   function explorer(root,p,host,state){
     const pick=el('input'),status=el('small'),tools=el('div','canvas-line'),chart=el('div','canvas-bars');
     pick.type='file';pick.accept='.csv,text/csv';pick.hidden=true;pick.ariaLabel='Local CSV';
@@ -559,8 +1078,7 @@ const scoutCanvas=(()=>{
     }
     filter.oninput=()=>{page=0;plot();};
     const exportData=button('Download CSV',()=>{
-      const escape=s=>typeof s==='number'?String(s):'"'+String(s??'').replace(/^\s*[=+\-@]/,"'$&").replaceAll('"','""')+'"';
-      if(state.matrix)download(new Blob([state.matrix.map(r=>r.map(escape).join(',')).join('\r\n')],{type:'text/csv'}),'summary.csv');
+      if(state.matrix)csv(state.matrix,'summary');
     });
     async function read(file,header=false){
       reader?.abort();const task=reader=new AbortController();
@@ -606,13 +1124,30 @@ const scoutCanvas=(()=>{
   }
   // General requests use the same schema regardless of topic or language.
   function requested(s){
+    if(/\b(?:kanban|(?:project|planning|sprint|roadmap|workflow|priorit(?:y|ization)|travel|hiring|production|editorial|story|interactive) board|interactive (?:itinerary|roadmap|tracker|checklist|scorecard|budget|schedule|simulator)|what.if (?:analysis|tool|model)|capacity (?:planner|model)|sensitivity (?:analysis|table)|scenario (?:planner|model|comparison)|break.even (?:analysis|model)|unit economics|adjustable (?:3d|simulation)|drag.and.drop (?:plan|board))\b/i.test(s))return true;
     return /\b(?:interactive canvas|mini[ -]?app|custom tool|interactive tool|working (?:app|demo|prototype)|(?:build|make|create|design|draft) (?:me )?(?:a |an )?(?:web ?site|web ?app|simple app|mock ?site|landing page)|calculator|sliders?|sandbox|playground|adjustable|tweakable|interactive (?:tool|demo|exercise|app|page|model|planner|lesson|prototype|dashboard)|prototype|wireframe|mock[ -]?up|landing page|website preview|practice coding|test cases|coding exercise|code lab|code runner|runnable (?:example|code)|simulate|simulation of|seasonal forecast|backtest|prediction intervals?|data explorer|explore (?:a |my |this )?csv|evidence map|fact.check|claim by claim|storyboard|video editor|narrated video|video with (?:narration|captions)|animate a|motion graphics|video explainer)\b/i.test(s);
   }
   // Offline entry points use locally computed, editable examples. More
   // specific briefs go to the normal model with its source controls.
   function local(input){
     const cmd=input.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/^(?:(?:please|hey scout,?|could you|can you|would you) )+/,'');
-    const open=cmd.replace(/^(?:show|open|start|launch|give|make|create)(?: me)? (?:an? |the )?/,'');
+    const open=cmd.replace(/^(?:show|open|add|start|launch|give|make|build|create)(?: me)? (?:an? |the )?/,'');
+    if(/^(?:empty |blank )?(?:kanban(?: board)?|project board|planning board)$/.test(open))
+      return {type:'board',name:'Board',title:'Project plan',lanes:['To do','In progress','Done']};
+    if(/^(?:team |project )?(?:capacity planner|staffing calculator|workload calculator)$/.test(open))
+      return {type:'canvas',name:'Capacity',title:'Weekly workload · illustrative',inputs:[
+        {id:'team',label:'Team size',value:5,min:1,max:50},{id:'hours',label:'Hours per person',value:32,min:1,max:60},
+        {id:'work',label:'Planned work',unit:'hours',value:120,min:0,max:1200}],
+        outputs:[{id:'total',label:'Available time',expr:'team*hours',unit:'hours'},
+          {label:'Time remaining',expr:'total-work',unit:'hours'},{label:'Utilization',expr:'100*work/total',unit:'%'}],
+        plot:{min:1,max:50,xLabel:'Team size',xInput:'team',yUnit:'hours',curves:[{label:'Capacity',expr:'x*hours'},{label:'Demand',expr:'work'}]}};
+    if(/^(?:project |event |travel |trip )?budget (?:planner|calculator)$/.test(open))
+      return {type:'canvas',name:'Budget',title:'Cost plan · illustrative',inputs:[
+        {id:'budget',label:'Budget',unit:'USD',min:100,max:50000,value:5000,step:50},
+        {id:'cost',label:'Estimated cost',unit:'USD',min:0,max:50000,value:3600,step:50},
+        {id:'buffer',label:'Contingency',min:0,max:100,value:10,unit:'%'}],
+        outputs:[{id:'total',label:'Cost with contingency',expr:'cost*(1+buffer/100)',unit:'USD'},
+          {label:'Remaining budget',expr:'budget-total',unit:'USD'},{label:'Budget used',expr:'100*total/budget',unit:'%'}]};
     if(/^(?:csv (?:data )?explorer|data explorer|explore (?:my |a )?csv)$/.test(open))
       return {type:'explorer',name:'Data',title:'Explore a CSV',columns:['Category','Value']};
     if(/^(?:video editor|storyboard|movie editor)$/.test(open))
@@ -628,5 +1163,22 @@ const scoutCanvas=(()=>{
       return {type:'canvas',name:'Canvas',title:'Explore a function',inputs:[{id:'a',label:'Scale',min:-5,max:5,step:.1,value:1}],
         plot:{xLabel:'x',min:-5,max:5,curves:[{label:'f',expr:'a*x^2'}]}};
   }
-  return {types,requested,local,panel,describe,totals,render,sessions};
+  // Only explicit local saves capture editable fields. Never serialize an
+  // iframe, clipboard, network result, media file, running worker or callback.
+  function edits(p,state){
+    switch(p.type){
+      case 'board':return {items:state.items??p.items};
+      case 'prototype':return {pages:state.pages??p.pages};
+      case 'lab':return {source:state.source??p.source};
+      case 'app':return {source:state.source??p.source,initial:state.now??p.initial};
+      case 'film':{
+        const scenes=state.scenes??p.scenes;
+        if(!scenes.some(s=>s.file))return {scenes};
+        break;
+      }
+      case 'canvas':return {inputs:p.inputs.map((f,i)=>({...f,value:state.model.values[i]})),
+        ...(p.plot?{plot:{...p.plot,curves:p.plot.curves.map((c,i)=>({...c,expr:state.exprs?.[i]??c.expr}))}}:{})};
+    }
+  }
+  return {types,requested,local,panel,describe,totals,render,sessions,edits,adjust};
 })();
