@@ -473,6 +473,87 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
 .meeting-review-tab-panel :is(.meeting-transcript-review,.meeting-section-body pre){max-height:none;overflow:visible;line-height:1.5}
 .meeting-review-empty{margin:0;padding:8px 0;color:var(--muted)}
 .meeting-review-tab-panel:has(.meeting-section-body:not([hidden])) .meeting-review-empty{display:none}
+.reading-meeting .meeting-section-body>.meeting-recap{
+  display:flex;flex-direction:column;gap:18px;padding:3px 1px;box-sizing:border-box;
+  font-size:13.5px;line-height:1.5;min-width:0
+}
+.meeting-recap .recap-section{display:grid;gap:7px;min-width:0}
+.meeting-recap .recap-heading,.meeting-recap .recap-fact{
+  display:flex;justify-content:space-between;align-items:baseline;gap:10px
+}
+.meeting-recap .recap-heading h3{
+  display:block;font-size:15px;font-weight:620;letter-spacing:-.02em;line-height:1.35;margin:0;color:var(--text)
+}
+.meeting-recap .recap-section p{margin:0;white-space:pre-wrap;color:var(--muted)}
+.meeting-recap .recap-heading strong{font-weight:580;color:var(--text)}
+.meeting-recap .recap-heading time{font-size:12px;white-space:nowrap}
+.meeting-recap ul{display:grid;gap:4px;padding:0 0 0 16px;margin:0;list-style:disc}
+.meeting-recap li{display:list-item;list-style:disc}
+.reading-meeting .meeting-agenda .call-inspector .meeting-recap button.recap-task{
+  display:flex;align-items:baseline;justify-content:space-between;gap:12px;color:var(--text);font-weight:520
+}
+.meeting-recap .recap-task small{max-width:45%;font-size:12px;color:var(--muted);text-align:right;font-weight:450}
+.reading-meeting .meeting-agenda .call-inspector .meeting-recap button.recap-ask{
+  border-radius:18px;background:var(--raised);padding:6px 11px;display:flex;align-items:center;
+  font-size:12.5px;font-weight:520;gap:6px;color:var(--text);white-space:nowrap
+}
+.reading-meeting .meeting-agenda .call-inspector .meeting-recap button.recap-link{
+  font-size:12.5px;justify-self:start;flex:none;max-width:100%
+}
+.meeting-recap .recap-fact button{text-decoration:underline;text-underline-offset:3px}
+.meeting-recap .recap-form:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.meeting-recap .recap-form input{font:inherit;background:var(--raised);color:var(--text);border:0;border-radius:16px;padding:8px 12px}
+.meeting-recap .recap-form p{grid-column:1/-1}
+.reading-meeting .meeting-section-body>.meeting-task-list{
+  display:flex;flex-direction:column;gap:0;min-width:0;box-sizing:border-box;color:var(--text);
+  padding-inline:1px;container-type:inline-size
+}
+.meeting-task-row{
+  display:grid;align-items:center;grid-template-columns:18px minmax(0,1fr);gap:10px;
+  padding-block:8px;min-height:40px;box-sizing:content-box
+}
+.meeting-task-row:first-child{padding-top:4px}
+.reading-meeting .meeting-agenda .call-inspector .meeting-task-list .meeting-task-name{
+  display:grid;gap:3px;font-size:13.5px;font-weight:570;letter-spacing:-.012em;line-height:1.35;
+  min-width:0;color:var(--text);text-align:left;padding:0;text-decoration:none
+}
+.meeting-task-list button:is(:hover,:focus-visible) .meeting-task-title{text-decoration:underline;text-underline-offset:3px}
+.meeting-task-meta{color:var(--muted);font-size:12px;font-weight:450;line-height:1.4;letter-spacing:0}
+.meeting-task-list input.meeting-task-check{
+  appearance:none;cursor:pointer;display:grid;place-content:center;margin:0 1px;padding:0;
+  width:16px;height:16px;min-width:0;min-height:0;border:1.4px solid var(--muted);border-radius:50%;
+  background:transparent;box-sizing:border-box
+}
+.meeting-task-list input.meeting-task-check:checked{background:var(--text);border-color:var(--text)}
+.meeting-task-check:checked::after{
+  content:"";width:4px;height:8px;border:solid var(--bg);border-width:0 1.6px 1.6px 0;transform:translateY(-1px) rotate(45deg)
+}
+.meeting-task-check:checked+.meeting-task-name .meeting-task-title{color:var(--muted);text-decoration:line-through}
+.meeting-task-group{
+  display:flex;align-items:center;gap:10px;margin:17px 0 3px;line-height:20px;color:var(--muted);
+  font-size:12.5px;font-weight:500;list-style:none
+}
+.meeting-task-group:first-child:not(summary){margin-top:4px}
+.meeting-task-scout{height:17px;width:17px;margin-inline:.5px;border-radius:50%;background:center/cover url(/briq-soft-dark.svg)}
+html[data-theme=light] .meeting-task-scout{background-image:url(/briq-soft-light.svg)}
+.meeting-task-suggestion{grid-template-columns:minmax(0,1fr) auto;padding-left:28px}
+.reading-meeting .meeting-agenda .call-inspector .meeting-task-list button.meeting-task-create{
+  display:inline-flex;align-items:center;justify-content:center;text-align:center;white-space:nowrap;
+  padding:0 13px;height:30px;font-size:12.5px;font-weight:500;background:var(--raised);border-radius:24px;color:var(--text)
+}
+.reading-meeting .meeting-agenda .call-inspector .meeting-task-list button.meeting-task-create:is(:hover,:focus-visible){
+  background:var(--selected);text-decoration:none
+}
+.meeting-task-completed summary{cursor:pointer;width:fit-content}
+.meeting-task-completed summary::-webkit-details-marker{display:none}
+.meeting-task-completed summary svg{width:18px;height:15px}
+.meeting-task-completed[open] summary svg{transform:rotate(90deg)}
+@container (width < 300px){.meeting-task-suggestion{padding-left:0}}
+@media(pointer:coarse){
+  .meeting-task-check{position:relative}
+  .meeting-task-check::before{content:"";position:absolute;inset:-12px -6px}
+  .meeting-task-completed summary,.meeting-task-list button{min-height:44px}
+}
 @container(width > 900px){
   .meeting-review-top{
     /* The visible row starts at the trimmed picture and ends at the materials panel. */
