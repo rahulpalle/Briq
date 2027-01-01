@@ -100,6 +100,22 @@ test('direct bar and table requests use conversational amounts with their own un
   assert.equal(conversation(['Revenue reached $500','Churn was 3%'])('Show a chart of the budget').view,undefined);
 });
 
+test('supplied categories keep their units and only accept relevant later corrections',()=>{
+  const spec=visualRequest('Show a line chart of regional orders. North 1,500, South 2,000.');
+  const entries=[{text:'North 999, South 998',at:spec.at-1},{text:'Ads 80, Search 20',at:spec.at+1},
+    {text:'Actually South was 2,050.',at:spec.at+2}];
+  const view=projectVisual(spec,entries,recap(entries));
+  assert.equal(view.style,'line');
+  assert.deepEqual(view.panels[0].rows,[['North',1500],['South',2050]]);
+  const pie=visualRequest('Draw a pie chart of pilot signups. North forty-two percent and South fifty-eight percent.');
+  assert.deepEqual(projectVisual(pie,[],{}).rows,[['North',42,'%'],['South',58,'%']]);
+  const mixed=visualRequest('Make a table of results. Revenue $1.5k, Growth 12%.');
+  assert.deepEqual(projectVisual(mixed,[],recap([])).rows,[['Revenue',1500,'$'],['Growth',12,'%']]);
+  const months=visualRequest('Show a line chart of pilot signups. January 42, February 58.');
+  const updated=visualRequest('Change February to sixty signups',months);
+  assert.deepEqual(projectVisual(updated,[],recap([])).panels[0].rows,[['January',42],['February',60]]);
+});
+
 test('continuous conversation keeps unrelated locations and comparisons out of later visuals',()=>{
   const texts=[];
   let previous;

@@ -44,6 +44,17 @@ module.exports=()=>{
     }
     if(process.env.SHOTS)await h.locator('.ms-arrival').waitFor({state:'hidden',timeout:25000});
     await chat(h,'Let’s start with the Fjord project.');
+    await ask(g,'show a bar chart of pilot signups. North 42, South 58.');
+    await both('.rv-graph[data-style="bar"] button',2);
+    for(const p of [h,g]){
+      const {visual}=await state(p);
+      assert.equal(visual.title,'Pilot signups');
+      assert.deepEqual(visual.panels[0].rows,[['North',42],['South',58]]);
+      assert.equal(await card(p).locator('.scout-worklog').count(),0);
+    }
+    assert.equal(calls.length,0);
+    await capture('pilot-signups');
+    console.log('PASS supplied figures rendered for both peers without a web request');
     await ask(g,'Search the web for wind capacity by region');
     try{
       for(const [p,theme] of [[h,'light'],[g,'dark']]){

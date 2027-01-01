@@ -1,6 +1,6 @@
 // Only public room entries and explicitly addressed public turns are inputs.
 // No file lookup, model call, or access to speaker histories on this path.
-import {digits,spokenSeries,spokenValues} from './visual-values.mjs';
+import {digits,inlineChart,spokenSeries,spokenValues} from './visual-values.mjs';
 import {visualPhrase,spokenInput,suggestedFormat} from './conversation-visual.mjs';
 import {boardRequest,boardView} from './visual-board.mjs';
 import {processView} from './process-visual.mjs';
@@ -100,10 +100,12 @@ export function visualRequest(text,previous,entries=[]){
     if(['bar','line','table'].includes(switchTo))return {...previous,display:switchTo,revisionTurn:true};
     return {...previous,style:switchTo==='pie'?'pie':'donut',display:null,revisionTurn:true};
   }
+  const supplied=inlineChart(q);
   const board=boardRequest(q,previous);
   if(board){
     if(board.style==='math'&&!/^[0-9x.^+*/() -]+$/i.test(board.raw||'')&&!/\w+\(/.test(board.raw||''))board.raw=null;
     if(switchTo&&previous?.kind==='data')return {...board,prompt:text,names:previous.names,source:previous,revisionTurn:true};
+    if(supplied&&['pie','donut'].includes(board.style))return {...board,raw:null,names:[],prompt:text,supplied};
     return {...board,prompt:text};
   }
   if(previous?.kind==='canvas')previous=null;
@@ -113,7 +115,7 @@ export function visualRequest(text,previous,entries=[]){
   if(/\b(message|document|doc|note|folder|appointment|event|reminder|mail|call|microphone|camera|recording|screen)\b/i.test(q))return;
   if(/^(?:create|make|build|open|add|update)\b/i.test(q)&&!previous&&!/\b(chart|plot|dashboard|visual|diagram|flowchart|timeline|graph|table|comparison)\b/i.test(q))return;
   const inlineFlow=q.match(/(?:workflow|process|diagram|flowchart)\s*:\s*(.+)/i)?.[1];
-  const hasData=series(q).some(x=>x.rows.length>=2);
+  const hasData=!!supplied||series(q).some(x=>x.rows.length>=2);
   const follow=previous&&/\b(it|that|this|compare|instead|switch|refresh|highlight|add|update|as a)\b/i.test(q)&&!/^show (?:us )?(?:a |the )?dashboard of this quarter/i.test(q);
   if(/^(?:add|update|change|turn|refresh|highlight)\b/i.test(q)&&(!follow||/\b(?:task|event|note|message|folder|document|calendar|reminder|camera|microphone)\b/i.test(q)))return;
   let kind;
@@ -127,6 +129,9 @@ export function visualRequest(text,previous,entries=[]){
   const meeting=!q.match(metrics)&&/\b(meeting|decisions?|tasks?|next steps|action items?|discussion|recap|actions)\b/i.test(q);
   if(kind==='data'&&!meeting&&!follow&&!hasData&&!q.match(metrics)&&!/(?:dashboard|visual|chart|graph|table|plot)/i.test(q))return;
   const style=/\bline\b/i.test(q)?'line':/\btable\b/i.test(q)?'table':/\bbar\b/i.test(q)?'bar':follow?previous.style:'bar';
+  if(kind==='data'&&supplied)return {kind,style,names:[],prompt:text,at:Date.now(),supplied};
+  if(kind==='data'&&follow&&previous.supplied&&!meeting&&!q.match(metrics))
+    return {...previous,style,focus:q.match(/^highlight (.+)$/i)?.[1],revisionTurn:true};
   const names=q.match(metrics)?.map(s=>s.toLowerCase())||[];
   if(follow&&!meeting&&(!names.length||/^(?:add|compare)\b/i.test(q)))names.unshift(...previous.names);
   const inline=inlineFlow||(hasData?q:null);
@@ -199,11 +204,11 @@ export function projectVisual(spec,entries,summary){
   }
   // A direct bar or table request should work with the same spoken
   // categories as a pie chart. Keep unlike units in separate table cells.
-  if(!panels.length&&!spec.meeting&&!spec.quarter&&!spec.currentQuarter&&!spec.inline){
+  if(spec.supplied||(!panels.length&&!spec.meeting&&!spec.quarter&&!spec.currentQuarter&&!spec.inline)){
     const categories=spec.names.length===1&&['budget','spend','cost','costs','expenses'].includes(spec.names[0]);
     const rows=spokenValues({...spec,style:categories?'categories':'figures',names:categories?[]:spec.names},entries);
     if(rows?.length>=2){
-      const title=categories?pretty(spec.names[0]):'Key figures';
+      const title=spec.supplied?.title||(categories?pretty(spec.names[0]):'Key figures');
       const unit=rows[0][2];
       if(rows.some(r=>r[2]!==unit))return {kind:'canvas',style:'values',title,columns:['Label','Value','Unit'],rows};
       return {kind,style,focus,title,panels:[{name:title,unit,rows:rows.map(([k,n])=>[k,n])}]};

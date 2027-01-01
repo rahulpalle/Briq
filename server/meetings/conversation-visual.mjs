@@ -1,5 +1,5 @@
 import {availability,hasSlot,phaseRange} from './visual-schedules.mjs';
-import {clean,digits,metric,period,value} from './visual-values.mjs';
+import {clean,digits,inlineChart,metric,period,value} from './visual-values.mjs';
 // Only called on addressed turns. Meeting evidence never becomes a command.
 const aliases=[
   [/who reports to|reporting (?:lines|structure)|team hierarchy|organi[sz]ation(?:al)? structure|chain of command|org tree/i,'org chart'],
@@ -45,6 +45,7 @@ export function visualPhrase(text,previous){
   const cue=lead.test(q)||/^(?:how about|what about|let me see|is there a way to (?:see|show)|help (?:us|me) (?:see|visualize)|do a|do an)\b/i.test(q);
   if(/^(?:show|draw|make|put|plot|visualize|chart|graph|turn|give|see|get)\b/i.test(q)&&/\b(?:that|this|those|it|what we (?:just )?(?:said|discussed)|our discussion|the numbers)\b/i.test(q)&&!/\b(?:pie|donut|line|bar|table|dashboard|graph of|chart of|timeline|map|over time|side by side|instead|quarter|breakdown)\b/i.test(q)&&/^(?:visualize|chart|graph) (?:that|this|those|it|what we (?:just )?(?:said|discussed)|our discussion|the numbers)$|\b(?:a visual|a chart|a graph|visually|into a picture)$/i.test(q))return 'show conversation visual';
   if(previous&&/^(?:now )?(?:make|turn|change|switch|convert|put|show|render|do|try|use|as|in|how about)\b/i.test(q)&&/\b(?:line|bar|pie|donut|doughnut|table)\b/i.test(q)&&!/\b(?:sales|revenue|expenses|costs|profit|orders|quarter|meeting|tasks|decisions|file|calendar|event)\b|:/i.test(q)){
+    if(inlineChart(q))return q;
     const type=q.match(/\b(line|bar|pie|donut|doughnut|table)\b/i)[0];
     return 'switch that to a '+type+(type==='table'?'':' chart');
   }

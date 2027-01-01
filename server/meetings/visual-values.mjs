@@ -97,27 +97,79 @@ function namedValue(part){
   return [title(label),n,unit];
 }
 
+function chartRow(part,measure){
+  // A spoken label can repeat the measure in the title, e.g. “North had 42 signups”.
+  const suffix=part.match(metric);
+  if(suffix&&suffix[0].toLowerCase()===measure&&suffix.index+suffix[0].length===part.length){
+    part=part.slice(0,suffix.index).trim();
+  }
+  const when=part.match(period);
+  if(when?.index!==0)return namedValue(part);
+  const amount=part.slice(when[0].length).trim().replace(/^(?:was|were|is|at|had|reached) /i,'');
+  const parsed=quantity(amount);
+  if(parsed&&!/^(?:19|20)\d{2}$/.test(amount))return [title(when[0]),...parsed];
+}
+
+// A speaker can give the title and the figures in separate sentences. Use
+// the same evidence for the source decision and the chart, without treating
+// date ranges, rankings or an isolated quantity as a supplied series.
+export const chartFormat=/\b(?:(?:bar|column|line|pie|donut|doughnut) )?(?:chart|graph|plot|table|visuali[sz]e)\b/i;
+export function inlineChart(text){
+  const format=text.match(chartFormat);
+  if(!format||/\b(?:scatter|gantt|heat ?map|candlestick|flow|org|workflow|equation|timeline)\b/i.test(text))return;
+  const prefix=text.slice(0,format.index);
+  let heading=prefix.match(/^(?:show|draw|give|put|display|make|create) (?:me |us )?(.+?) (?:as|in) (?:a |an |the )?$/i)?.[1];
+  const rest=text.slice(format.index+format[0].length).replace(/^[\s:,.–—-]*(?:(?:of|for|with|showing|where|using) )?/i,'')
+    .replace(/[, ]+(?:please|for (?:me|us|everyone|the team)|real quick)[.!? ]*$/i,'');
+  if(!rest||tentative.test(rest)||/\b(?:from|between|since|in|to|through|until|for) (?:19|20)\d{2}\b|\b(?:S&P|Nasdaq|FTSE|Russell) \d+\b/i.test(rest))return;
+  const parts=clauses(rest.replace(/[:=]\s*(?=[$€£+-]?\d)/g,' ')
+    .replace(/\s+(?:with|showing|where|using|[-–—])\s+|[:–—]\s*|\n+/gi,', '));
+  if(parts.length>1&&!value.test(parts[0]))heading=parts.shift();
+  if(!parts.length)return;
+  // Captions often omit punctuation between a metric and the first label.
+  const m=parts[0].match(metric);
+  if(!heading&&m){
+    const end=m.index+m[0].length,tail=parts[0].slice(end).trim();
+    if(!value.test(parts[0].slice(0,end))&&/^[a-z]/i.test(tail)&&(' '+tail).search(link)!==0){
+      heading=parts[0].slice(0,end);parts[0]=tail;
+    }
+  }
+  const labels=parts.flatMap(part=>part.split(/(?<=\d[%kmb]?)\s+(?=[a-z][\w-]*\s+[$€£+-]?\d)/i));
+  if(labels.length<2||labels.length>100)return;
+  const measure=heading?.match(metric)?.[0].toLowerCase();
+  const rows=labels.map(part=>chartRow(part,measure));
+  if(rows.some(row=>!row)||new Set(rows.map(r=>r[0].toLowerCase())).size!==rows.length)return;
+  return {title:heading&&title(clean(heading).slice(0,80)),measure,rows};
+}
+
 // Keep typed values instead of serializing mixed-unit observations through
 // the single-unit time-series parser.
 export function spokenValues(spec,entries){
   const kpi=spec.style==='kpi';
-  let numbers=new Map();
+  const supplied=spec.supplied?.rows;
+  let numbers=new Map(supplied?.map(row=>[row[0].toLowerCase(),row]));
   const prompt=(spec.prompt||'').replace(/^.*?\b(?:chart|graph|breakdown|split|kpis?|metrics|figures|numbers|dashboard)\b\s*(?:with |where |showing |for |of )?/i,'');
-  const source=[...entries,{text:prompt,at:spec.at},...(spec.corrections||[])].sort((a,b)=>a.at-b.at);
-  let last;
+  // The chart has its own starting values. Accept later corrections without
+  // adding unrelated rows from the surrounding discussion.
+  const source=supplied?entries.filter(e=>e.at>spec.at):[...entries,{text:prompt,at:spec.at}];
+  source.push(...(spec.corrections||[]));
+  source.sort((a,b)=>a.at-b.at);
+  let last=supplied?.at(-1);
   const topics=[numbers];
   let gap=0;
   for(const e of source){
     gap++;
-    if(tentative.test(e.text)||period.test(e.text)||/\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(e.text))continue;
+    if(tentative.test(e.text)||/\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(e.text))continue;
+    if(period.test(e.text)&&!(supplied&&correct.test(e.text)))continue;
     for(const part of clauses(e.text.slice(0,1500))){
-      let row=namedValue(part);
+      let row=supplied?chartRow(part,spec.supplied.measure):namedValue(part);
       if(!row&&last&&correct.test(e.text)){
         const fixed=quantity(part);
         if(fixed)row=[last[0],fixed[0],fixed[1]||last[2]];
       }
       if(!row)continue;
       const key=row[0].toLowerCase();
+      if(supplied&&!numbers.has(key))continue;
       // Separate changes of subject. A different discussion between two
       // clusters of figures shouldn't turn both clusters into one chart.
       if((gap>2||/\b(?:moving on|switching gears|next topic|new budget)\b/i.test(e.text))&&numbers.size&&!numbers.has(key)&&!correct.test(e.text)){
@@ -138,7 +190,7 @@ export function spokenValues(spec,entries){
   if(spec.style==='categories'){
     return groups.findLast(g=>g.length>=2&&!g.every(indicators))||[];
   }
-  if(spec.style==='figures'&&!spec.names.length)return groups.at(-1).slice(-12);
+  if(spec.style==='figures'&&!spec.names.length)return supplied?groups[0]:groups.at(-1).slice(-12);
   if(kpi||spec.style==='figures'){
     const latest=groups.findLast(g=>g.some(indicators))||groups.at(-1);
     if(!spec.names.length){
