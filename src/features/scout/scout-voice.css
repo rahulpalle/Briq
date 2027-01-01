@@ -1,8 +1,5 @@
-#scout-voice-launch{border-radius:50%}
-#scout-voice-launch::before,#scout-voice .voice-orb{content:"";display:block;width:17px;height:17px;border-radius:50%;background:center/cover url(/briq-soft-dark.svg);transition:transform .35s}
-html[data-theme=light] #scout-voice-launch::before,html[data-theme=light] #scout-voice .voice-orb{background-image:url(/briq-soft-light.svg)}
-#scout-voice-launch:hover::before{transform:rotate(18deg) scale(1.05)}
-#scout-voice-launch:active::before{transform:scale(.92)}
+#scout-voice .voice-orb{display:block;width:17px;height:17px;border-radius:50%;background:center/cover url(/briq-soft-dark.svg);transition:transform .35s}
+html[data-theme=light] #scout-voice .voice-orb{background-image:url(/briq-soft-light.svg)}
 #scout-voice{position:fixed;inset:0;margin:0;padding:0;width:100%;height:100dvh;max-width:none;max-height:none;border:0;border-radius:0;background:var(--bg);color:var(--text);overflow:hidden;--tone:255,255,255}
 html[data-theme=light] #scout-voice{--tone:0,0,0}
 #scout-voice[open]{display:grid;grid-template-rows:68px minmax(0,1fr) auto;text-align:center}
@@ -122,3 +119,110 @@ body.workspace-shell > dialog#scout-voice[open]{background:var(--bg)!important}
 #scout-voice .voice-content .attachment-group{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 #scout-voice .voice-content .scout-file-card{width:min(100%,240px)}
 #scout-voice .voice-content .scout-rich-reply{font-size:14px}
+
+.scout-call-page{
+  position:fixed;inset:var(--shell-top-row) 0 0 var(--live-left);z-index:155;
+  display:flex;flex-direction:column;align-items:center;outline:none;gap:20px;
+  background:var(--bg);color:var(--text);padding:48px 12px;overflow:auto;justify-content:safe center
+}
+.scout-call-page h1{margin:0;font-size:22px;letter-spacing:-.03em;text-align:center}
+.scout-call-page h1::before{
+  content:'';display:block;width:clamp(60px,12vmin,104px);aspect-ratio:1;
+  margin:0 auto 18px;background:center/contain no-repeat url(/briq-soft-dark.svg)
+}
+html[data-theme=light] .scout-call-page h1::before{background-image:url(/briq-soft-light.svg)}
+.scout-call-page button{border:0;border-radius:999px;display:flex;align-items:center;justify-content:center}
+.scout-call-page>button:first-child{position:absolute;top:12px;left:14px;width:32px;height:32px;padding:0;background:transparent;color:var(--muted)}
+.scout-call-page>button:first-child:hover{background:var(--raised);color:var(--text)}
+.scout-call-page button svg{width:16px;height:16px}
+#scout-call-start{background:var(--text);color:var(--bg);padding:0 18px;min-height:38px;gap:8px;font-size:14px;font-weight:500}
+#scout-call-start:hover{opacity:.85}
+/* Keep the original tab mounted, but prevent tabbing into content behind Scout. */
+body:has(>.scout-call-page:not([hidden])) :is(main>.workspace-page-header>.topbar,main>:not(.workspace-page-header),iframe.live-tab-body,.assistant-slot,#scout-chat-drawer){interactivity:inert}
+
+.scout-call-page[hidden]{display:none}
+.scout-call-page:has(.calls-content){justify-content:flex-start;padding:0}
+.calls-content{width:100%;min-height:0;box-sizing:border-box;overflow:auto;padding:0 16px 24px}
+.calls-content h2{margin:0 42px 16px;line-height:56px;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.calls-content article{max-width:720px;margin:16px auto;font-size:14px;line-height:1.55}
+.calls-content article p{margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere}
+.calls-content .calls-empty{margin:18vh 0;text-align:center;color:var(--muted);font-size:14px}
+.calls-row{display:flex;align-items:center;gap:8px;min-height:44px;border-radius:22px;padding-inline:8px}
+.calls-row:hover{background:var(--row-hover)}
+.calls-row>button{background:transparent;color:var(--muted);padding:6px;min-height:32px}
+.calls-row>.calls-link{flex:1;min-width:0;justify-content:flex-start;gap:10px;color:var(--text);font-size:14px;text-align:left}
+.calls-link svg{flex:none;color:var(--muted)}
+.calls-link span,.calls-link small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.calls-link small{margin-left:auto;color:var(--muted);font-size:12px;font-weight:400}
+@media(max-width:600px){
+  .calls-row>.calls-link{display:grid;grid-template-columns:16px minmax(0,1fr);gap:2px 10px}
+  .calls-link svg{grid-row:1/3}
+  .calls-link small{grid-column:2;margin:0}
+}
+/* Show Calls in the active tab without renaming the chat or file underneath it. */
+[data-calls-page]>.workspace-tab-label{font-size:0}
+[data-calls-page]>.workspace-tab-label::after{content:'Calls';font-size:13px}
+:root [data-calls-page]>.workspace-tab-icon.calls-tab-wave{color:inherit}
+[data-calls-page]:not([data-live-scout-tab])>.workspace-tab-icon:not(.calls-tab-wave),
+[data-calls-page][data-live-scout-tab]>.calls-tab-wave{display:none}
+
+/* Window is the workspace pane. Only Fullscreen occupies the whole viewport. */
+#scout-voice[data-view=Window][open]{
+  inset:var(--shell-top-row) var(--live-right,0px) 0 var(--live-left);
+  width:auto;height:auto;z-index:60;container:call-window / size;
+  grid-template-columns:minmax(0,1fr)
+}
+body.tab-body-split:has(.split-pane-nav[data-focused][data-side=left]) #scout-voice[open][data-view=Window]{right:calc(var(--live-right,0px) + var(--right-pane-width))}
+body.tab-body-split:has(.split-pane-nav[data-focused][data-side=right]) #scout-voice[open][data-view=Window]{left:calc(var(--live-left) + var(--pane-half))}
+#scout-voice[open][data-view=Window] :is(form,.voice-queue,.voice-caption){max-width:100%;box-sizing:border-box}
+#scout-voice[open][data-view=Window] :is(.live-picker,#voice-views){max-width:calc(100cqw - 16px);max-height:calc(100cqh - 100px)}
+#scout-voice[open][data-view=Window]:not([data-live-mail]) .voice-glow{height:min(68cqh,80cqw)}
+#scout-voice[open][data-view=Window][data-live-mail] .voice-glow{
+  height:min(11cqw,calc((var(--call-footer) - 24px) * .8))
+}
+#scout-voice[open][data-view=Window][data-live-mail] .voice-caption{width:min(720px,70cqw)}
+@container call-window (max-width:760px) or (max-height:550px){
+  #scout-voice[open][data-view=Window][data-live-mail] .scout-live{width:calc(100% - 16px);height:calc(100% - 10px)}
+  #scout-voice[open][data-view=Window][data-live-mail] > footer{padding-inline:8px;gap:4px}
+  #scout-voice[open][data-view=Window][data-live-mail] .voice-caption{font-size:14px;width:90cqw}
+  #scout-voice[open][data-view=Window][data-live-mail] .voice-glow{
+    top:calc(100% - var(--call-bottom) - 24px);left:calc(100% - min(10%,60px));height:min(14cqw,44px)
+  }
+  #scout-voice[open][data-view=Window][data-live-mail] form{position:static;width:min(430px,100%);height:40px}
+  #scout-voice[open][data-view=Window][data-live-mail] footer:has(form:not([hidden])):has(:is(.live-confirm,.voice-queue):not([hidden])) output{display:none}
+}
+@container call-window (max-width:500px){
+  #scout-voice[open][data-view=Window][data-live-mail] time{display:none}
+  #scout-voice[open][data-view=Window] button.live-close{right:10px}
+  #scout-voice[open][data-view=Window] .live-confirm{gap:4px;max-width:100%}
+  #scout-voice[open][data-view=Window] .live-confirm button{min-width:0;padding-inline:10px}
+}
+@container call-window (max-width:350px){
+  #scout-voice[open][data-view=Window] .voice-buttons{gap:6px}
+}
+@container call-window (max-height:460px){
+  #scout-voice[open][data-view=Window]:not([data-live-mail]) > footer{gap:5px;padding-bottom:8px}
+}
+@container call-window (max-width:300px){
+  #scout-voice[open][data-view=Window][data-live-mail] .voice-glow,
+  #scout-voice[open][data-view=Window][data-live-mail]:has(.live-confirm:not([hidden])) .voice-glow{height:min(28px,11cqw)}
+  #scout-voice[open][data-view=Window] .voice-buttons{gap:4px}
+}
+@container call-window (max-height:490px) and (min-width:490px){
+  #scout-voice[open][data-view=Window][data-live-mail] form{
+    position:absolute;left:2%;bottom:calc(var(--call-bottom) + 2px);width:calc(48% - 112px)
+  }
+}
+/* The narrow sidebar covers the call instead of squeezing its controls. */
+@media(max-width:760px){
+  body.workspace-shell:has(>.scout-call-page):has(>.sidebar.peek){
+    --sidebar-track:var(--rail-width)
+  }
+  body.workspace-shell:has(>.scout-call-page)>.sidebar.peek{
+    width:calc(var(--rail-width) + var(--context-track));z-index:165
+  }
+  body.workspace-shell:has(>.scout-call-page)>.sidebar.peek::after{
+    content:'';position:fixed;inset:0 0 0 calc(var(--rail-width) + var(--context-track));
+    background:rgba(0,0,0,.22);backdrop-filter:blur(4px)
+  }
+}

@@ -195,4 +195,54 @@ console.log('PASS',combos,'ordered combinations of eight panel types at 1–4 pa
   assert.equal(run('In Budget, tell me the net'),'Net $10,840.');
   assert.equal(run('On the alternative panel what is the net?'),'Net $5,400.');
   console.log('PASS atomic edits, linked controls, comparisons, current answers, unit validation, scoped selection and guarded undo');
+
+  visible.pop();
+  const preview=s=>canvas.adjust(s,visible,history,true);
+  assert.equal(run('Tell me net, revenue and unsold'),'Net $10,840. Revenue $12,000. Unsold 490.');
+  assert.equal(run('Set price to $15 and tell me net and an unknown output'),undefined);
+  assert.equal(values()[0],1200);
+  const interrupted=preview('Set price to $100');
+  assert(interrupted.apply(.5));
+  states[0].model.values[0]=80;
+  assert.equal(interrupted.apply(1),false);
+  assert.equal(values()[0],80);
+  assert.equal(preview('Set price to $50 and send the invoice'),undefined);
+  const demo=preview('Set price to $100');
+  assert(demo.apply(1));assert(demo.restore());
+  assert.equal(values()[0],80);
+}
+{
+  const sections=v.prepare('Walk me thru this in two screens','Screen 1: Plan\nPick a date.\n\nScreen 2: Review\nCheck capacity.');
+  assert.deepEqual(sections.panels.map(p=>p.title),['Plan','Review']);
+  const prompt='Two linked panels. Revenue and break-even for 140 tickets at $35, $1,200 fixed costs and $8 per attendee.';
+  const model=v.localPlan(prompt);
+  const {panels}=v.prepare(prompt,JSON.stringify(model));
+  const states=canvas.sessions(panels);
+  const visible=panels.map((p,i)=>({p,...states[i]}));
+  const request='Now use 120 tickets at $40 each. Update both workshop views and tell me the new net profit, margin and break-even ticket count. Keep it on screen only.';
+  assert.equal(canvas.adjust(request,visible,{}),'Net profit $2,640. Margin 55%. Tickets needed 38.');
+  for(const suffix of [' Send a report',' Save this',' Export the results',' Compare tax',' Do not make a chart',' Search the web']){
+    assert.equal(v.localPlan(prompt+suffix),undefined);
+  }
+}
+{
+  let trials=0;
+  for(let n=1;n<=4;n++)for(let k=1;k<=30;k++){
+    const specs=Array.from({length:n},(_,i)=>({type:'canvas',name:'Plan '+i,group:'shared',
+      inputs:[{id:'qty',label:'Quantity',value:1,min:0,max:100,step:1}],
+      outputs:[{label:'Total '+i,expr:'qty*'+(i+1)}]}));
+    const panels=v.restore({panels:specs}),states=canvas.sessions(panels);
+    const visible=panels.map((p,i)=>({p,...states[i]})),history={};
+    const plan=canvas.adjust('set quantity to '+(k*3),visible,history,true);
+    assert.equal(plan.readings.length,n);
+    assert.equal(history.last,undefined);
+    for(const fraction of [0,.1,.3,.55,.78,1]){
+      assert(plan.apply(fraction));
+      assert(visible.every(c=>c.model.values[0]===Math.round(1+fraction*(k*3-1))));
+    }
+    assert.equal(canvas.adjust('Undo last canvas change',visible,history),'');
+    assert(visible.every(c=>c.model.values[0]===1));
+    trials++;
+  }
+  console.log('PASS',trials,'synchronized changes on 1–4 screens, user override, atomic undo and reversible demonstrations');
 }

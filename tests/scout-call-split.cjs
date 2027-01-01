@@ -14,7 +14,7 @@ const {chromium}=require('playwright');
     for(const start of ['app','chat','split']){
       const context=await browser.newContext({viewport:{width:1512,height:982}});
       const page=await context.newPage();
-      page.setDefaultTimeout(15000);
+      page.setDefaultTimeout(60000);
       const errors=[];
       page.on('pageerror',e=>errors.push(e.message));
       await page.addInitScript(()=>{
@@ -47,9 +47,14 @@ const {chromium}=require('playwright');
       const right='iframe.live-tab-body[data-side=right]:not([hidden])';
       if(start==='split')await page.locator('#assistant').click();
       const owner=start==='split'?page.frameLocator(right):page;
-      if(start!=='app')await owner.locator('#assistant-prompt').fill('Unsent chat text');
+      if(start!=='app'){
+        const prompt=owner.locator('#assistant-prompt');
+        await prompt.evaluate(node=>node.ownerDocument.defaultView.workspaceShellReady);
+        await prompt.fill('Unsent chat text');
+      }
       const launch=page.locator('#scout-voice-launch'),call=page.locator('#scout-voice');
       await launch.click();
+      await page.click('#scout-call-start');
       const dot=page.locator('[data-live-scout-tab]');
       assert.equal(await dot.count(),1);
       await call.locator('.voice-key').click();

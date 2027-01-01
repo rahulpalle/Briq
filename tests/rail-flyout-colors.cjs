@@ -15,6 +15,11 @@ const {join}=require('node:path');
       await page.route('https://**/*',r=>r.abort());
       await page.addInitScript(theme=>localStorage.setItem('synchronous.theme',theme),theme);
       await page.goto('http://127.0.0.1:'+server.address().port+'/recent',{waitUntil:'domcontentloaded',timeout:45000});
+      // Tasks is opt-in on a fresh sidebar.
+      await page.locator('.preview-rail [data-group=More]').click();
+      await page.getByRole('button',{name:'Customize sidebar'}).click();
+      await page.locator('.sidebar-customizer').getByRole('checkbox',{name:'Tasks',exact:true}).check();
+      await page.getByRole('button',{name:'Close sidebar customizer'}).click();
       await page.mouse.move(760,400);
       const fill=el=>el.evaluate(e=>getComputedStyle(e).backgroundColor);
       for(const group of ['Space','Mail','Messages','Calendar','Meetings','Tasks','Home']){

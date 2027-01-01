@@ -49,6 +49,7 @@ if(self===top)addEventListener('DOMContentLoaded',function installDemo(){
   document.body.append(start);
   start.onclick=()=>{
     launch.click();
+    document.querySelector('#scout-call-start').click();
     call.querySelector('.voice-full').click();
     const form=call.querySelector('form'),input=form.querySelector('input');
     const begin=()=>{

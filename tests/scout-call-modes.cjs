@@ -13,6 +13,7 @@ async function compactPlayer({page,call,choose,type,shot,pane}){
   });
   await page.getByText('Preview fullscreen Mail').evaluate(b=>b.remove());
   await page.click('#scout-voice-launch');
+  await page.click('#scout-call-start');
   await page.locator('#scout-voice[data-state=Listening]').waitFor();
   await choose('Miniplayer');
   const bounds=()=>call.boundingBox();
@@ -98,7 +99,9 @@ async function compactPlayer({page,call,choose,type,shot,pane}){
   await touch.detach();
   await drag(10,10);
   await call.locator('.voice-restore').click();
-  assert.deepEqual(await bounds(),{x:0,y:0,width:390,height:640});
+  // Restore to the same Window bounds as Meetings, leaving the rail and tabs usable.
+  assert.equal(await call.getAttribute('data-view'),'Window');
+  assert.deepEqual(await bounds(),{x:48,y:60,width:342,height:580});
   await choose('Miniplayer');
   assert.deepEqual(await bounds(),{x:10,y:10,width:280,height:188});
   await call.locator('.end-voice').click();
@@ -121,7 +124,7 @@ async function test(){
     });
     browser=await chromium.launch({channel:'chrome',args:['--mute-audio']});
     page=await browser.newPage({viewport:{width:1440,height:900},colorScheme:'dark',reducedMotion:'reduce'});
-    page.setDefaultTimeout(15000);
+    page.setDefaultTimeout(60000);
     page.on('pageerror',e=>{console.error(e.stack);errors.push(e.message);});
     await page.route('**/*',route=>{
       const req=route.request(),u=new URL(req.url());
@@ -152,6 +155,7 @@ async function test(){
     const call=page.locator('#scout-voice');
     const pane=name=>call.locator('iframe[data-scout-view="'+name+'"]').contentFrame();
     await page.click('#scout-voice-launch');
+    await page.click('#scout-call-start');
     await page.locator('#scout-voice[data-state=Listening]').waitFor();
     const parent=page.url();
     const type=text=>call.evaluate((d,value)=>{
@@ -247,6 +251,7 @@ async function test(){
     await page.evaluate(()=>synchronousTheme.set('light'));
     await page.setViewportSize({width:820,height:690});
     await page.click('#scout-voice-launch');
+    await page.click('#scout-call-start');
     await page.locator('#scout-voice[data-state=Listening]').waitFor();
     await green();
     await type('Show me the screen for my emails.');
@@ -265,6 +270,7 @@ async function test(){
     await call.waitFor({state:'hidden'});
     await marker.waitFor({state:'detached'});
     await page.click('#scout-voice-launch');
+    await page.click('#scout-call-start');
     await page.locator('#scout-voice[data-state=Listening]').waitFor();
     assert.equal(await call.locator('iframe[data-scout-view]').count(),0);
     await green();

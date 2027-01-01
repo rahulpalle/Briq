@@ -59,6 +59,7 @@ test(async({page,call,pane,type,wait})=>{
   await page.evaluate(async id=>{await window.workspaceShellReady;openAssistantThread(id);},id);
   await page.waitForFunction(id=>assistantThreadId===id && assistantConversation(id)?.content.at(-1).visualPlan,id);
   await page.click('#scout-voice-launch');
+  await page.click('#scout-call-start');
   await page.locator('#scout-voice[data-state=Listening]').waitFor();
   console.log('Restoring');
   await type('Restore my last visual layout');

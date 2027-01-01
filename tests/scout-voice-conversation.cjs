@@ -187,6 +187,7 @@ async function main(){
     };
     await page.locator('#assistant-prompt').fill('Keep this draft');
     await page.click('#scout-voice-launch');
+    await page.click('#scout-call-start');
     await wait('Listening');
     await say('Explain my notes');
     await wait('Speaking');
@@ -328,6 +329,9 @@ async function main(){
       window.mailWrites=[];
       getMailAccounts=async()=>[{provider:'gmail',connected:true,email:'me@example.test',connectionId:'mail-fixture'}];
       accountRequest=async(provider,operation,payload)=>{
+        // The sidebar polls the unread count even while voice is awaiting
+        // approval. Leave every draft, send and unexpected request observable.
+        if(operation.startsWith('inbox-unread?') && payload===undefined)return {unread:0};
         mailWrites.push({operation,payload});
         if(window.loseMailAck && operation==='send')throw new TypeError('Lost acknowledgement');
         return {ok:true,id:'fixture-draft'};
@@ -513,6 +517,7 @@ async function main(){
     console.log('PASS cancellation, mute, hangup and preserving the unsent composer');
     const continueGate=slow('Research the quarterly targets');
     await page.click('#scout-voice-launch');
+    await page.click('#scout-call-start');
     await wait('Listening');
     await say('Research the quarterly targets');
     await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);

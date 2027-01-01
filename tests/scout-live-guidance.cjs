@@ -1,0 +1,163 @@
+const assert=require('node:assert/strict');
+const test=require('./scout-live-files.cjs');
+let requests=0;
+const settings={queryModel:async(_,options)=>{
+  const prompt=JSON.parse(options.body).input.at(-1).content.split('User request:\n').at(-1);
+  requests++;
+  const text=prompt.includes('sales curve')?JSON.stringify([{type:'plot',name:'Sales',title:'Sales by day',x:'Day',y:'Sales',points:[[1,10],[2,15],[3,32],[4,41],[5,52]]}]):prompt.includes('reminder')?'\x60\x60\x60draft\nTo:\n\nThe workshop starts Friday at 2 PM. See you there!\n\x60\x60\x60':
+    'Start with the proposal.\n\n\x60\x60\x60scout-views\n'+JSON.stringify([
+      {type:'text',name:'Plan',title:'Priorities',text:'Review onboarding.'},
+      {type:'text',name:'Costs',title:'Expenses',text:'Check the travel budget.'}
+    ])+'\n\x60\x60\x60';
+  return Response.json({output:[{type:'message',content:[{type:'output_text',text}]}]});
+}};
+test(async({page,call,pane,type,wait,shot})=>{
+  page.setDefaultTimeout(90000);
+  const speech=[];
+  await page.route('**/api/scout-voice',async route=>{
+    const {speak}=route.request().postDataJSON();
+    if(speak)speech.push(speak);
+    // Long enough to observe an intermediate position and interrupt playback.
+    if(speak?.startsWith('I’ll change')){
+      const wav=Buffer.alloc(64044);
+      Buffer.from('524946460000000057415645666d74201000000001000100803e0000007d0000020010006461746100000000','hex').copy(wav);
+      wav.writeUInt32LE(wav.length-8,4);wav.writeUInt32LE(wav.length-44,40);
+      return route.fulfill({json:{sound:wav.toString('base64')}});
+    }
+    return route.fallback();
+  });
+  const ask=async q=>{console.log('>',q);await type(q);await wait();};
+  const caption=call.locator('.voice-caption');
+  const spoken=async re=>caption.filter({hasText:re}).waitFor();
+  const names=async()=>call.locator('iframe[data-scout-view]:visible').evaluateAll(fs=>fs.map(f=>f.dataset.scoutView));
+  const quiet=()=>page.waitForFunction(()=>['Listening','Muted'].includes(document.querySelector('#scout-voice').dataset.state));
+  const first=pane('Visual 1'),second=pane('Visual 2');
+  const metric=(pane,text)=>pane.locator('.scout-visual').getByText(text,{exact:true}).first().waitFor();
+  const geometry=async()=>{
+    const stats=await call.locator('iframe[data-scout-view]:visible').evaluateAll(fs=>fs.map(f=>{
+      const d=f.contentDocument,v=d.querySelector('.scout-visual'),r=f.getBoundingClientRect(),s=f.parentElement.getBoundingClientRect();
+      return {width:v?.clientWidth,dx:v?.scrollWidth-v?.clientWidth,dy:v?.scrollHeight-v?.clientHeight,
+        inside:r.left>=s.left-1 && r.right<=s.right+1 && r.top>=s.top-1 && r.bottom<=s.bottom+1};
+    }));
+    assert(stats.every(v=>v.inside && v.width>0 && v.dx<=1 && v.dy<=1),JSON.stringify(stats));
+  };
+  await ask('Open a capacity planner');
+  await metric(first,'160');
+  await ask('Set team size to 8 and hours per person to 30 and tell me the utilization');
+  await spoken(/50%/);
+  await ask('Set team size to 9 and hours per person to 90');
+  await spoken(/between/);
+  await ask('Undo the last canvas change');
+  await spoken(/Available time 160/);
+  assert.doesNotMatch(await caption.innerText(),/between/);
+  await ask('Add a budget planner');
+  await second.getByRole('spinbutton',{name:'Contingency'}).waitFor();
+  await ask('Set budget to $6,000 and estimated cost to $4,000 and contingency to 15% and tell me the remaining budget');
+  await ask('Raise contingency by 5 percentage points and tell me the remaining budget');
+  await ask('What would the remaining budget be if estimated cost was $5,000?');
+  await spoken(/currently \$1,200/);
+  await ask('Undo the last canvas change');
+  await spoken(/\$1,400/);
+  assert.doesNotMatch(await caption.innerText(),/1,200/);
+  console.log('PASS undo and hypothetical captions');
+  await ask('Clear all the screens');
+  await ask('Show two linked interactive panels for a workshop. Revenue chart and break-even calculator. Use 140 tickets at $35, $1,200 fixed costs and $8 per attendee. Share sliders called Tickets and Price. Show net profit, margin, and tickets needed. On-screen only, no files or external actions.');
+  assert.deepEqual(await names(),['Visual 1','Visual 2']);
+  await metric(first,'2,580');await metric(second,'52.65%');
+  assert.equal(requests,0);await geometry();
+  const price=second.getByRole('spinbutton',{name:'Price'});
+  await ask('Walk me through changing the price from $35 to $45');
+  await page.waitForFunction(()=>{const frame=document.querySelector('[data-scout-view="Visual 2"]');const v=Number(frame?.contentDocument.querySelector('input[aria-label="Price"]')?.value);
+    return v>35 && v<45 && document.querySelector('#scout-voice').dataset.state==='Speaking';});
+  await ask('Pause');
+  const paused=await price.inputValue();
+  await quiet();
+  await page.waitForTimeout(450);
+  assert.equal(await price.inputValue(),paused);
+  await ask('Resume walkthrough');
+  await metric(first,'6,300');await metric(first,'3,980');
+  await spoken(/Margin/);await quiet();
+  assert.equal(await price.inputValue(),'45');
+  await shot('guided-pricing');
+  await ask('Undo the last canvas change');
+  assert.equal(await price.inputValue(),'35');
+  await ask('Now use 120 tickets at $40 each. Update both workshop views and tell me the new net profit, margin and break-even ticket count. Keep it on screen only.');
+  await metric(first,'2,640');await metric(second,'55%');await metric(second,'38');
+  await spoken(/Net profit .*2,640.*Margin 55%.*Tickets needed 38/);
+  await ask('Walk me through how changing ticket prices affects profitability');
+  await spoken(/restore the original/i);await quiet();
+  assert.equal(await price.inputValue(),'40');
+  await ask('Walk me through changing the price from $40 to $70');
+  await spoken(/I’ll change Price/);
+  await price.fill('34');await price.press('Enter');
+  await page.waitForTimeout(2200);
+  assert.equal(await price.inputValue(),'34');
+  assert.equal(requests,0);
+  console.log('PASS real playback, pause, resume, atomic undo, and linked ticket changes');
+  await ask('Clear all the screens');
+  await ask('Explain free fall using two interactive screens in this call, a simulation and a height graph. Drop a ball from rest at 44.1 m with gravity 9.8 m/s². Show the height at 2 seconds. No files or external actions.');
+  assert.deepEqual(await names(),['Visual 1','Visual 2']);
+  const clock=first.getByRole('slider');
+  await clock.waitFor();await geometry();
+  await ask('Move that same simulation to 1 second. What is the height now? Keep the graph visible.');
+  await spoken(/39\.2 m/);
+  assert.deepEqual(await names(),['Visual 1','Visual 2']);
+  await ask('Set time to 2 seconds and tell me the height');
+  await spoken(/24\.5 m/);
+  assert.equal(await clock.inputValue(),'2');
+  assert.equal(requests,0);
+  await ask('Close the right screen');
+  await ask('Restore the previous layout');
+  assert.equal(await clock.inputValue(),'2');
+  await shot('guided-freefall');
+  await ask('Walk me through this simulation');
+  await spoken(/Follow its position/);
+  await spoken(/curve gets steeper/);await quiet();
+  assert.equal(await clock.inputValue(),'2');
+  console.log('PASS same two panes and instant simulation follow-ups');
+  await ask('Clear all the screens');
+  await ask('Explain free fall using four interactive screens. Drop a ball from rest at 44.1 m with gravity 9.8 m/s². Show the height at 2 seconds.');
+  await pane('Visual 4').locator('.scout-visual').waitFor();
+  await page.setViewportSize({width:1120,height:622});
+  await page.waitForTimeout(650);
+  await geometry();assert.equal((await names()).length,4);
+  await shot('guided-compact');
+  await ask('Walk me through all four screens and pause after each step');
+  await spoken(/Say “next”/);
+  for(const expected of [/above the ground/,/Distance fallen is/,/curve gets steeper/,/Subtract 19/]){
+    await ask('Next');await spoken(expected);await quiet();
+  }
+  await page.setViewportSize({width:1440,height:900});
+  await ask('Close the fourth screen');
+  assert.equal((await names()).length,3);
+  await ask('Walk me through the third screen');
+  await spoken(/curve gets steeper/);await quiet();
+  await ask('Clear all the screens');
+  await ask('Show a sales curve as an interactive plot in one screen');
+  await first.locator('.scout-visual svg').first().waitFor();
+  await ask('Walk me through this chart');
+  await spoken(/Day 5, Sales 52/);await quiet();
+  assert(speech.some(line=>line.includes('Day 1, Sales 10')));
+  assert(speech.some(line=>line.includes('Day 3, Sales 32')));
+  console.log('PASS annotated chart, simulation clock, four-pane checkpoints and short window fit');
+  await ask('Clear all the screens');
+  await ask('Walk me through a launch plan in two screens and pause after each step');
+  await spoken(/Say “next”/);
+  assert(!speech.some(line=>line.includes('travel budget')));
+  await ask('Next');
+  await spoken(/travel budget/i);await quiet();
+  assert(speech.some(line=>line.includes('onboarding')));
+  await ask('Clear all the screens');
+  await ask('Write a two-sentence workshop reminder as an on-screen text preview only. Leave the recipient blank. Do not open mail, use tools, save or send anything.');
+  await spoken(/Friday/);
+  assert.doesNotMatch(await caption.innerText(),/draft|To:|\x60/i);
+  await page.keyboard.press('Escape');
+  assert(await call.isVisible());
+  await call.locator('.end-voice').click();
+  await page.locator('#scout-voice-launch').click();
+  await page.locator('#scout-call-start').click({modifiers:['Shift']});
+  await page.locator('#scout-voice[data-state=Muted]').waitFor();
+  assert(await call.getByRole('textbox',{name:'Message Scout'}).isVisible());
+  await call.locator('.end-voice').click();
+  console.log('PASS guided generated screens, caption cleanup, Escape and muted start');
+},null,settings).catch(e=>{console.error(e);process.exitCode=1;});

@@ -22,7 +22,8 @@ async function check(browser,base,mode){
   const nav=page.locator('.preview-context');
   const row=name=>button(nav,name);
   const summary=name=>nav.locator('summary[aria-label="'+name+'"]');
-  const railOrder=()=>rail.locator('[data-group]:visible').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')));
+  const railOrder=()=>rail.locator(':is([data-group],#scout-voice-launch):visible').evaluateAll(nodes=>
+    nodes.map(node=>node.id==='scout-voice-launch'?'Calls':node.getAttribute('aria-label')));
   const more=()=>button(rail,'More').click();
   const customize=()=>button(panel,'Customize sidebar').click();
   const checkBox=name=>dialog.getByRole('checkbox',{name,exact:true});
@@ -35,9 +36,10 @@ async function check(browser,base,mode){
     return bg;
   };
   try{
+    await page.addInitScript(()=>{window.scoutVoiceEnabled=true;});
     await page.goto(base+'/chat/new');
     await page.evaluate(mode=>synchronousTheme.set(mode),mode);
-    const primary=['Home','Chat','Space','Mail','Messages','Calendar','Meetings','Tasks'];
+    const primary=['Home','Calls','Chat','Bots','Space','Mail','Messages','Calendar','Meetings'];
     assert.deepEqual(await railOrder(),[...primary,'More']);
     await page.locator('#assistant-add-icon').click();
     const add=page.locator('#assistant-add .assistant-add-menu');
@@ -55,9 +57,13 @@ async function check(browser,base,mode){
     await customize();
     await dialog.waitFor();
     await shot('customize');
-    const pages=[...primary,'Code','Organizations','CRM','Plugins','Skills','Simulations','Bots','Trash'];
+    const pages=[...primary,'Tasks','Code','Organizations','CRM','Plugins','Skills','Simulations','Trash'];
     assert.deepEqual(await dialog.locator('.sidebar-app-option label').allTextContents(),pages);
     assert.deepEqual(await dialog.locator('.sidebar-app-option:has(input:checked) label').allTextContents(),primary);
+    await checkBox('Calls').uncheck();
+    assert(!await rail.locator('#scout-voice-launch').isVisible());
+    await checkBox('Calls').check();
+    await button(dialog,'Reorder Calls').press('ArrowDown');
     await checkBox('Mail').uncheck();
     await checkBox('CRM').check();
     await checkBox('Organizations').check();
@@ -66,7 +72,7 @@ async function check(browser,base,mode){
     await button(dialog,'Reorder CRM').press('ArrowUp');
     await shot('reordered');
     await button(dialog,'Close sidebar customizer').click();
-    const order=['Meetings','Home','Chat','Space','Messages','Calendar','Tasks','CRM','Organizations','More'];
+    const order=['Meetings','Home','Chat','Calls','Bots','Space','Messages','Calendar','CRM','Organizations','More'];
     assert.deepEqual(await railOrder(),order);
     await page.reload();
     await rail.waitFor();
@@ -158,6 +164,7 @@ async function check(browser,base,mode){
     assert.equal((await railOrder()).length,count+1);
     let reference;
     for(const name of pages){
+      if(name==='Calls')continue; // The dedicated Calls page is covered in scout-call-page.cjs.
       const trigger=button(rail,name);
       await trigger.hover();
       await panel.getByRole('heading',{name:name==='Bots'?'Agents':name,exact:true}).waitFor();
@@ -191,7 +198,8 @@ async function check(browser,base,mode){
     assert.equal(await button(rail,'Skills').locator('svg path').getAttribute('d'),skillPath);
     await app('Skills');
     await page.waitForURL(url=>url.pathname==='/agents/skills');
-    await active.locator('#local-workspace').getByRole('heading',{name:'Skills',exact:true}).waitFor();
+    await current('Skills');
+    await active.locator('#local-workspace .agents-bar').filter({hasText:'All skills'}).waitFor();
     await toggleNotifications(page);
     await page.locator('#workspace-notifications:popover-open').waitFor();
     await page.keyboard.press('Escape');

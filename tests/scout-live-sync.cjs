@@ -74,6 +74,7 @@ async function test(){
       await call.locator('.live-confirm').waitFor({state:'hidden'});
     };
     await page.click('#scout-voice-launch');
+    await page.click('#scout-call-start');
     await page.locator('#scout-voice[data-state=Listening]').waitFor();
     await call.locator('.voice-full').click();
     const home=pane('Home'),cal=pane('Calendar'),tasks=pane('Tasks'),mail=pane('Mail'),messages=pane('Messages');

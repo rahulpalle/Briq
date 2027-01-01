@@ -182,7 +182,10 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
     pointed=null;
     pointer.hidden=true;
   }
+  let narrationId=0;
   function stop(){
+    narrationId++;
+    guide.pause();
     workflow.cancel();
     job?.abort();
     job=null;
@@ -206,7 +209,8 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
       if(!inCall() || (name!=='resize' && !views.visible(name)))return;
       ++manual;
       workflow.interact(name,event);
-      if(job)stopSpeaking();
+      if(job || guide.active)stopSpeaking();
+      guide.cancel();
       invalidate();
       clearPointer();
       if(name==='Mail')position=mentioned=null;
@@ -215,7 +219,10 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
   });
   const workflow=scoutLiveWorkflows.create({views,point,status,signal,mailRead:scoutCallMailRead,openMail:chainMail,
     presented:()=>dialog.dispatchEvent(new Event('scout-output-shown')),canRead:()=>canRead() && !chat.status().away});
+  const guide=scoutLiveWorkflows.walkthrough({views,point,clearPointer,say,status,reduced,
+    valid:()=>canRead() && !chat.status().away && !chat.status().decision && !pending && !busy && dialog.dataset.view!=='Minimize'});
   function close(discard=false){
+    guide.cancel();
     ++turn;
     workflow.reset(discard);
     if(job && !signal.aborted){stopSpeaking();status('');}
@@ -224,6 +231,7 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
     views.clear(discard);
   }
   function changeViews(action){
+    guide.cancel();
     ++turn;
     stop();
     invalidate();
@@ -762,11 +770,15 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
       return true;
     }
     if(!pending && !busy && !start.work && !chat.status().work && !start.mail.draft && canRead() && !chat.status().away){
+      if(guide.route(cmd)){
+        ++turn;invalidate();hidePanel();workflow.changed();return true;
+      }
       const answer=views.replay(cmd,()=>chat.visualHistory?.() || [],text.trim().replace(/^(?:hey )?scout,? /i,''));
       if(answer!==undefined){
         ++turn;stop();invalidate();hidePanel();workflow.changed();
         frame=views.mail;
         if(answer)void say(answer);
+        else status('');
         return true;
       }
     }
@@ -882,7 +894,10 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
     workflow.resume();
   }
   function resize(){
-    if(dialog.dataset.view==='Minimize')invalidate();
+    if(dialog.dataset.view==='Minimize'){
+      if(guide.active)stopSpeaking();
+      invalidate();
+    }
     if(views.open)views.resize();
   }
   function showing(reply){
@@ -893,6 +908,21 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
     if(reply.webCitations?.length)return !!inline?.document.querySelector('.scout-output-inline .voice-sources a');
     return links.length>0 || !!inline;
   }
-  return {route,stop,snapshot,close,sync,suspend,resume,resize,rememberMail,showing,
+  function narrate(reply){
+    if(!reply.guidedViews?.length)return false;
+    const expected=turn,stamp=manual,id=++narrationId,until=performance.now()+6000;
+    const ready=()=>{
+      if(id!==narrationId || !canRead() || turn!==expected || manual!==stamp || signal.aborted || chat.status().away)return;
+      const names=reply.guidedViews.filter(v=>views.visible(v));
+      if(names.length && names.every(v=>views.frame(v)?.contentDocument?.querySelector('.scout-visual')?.dataset.reply===reply.id)){
+        guide.explain(names,reply.guidedPause);return;
+      }
+      if(performance.now()<until)requestAnimationFrame(ready);
+      else status('The walkthrough is waiting for the views to open.');
+    };
+    ready();return true;
+  }
+  return {route,stop,snapshot,close,sync,suspend,resume,resize,rememberMail,showing,narrate,
+    get guiding(){return guide.active;},
     exitFile:views.exitFile,restoreFile:views.restoreFile,get open(){return views.open;}};
 };

@@ -476,11 +476,11 @@ const scoutLiveViews=(()=>{
         const caption=dialog.querySelector('.voice-caption');
         let last,prior;
         sessions[i].readout=(line,results)=>{
-          const reply=canvasHistory.reply,index=reply?p.outputs.indexOf(reply.output):-1;
+          const reply=canvasHistory.reply;
           // A live answer can replace the default totals. Resume tracking
           // when its value changes, including on a slider drag or undo.
-          if(visuals===next && caption && prior && index>=0 && caption.textContent===reply.text &&
-              !Object.is(prior[index],results[index])){
+          if(visuals===next && caption && prior && reply && caption.textContent===reply.text &&
+              p.outputs.some((o,i)=>reply.outputs.includes(o) && !Object.is(prior[i],results[i]))){
             caption.textContent=line;
             canvasHistory.reply=null;
           }else if(last && last!==line && caption?.textContent===last && visuals===next)caption.textContent=line;
@@ -640,6 +640,7 @@ const scoutLiveViews=(()=>{
       const filesOnly=active.every(name=>fileViews.has(name));
       // Fit the entire live grid, including Scout's pointer, inside the
       // Meetings-sized frame. Keep the controls outside the scaled region.
+      surface.removeAttribute('data-fit');
       if(dialog.dataset.view==='Miniplayer'){
         const width=active.length>1?760+gap:380;
         const rowHeight=filesOnly?300:220;
@@ -647,10 +648,35 @@ const scoutLiveViews=(()=>{
         const scale=Math.min(1,(stage.clientWidth-16)/width,stage.clientHeight/height);
         surface.style.setProperty('--preview-scale',scale>0?scale:1);
       }else surface.style.removeProperty('--preview-scale');
-      const w=surface.clientWidth,h=surface.clientHeight;
-      // Window and fullscreen keep their native size and narrow-screen picker.
-      const columns=w>=(filesOnly?320:760)+gap && !(filesOnly && active.length===2 && w<600 && h>=420+gap)?2:1;
-      const rows=h>=(filesOnly?340:columns===2?420:460)+gap?2:1;
+      let w=surface.clientWidth,h=surface.clientHeight;
+      // Use the space left by the Calls sidebar, not the browser width, to
+      // size the grid. Scale the shared surface so pointer and hit targets
+      // use the same coordinate system. Leave phone navigation and zoom alone.
+      const generated=active.some(visual);
+      const desktop=window.innerWidth>760;
+      const fitGrid=!expanded && w>0 && h>0 && (desktop && dialog.dataset.view==='Window' ||
+        /^(Window|Fullscreen)$/.test(dialog.dataset.view) && (generated && (filesOnly || w>=600) ||
+          desktop && active.some(name=>fileViews.has(name))));
+      // The interactive chart header wraps at 600px. Saved workbooks need
+      // enough height for a heading, eight compact rows and sheet tabs.
+      const tileWidth=generated && desktop?610:380;
+      const tileHeight=active.some(name=>fileViews.has(name))?300:215;
+      const stack=active.length===2 && w<600 && h>=Math.max(460,2*tileHeight)+gap;
+      if(fitGrid){
+        const minWidth=active.length===1 || stack?tileWidth:2*tileWidth+gap;
+        const minHeight=active.length>2 || stack?2*tileHeight+gap:tileHeight;
+        const fit=Math.min(1,w/minWidth,h/minHeight);
+        if(fit<1){
+          surface.style.setProperty('--fit-width',w+'px');
+          surface.style.setProperty('--fit-height',h+'px');
+          surface.style.setProperty('--fit-scale',fit);
+          surface.setAttribute('data-fit','');
+          w=surface.clientWidth;h=surface.clientHeight;
+        }
+      }
+      const columns=fitGrid ? (stack?1:2) :
+        w>=(filesOnly?320:760)+gap && !(filesOnly && active.length===2 && w<600 && h>=420+gap)?2:1;
+      const rows=fitGrid || h>=(filesOnly?340:columns===2?420:460)+gap?2:1;
       const capacity=columns*rows;
       displayed=active.slice(0,capacity);
       if(active.length<=capacity)promoted=null;
@@ -658,7 +684,8 @@ const scoutLiveViews=(()=>{
       if(expanded)displayed=[expanded.name];
       surface.dataset.count=displayed.length;
       surface.classList.toggle('stacked',columns===1);
-      surface.classList.toggle('even-split',w<970);
+      // The narrow side of a 1.56fr / 1fr split must fit its own toolbar.
+      surface.classList.toggle('even-split',fitGrid ? (w-gap)/2.56<tileWidth : w<970);
       for(const [name,f] of frames){
         const slot=displayed.indexOf(name);
         const returning=f.hidden && slot>=0;
@@ -693,6 +720,9 @@ const scoutLiveViews=(()=>{
       const frame=document.createElement('iframe');
       frame.title=name+' in Scout call';
       frame.dataset.scoutView=name;
+      // The shell initially contains the default Home file list. Keep that
+      // placeholder out of unrelated call panes while their own UI loads.
+      if(!visual(name))frame.setAttribute('aria-busy','true');
       if(widgets.includes(name))frame.dataset.scoutWidget=name;
       if(templates[name])frame.scoutTemplate=templates[name];
       if(visual(name)){
@@ -731,10 +761,22 @@ const scoutLiveViews=(()=>{
           }
         });
         win.synchronousTheme?.follow(window.synchronousTheme.preference,true);
-        for(const type of ['pointerdown','keydown','wheel','touchstart']){
+        // Dictation, paste and assistive input can reach an editor without
+        // a preceding pointer or key event. Yield before the next paint.
+        const inputs=['pointerdown','keydown','wheel','touchstart'];
+        if(visual(name)){
+          inputs.push('beforeinput','input');
+          // Stop a slider animation on focus so its next paint cannot undo
+          // the browser's selection before the first character arrives.
+          doc.addEventListener('focusin',event=>{
+            if(event.target.matches('.canvas-field :is(input,select)'))interact(name,event);
+          });
+        }
+        for(const type of inputs){
           doc.addEventListener(type,event=>{toggle(false);interact(name,event);},{capture:true,passive:true});
         }
         win.installScoutPane?.(name);
+        frame.removeAttribute('aria-busy');
         if(visual(name))paint(name,frame);
       };
       frame.addEventListener('load',frame.scoutPaneReady);
@@ -954,8 +996,19 @@ const scoutLiveViews=(()=>{
       }
       if(!visible.length)return;
       const controls=displayed.filter(visual).map(k=>frames.get(k)?.contentDocument?.querySelector('.scout-visual')).filter(Boolean);
-      const answer=scoutCanvas.adjust(cmd,controls.map(c=>c.scoutCalculator).filter(Boolean),canvasHistory);
-      if(answer!==undefined)return answer;
+      const calculators=controls.map(c=>c.scoutCalculator).filter(Boolean);
+      const before=calculators.map(c=>Array.from(c.model.values));
+      const answer=scoutCanvas.adjust(cmd,calculators,canvasHistory);
+      if(answer!==undefined){
+        if(answer)return answer;
+        const changed=controls.filter(c=>{
+          const calc=c.scoutCalculator;
+          return calc && calc.model.values.some((v,i)=>before[calculators.indexOf(calc)][i]!==v);
+        });
+        // Keep the same two-metric caption as a direct slider movement.
+        return changed.at(-1)?.scoutContext().metrics.slice(0,2)
+          .map(m=>m.label+' '+(m.display || 'unavailable')).join(' · ') || '';
+      }
       const interactions=new Map();
       for(const c of controls){
         const action=c.scoutCommand?.(cmd,spoken);
@@ -985,10 +1038,14 @@ const scoutLiveViews=(()=>{
         else if(!/\breset\b/.test(cmd) && !timeline.running)timeline.play();
         return '';
       }
-      const seek=/^(?:please )?(?:jump to|go to|show|pause at|scrub to|set (?:the )?time to) (\d+(?:\.\d+)?) (?:s|secs?|seconds?)$/.exec(cmd);
+      const seek=/^(?:please )?(?:jump to|go to|show|pause at|scrub to|(?:set|move|take) (?:that |this |the )?(?:same )?(?:time|simulation|animation|time slider) (?:back )?to) (\d+(?:\.\d+)?)\s*(?:s|secs?|seconds?)(?:(?:[.,] | and )(?:what is|what's|tell me|show me) (?:the )?height(?: above (?:the )?ground)?(?: now)?(?:\? keep the graph visible)?)?$/.exec(cmd);
       if(timeline && seek){
         if(+seek[1]>timeline.duration)return 'That time is past the end of the simulation.';
-        timeline.seek(+seek[1]);return 'At '+seek[1]+' seconds.';
+        const fall=visible.find(v=>v.clock===timeline)?.visual.fall;
+        if(!fall && /height/.test(cmd))return;
+        timeline.seek(+seek[1]);
+        const height=fall && Number(Math.max(0,fall.h-fall.g*timeline.time**2/2).toPrecision(6));
+        return 'At '+seek[1]+(+seek[1]===1?' second':' seconds')+(fall?', the height is '+height+' m.':'.');
       }
       const point=/^(?:please )?(?:highlight|select|focus on|inspect|jump to|show me|show|compare at|go to)(?: the)?(?: point (?:at|for)| year| value (?:at|for))? (-?\d+(?:\.\d+)?|first|last|next|previous)(?: (?:on (?:the )?(?:graph|chart|plot)|point|observation|year))?$/.exec(cmd);
       const linked=visible.filter(d=>d.channel);
@@ -1004,7 +1061,14 @@ const scoutLiveViews=(()=>{
       const labels=p.columns || [p.x,p.y];
       return row.map((n,i)=>labels[i]+' '+n).join(', ')+'.';
     }
-    return {visualContext,replay,back,clear,apply,present,ensureMail,suspend,resume,reveal,resize,exitFile,restoreFile,label,
+    const transition=(cmd,calculators)=>scoutCanvas.adjust(cmd,calculators,canvasHistory,true);
+    function chart(name){
+      const item=visuals.get(name);
+      if(!item?.channel || !displayed.includes(name))return;
+      const {visual:p,channel}=item;
+      return {channel,columns:p.columns || [p.x,p.y],rows:p.points || p.rows,unit:p.unit};
+    }
+    return {transition,chart,visualContext,replay,back,clear,apply,present,ensureMail,suspend,resume,reveal,resize,exitFile,restoreFile,label,
       get active(){return active.slice();},get displayed(){return suspended?[]:displayed.slice();},
       get suspended(){return suspended;},frame:name=>frames.get(name),get mail(){return frames.get('Mail');},
       visible:name=>!suspended && displayed.includes(name),get open(){return active.length>0;},

@@ -56,7 +56,11 @@ async function exercise({page,call,type,pane,cell,wait,shot,proof}){
         if(frame.width!==360 || frame.height!==228)errors.push('Miniplayer grew');
         const stage=dialog.querySelector('.voice-stage');
         if(Math.abs(box.width-(stage.clientWidth-16))>1 || Math.abs(box.height-stage.clientHeight)>1)errors.push('Preview fit '+JSON.stringify(box));
-      }else if(scale!==1)errors.push('Scale outside miniplayer');
+      }else{
+        const stage=dialog.querySelector('.voice-stage').getBoundingClientRect();
+        if(!(scale>0 && scale<=1) || scale!==1 && !surface.hasAttribute('data-fit'))errors.push('Unexpected scale');
+        if(box.left<stage.left-1 || box.right>stage.right+1 || box.top<stage.top-1 || box.bottom>stage.bottom+1)errors.push('Outside call stage');
+      }
       const rects=frames.map(f=>f.getBoundingClientRect());
       const files=JSON.parse(workspaceStorage.getItem('synchronous.files'));
       const actual=frames.map(f=>f.dataset.scoutView);
@@ -161,6 +165,25 @@ async function exercise({page,call,type,pane,cell,wait,shot,proof}){
         await page.waitForTimeout(300);
         await validate(names,theme,label);
         await shot(label);
+        if(value==='Window' && n===4){
+          const original=page.viewportSize();
+          for(const [width,height] of [[1024,768],[820,680]]){
+            await page.setViewportSize({width,height});
+            for(const open of [true,false]){
+              if(await page.evaluate(()=>!document.body.classList.contains('context-closed'))!==open)
+                await page.locator(open?'.global-tab-bar>.preview-sections':'.preview-context [aria-label="Collapse sidebar"]').first().click();
+              await page.waitForFunction(open=>!document.body.classList.contains('context-closed')===open,open);
+              await page.waitForTimeout(425);
+              const key=label+'-'+width+'-'+(open?'open':'closed');
+              await validate(names,theme,key);
+              await shot(key);
+              console.log('PASS '+key);
+            }
+          }
+          await page.setViewportSize(original);
+          await page.locator('.global-tab-bar>.preview-sections').first().click();
+          await page.waitForTimeout(425);
+        }
         if(value==='Miniplayer' && proof)await call.screenshot({path:proof+'/'+label+'-detail.png'});
         layouts++;
         console.log('PASS '+label);
@@ -207,7 +230,7 @@ async function exercise({page,call,type,pane,cell,wait,shot,proof}){
   assert.equal(await cell('B3').getAttribute('aria-selected'),'true');
   console.log('PASS visible and hidden saved-file refresh without losing selection');
   await call.locator('.end-voice').click();
-  assert.deepEqual([layouts,expansions,comparisons],[24,60,300]);
+  assert.deepEqual([layouts,expansions,comparisons],[24,60,332]);
   console.log('PASS '+layouts+' layouts, '+expansions+' expand/restore cycles, '+comparisons+' file and pane checks');
 }
 test(exercise).catch(error=>{console.error(error);process.exitCode=1;});

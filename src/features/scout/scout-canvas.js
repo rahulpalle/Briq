@@ -221,30 +221,39 @@ const scoutCanvas=(()=>{
     return Number.isFinite(value)&&value>=f.min&&value<=f.max?value:
       f.label+' must be between '+formatted(f.min,f.unit)+' and '+formatted(f.max,f.unit)+'.';
   }
-  function adjust(cmd,panels,history={}){
+  function adjust(cmd,panels,history={},planOnly=false){
     if(!panels.length || cmd.length>600)return;
     cmd=cmd.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ')
       .replace(/^(?:(?:please|now|can you|could you|would you|what if(?: we| i)?)[, ]+)+/,'');
+    // Spoken units and alternate word order still refer to the mounted fields.
+    cmd=cmd.replace(/^use (\d[\d,]*) tickets? at ([$€£¥]?\d+(?:\.\d+)?)(?: each)?(?=$| and |[.,] )/,'set tickets to $1 and price to $2')
+      .replace(/^(?:move|set|jump|take) (?:that |the |this )?(?:same )?(?:simulation|animation|time slider) (?:back )?to /,'set time to ')
+      .replace(/(\d) (?:seconds?|secs?)\b/g,'$1 s')
+      .replace(/(?:[.,] | and )(?:what(?:'s| is)|tell me) (?:the )?height(?: above (?:the )?ground)?(?: now)?(?:\? keep the graph visible)?$/,' and tell me height');
     const scope=/^(?:in|on) (?:the )?([^,]+?)(?: (?:pane|panel|screen|view))?(?:, | (?=set |change |double |halve |what |tell me |raise |lower ))(.+)$/.exec(cmd);
     const targets=scope?panels.filter(({p})=>[p.name,p.title].some(s=>s && normal(s)===normal(scope[1]))):panels;
     if(!targets.length)return;
     if(scope)cmd=scope[2];
-    const staged=new Map();
+    cmd=cmd.replace(/\. keep (?:it|this) on[- ]screen only$/,'')
+      .replace(/[.,] (?:update (?:both|all|the)(?: [a-z-]+)? (?:views|panels|screens) and )?(?=(?:tell|give|show) me )/,' and ');
+    const staged=new Map(),fields=new Map();
     // Preview a hypothetical using exactly the formulas behind the displayed
     // numbers. An explicit "what would ... be if" must leave sliders alone.
     const preview=/^(?:(?:what|how much) would (.+?) be|what happens to (.+?)) if (?:we |i |you )?(.+)$/.exec(cmd);
-    const read=/^(?:(.+?),? (?:and |then )+)?(?:what is|what's|what’s|how much is|tell me|read out|give me) (.+)$/.exec(cmd);
+    const read=/^(?:(.+?),? (?:and |then )+)?(?:what is|what's|what’s|how much is|tell me|read out|give me|show me) (.+)$/.exec(cmd);
     const ask=(preview?.[1]||preview?.[2]||read?.[2])?.replace(/^(?:the |my |our )?(?:new |current |updated )?/,'').replace(/ (?:now|right now)$/,'');
     const changes=preview?preview[3]:read?(read[1]||''):cmd;
-    let metric;
-    if(ask){
+    // Resolve every requested value before applying any part of a compound turn.
+    const metrics=[];
+    for(const term of ask?ask.split(/,\s*(?:and )?| (?:and|&) /):[]){
       const found=[];
+      const name=term.replace(/^the /,'').replace(/^break[- ]even (?:ticket count|tickets?)$/,'tickets needed');
       for(const {p,model} of targets)p.outputs.forEach((o,i)=>{
-        if(matchesField(o,ask))found.push({p,model,o,i});
+        if(matchesField(o,name))found.push({p,model,o,i});
       });
       if(!found.length)return;
       if(found.length>1)return 'Which pane should I use for '+found[0].o.label+'?';
-      metric=found[0];
+      metrics.push(found[0]);
     }
     const undo=!scope && /^undo (?:the )?(?:last )?(?:canvas|slider|calculator) (?:edit|change|update)s?$/.test(changes);
     if(undo){
@@ -270,26 +279,62 @@ const scoutCanvas=(()=>{
         const [[cell,f]]=cells;
         const value=changeValue(f,staged.get(cell)??cell.value,verb,mode,raw);
         if(typeof value!=='number')return value;
+        fields.set(cell,f);
         staged.set(cell,value);
       }
     }
-    let answer='';
-    if(metric){
-      const {p,model,o,i}=metric;
+    const answers=[];
+    for(const {p,model,o,i} of metrics){
       const reading=values=>{
         const env=Object.fromEntries(p.inputs.map((f,j)=>[f.id,values.get(model.links[j])??model.values[j]]));
         const value=evaluateOutputs(p,env)[i];
         return Number.isFinite(value)?formatted(value,o.unit):'unavailable';
       };
       const result=reading(staged);
-      answer=preview?o.label+' would be '+result+' (currently '+reading(new Map())+').':o.label+' '+result+'.';
-      history.reply={output:o,text:answer};
-      if(preview)return answer;
+      answers.push(preview?o.label+' would be '+result+' (currently '+reading(new Map())+').':o.label+' '+result+'.');
     }
+    const answer=answers.join(' ');
+    if(answer && !planOnly)history.reply={outputs:metrics.map(m=>m.o),text:answer};
+    if(preview)return answer;
     if(!staged.size)return answer || undefined;
     // Only write after every clause and requested result has resolved.
     const groups=new Set(panels.filter(c=>c.model.links.some(cell=>staged.has(cell))).map(c=>c.model.paint));
+    if(planOnly){
+      if(undo)return;
+      const edits=Array.from(staged,([cell,value])=>({cell,value,before:cell.value,field:fields.get(cell)}));
+      const affected=panels.filter(c=>groups.has(c.model.paint));
+      const readings=affected.flatMap(({p,model})=>{
+        const env=Object.fromEntries(p.inputs.map((f,i)=>[f.id,staged.get(model.links[i])??model.values[i]]));
+        const values=evaluateOutputs(p,env);
+        return p.outputs.map((o,i)=>({label:o.label,value:formatted(values[i],o.unit)}));
+      });
+      const previous=history.last;
+      let record;
+      return {edits,readings,affected,restore(){
+        if(!record || !this.apply(0))return false;
+        history.last=previous;
+        return true;
+      },apply(fraction){
+        if(!Number.isFinite(fraction) || fraction<0 || fraction>1 ||
+           record && history.last!==record || edits.some(({cell,before},i)=>cell.value!==(record?.[i].value??before)))return false;
+        if(!record){
+          for(const c of affected)c.prepare?.();
+          record=history.last=edits.map(({cell,before})=>({cell,before,value:before}));
+          history.reply=null;
+        }
+        for(const [i,{cell,field:f,before,value}] of edits.entries()){
+          const v=before+(value-before)*fraction;
+          const step=f.step||1;
+          const quantized=Number((f.min+Math.round((v-f.min)/step)*step).toPrecision(12));
+          cell.value=fraction>=1?value:!fraction || f.options?before:Math.max(f.min,Math.min(f.max,quantized));
+          record[i].value=cell.value;
+        }
+        for(const group of groups)for(const paint of group)paint();
+        return true;
+      }};
+    }
     for(const c of panels)if(groups.has(c.model.paint))c.prepare?.();
+    if(!answer)history.reply=null;
     history.last=undo?null:Array.from(staged,([cell,value])=>({cell,value,before:cell.value}));
     for(const [cell,value] of staged)cell.value=value;
     for(const set of groups)for(const paint of set)paint();
@@ -763,7 +808,7 @@ const scoutCanvas=(()=>{
       group:p.group||undefined,
       controls:p.inputs.map(({id,label,unit,min,max,options})=>({id,label,unit,min,max,choice:options?.[env[id]]})),
       metrics:p.outputs.map(({label,unit},i)=>({label,unit,display:Number.isFinite(result[i])?formatted(result[i],unit):null}))});
-    host.scoutCalculator={p,model,prepare(){stop();error.textContent='';}};
+    host.scoutCalculator={p,model,metrics,fields,plot,prepare(){stop();error.textContent='';}};
     host.scoutModel=model;
     host.scoutCommand=cmd=>{
       if(/^(?:reset|restart) (?:the )?(?:calculator|canvas|controls)$/.test(cmd))return ()=>{reset();return '';};

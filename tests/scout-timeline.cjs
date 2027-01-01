@@ -65,7 +65,10 @@ async function main(){
         setWorkspacePreference('assistantModel','fixture');
         setWorkspacePreference('assistantContext','workspace');
       });
-      if(voice)await page.locator('#scout-voice-launch').click();
+      if(voice){
+        await page.locator('#scout-voice-launch').click();
+        await page.click('#scout-call-start');
+      }
       const field=page.locator(voice?'#scout-voice form input':'#assistant-prompt');
       const host=page.locator(voice?'#scout-voice footer>.scout-worklog':'#assistant-thread .scout-worklog').last();
       const detail=host.locator('details');
@@ -179,7 +182,10 @@ async function main(){
       }
       await page.evaluate(()=>openAssistantThread(null));
       firstDraft=true;
-      if(voice)await page.locator('#scout-voice-launch').click();
+      if(voice){
+        await page.locator('#scout-voice-launch').click();
+        await page.click('#scout-call-start');
+      }
       await field.fill(structured);
       await field.press('Enter');
       await host.locator('summary').filter({hasText:'Worked for'}).waitFor({timeout:12000});

@@ -104,6 +104,7 @@ const {chromium}=require('playwright');
     await prompt.drop({files:{name:'counts.csv',mimeType:'text/csv',buffer:Buffer.from('Item,Quantity\nBirch clips,37')}});
     await page.getByRole('button',{name:'Remove attachment counts.csv'}).waitFor();
     await page.click('#scout-voice-launch');
+    await page.click('#scout-call-start');
     const ready=page.locator('#scout-voice[data-state=Listening]');
     await ready.waitFor();
     assert.deepEqual(await ready.locator('header button:visible').evaluateAll(buttons=>buttons.map(b=>b.ariaLabel)),['Back to workspace','Type a message']);

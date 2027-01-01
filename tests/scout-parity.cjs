@@ -99,6 +99,7 @@ async function main(){
   };
   const voice=async prompt=>{
     await page.locator('#scout-voice-launch').click();
+    await page.click('#scout-call-start');
     const input=page.locator('#scout-voice form input');
     await input.fill(prompt);await input.press('Enter');
     await page.waitForFunction(()=>/^(Checked |The Oak |The other |The last |Unexpected page)/.test(document.querySelector('.voice-caption').textContent));

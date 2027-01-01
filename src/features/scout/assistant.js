@@ -4325,9 +4325,11 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     }
     request.signal.throwIfAborted();
     let reply, draft, artifact, actions=localActions;
-    const canvas=submission.voice?.live?.visual && standalone && inlineKind==='answer' && scoutCanvas.local(prompt);
-    if(canvas){
-      const result=scoutVisuals.prepare(prompt,JSON.stringify([canvas]));
+    const localDisplay=submission.voice?.live?.visual && standalone && inlineKind==='answer';
+    const canvas=localDisplay && scoutCanvas.local(prompt);
+    const panels=canvas?[canvas]:localDisplay && scoutVisuals.localPlan(prompt);
+    if(panels){
+      const result=scoutVisuals.prepare(prompt,JSON.stringify(panels));
       if(result.panels){submission.voice.live.presentation=result;reply=result.text;}
     }
     if(linkedSheet && chartSource){

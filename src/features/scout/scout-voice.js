@@ -1,10 +1,7 @@
 if(document.documentElement.hasAttribute('data-scout-live'))window.scoutVoiceEnabled=true
-window.installScoutVoice=function(logo){
+window.installScoutVoice=function(launcher,showCallPage){
   const realtime=document.documentElement.hasAttribute('data-scout-live')
-  const launcher=document.createElement('button')
   launcher.id='scout-voice-launch'
-  launcher.title=launcher.ariaLabel='Call Scout'
-  logo.after(launcher)
   const icon=d=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+d+'"/></svg>'
   const mic='M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1 M12 18v4 M9 22h6'
   const dialog=document.createElement('dialog')
@@ -30,12 +27,13 @@ window.installScoutVoice=function(logo){
   const panel=el('.voice-panel'),queue=el('.voice-queue')
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>scoutMath.bindComposer(input),{once:true})
   else scoutMath.bindComposer(input)
-  let active
+  let active,preferTyping=false
+  launcher.title='Call Scout · Shift-click to start muted with the keyboard'
   function setState(state,line){
     if(dialog.dataset.state!==state)dialog.dataset.state=state
     const hint=state==='Speaking'?(active.stream?'Speak to interrupt':'Tap to interrupt'):
       state==='Thinking' && active.stream?'Speak to steer':''
-    const label=hint && dialog.matches(':modal')?state+' · '+hint:state
+    const label=hint && !compactView()?state+' · '+hint:state
     if(el('output').textContent!==label)el('output').textContent=label
     if(line!==undefined){
       caption.textContent=line
@@ -47,7 +45,7 @@ window.installScoutVoice=function(logo){
   function keyboard(show){
     form.hidden=!show
     el('.voice-key').setAttribute('aria-expanded',String(show))
-    if(show && (dialog.matches(':modal') || dialog.dataset.view==='Miniplayer'))input.focus()
+    if(show && dialog.open && dialog.dataset.view!=='Minimize')input.focus()
   }
   function animate(c){
     const samples=new Float32Array(512),start=performance.now()
@@ -163,7 +161,7 @@ window.installScoutVoice=function(logo){
       c.capture?.port.postMessage({playback:false})
     }
   }
-  function speak(c,text,answerText=false,lead){
+  function speak(c,text,answerText=false,lead,onStart){
     const generation=c.generation
     const current=()=>c===active && generation===c.generation
     c.playback=c.playback.then(async()=>{
@@ -208,7 +206,10 @@ window.installScoutVoice=function(logo){
           listen(c)
           const ended=new Promise(resolve=>{
             player.onended=()=>{player.disconnect();resolve()}
+            const started=c.ctx.currentTime
             player.start()
+            onStart?.(audio.buffer.duration,()=>c.ctx.currentTime-started)
+            onStart=null
           })
           const remainder=rest
           // Handle rejection right away, but distinguish a failed prefetch
@@ -431,9 +432,14 @@ window.installScoutVoice=function(logo){
     c.chat.show()
     c.tab?.adopt()
   }
+  function callCaption(text){
+    // The voice caption is plain text, even when chat has a rich draft card.
+    return text.replace(/^\s*\x60{3}draft\b[ \t]*\n?([\s\S]*?)(?:\x60{3}|(?![\s\S]))/gim,
+      (_,body)=>body.replace(/^(?:to|cc|bcc|subject):[ \t]*$/gim,'').trim()).trim()
+  }
   function answer(c,reply){
     if(c!==active)return
-    const body=(reply.presentation?.speech || scoutInline.callText(reply)).replace(/\*\*([^*]+)\*\*/g,'$1')
+    const body=callCaption(reply.presentation?.speech || scoutInline.callText(reply)).replace(/\*\*([^*]+)\*\*/g,'$1')
     const {decision,parked,away}=c.chat.status()
     if(c.outside || c.recording || c.pending || (decision && !parked) || away){
       c.deferred.push(reply)
@@ -486,6 +492,7 @@ window.installScoutVoice=function(logo){
       .replace(/^\s*(?:#{1,6}|[-*+])\s+/gm,'').replace(/\s+/g,' ').trim() || 'Your result is ready.'
     listen(c,visual && panel.querySelector('.scout-rich-reply')?'':reply.webCitations?.length?spoken:body)
     c.last=spoken
+    if(!decision && c.live?.narrate?.(reply))return
     c.live?.rememberMail(spoken)
     if(reply.spokenLead?.text===spoken && !reply.spokenLead.failed)return
     c.unheard=spoken
@@ -664,13 +671,13 @@ window.installScoutVoice=function(logo){
     if(!fileTransition)active?.live?.exitFile?.()
     dialog.removeAttribute('data-call-chat')
     toggleViews(false)
-    const compact=mode==='Miniplayer'||mode==='Minimize'
+    const modal=mode==='Fullscreen'
     if(mode!=='Fullscreen')exitFull()
     renderView(mode)
-    if(dialog.open && dialog.matches(':modal')===compact)dialog.close()
+    if(dialog.open && dialog.matches(':modal')!==modal)dialog.close()
     if(!dialog.open){
-      if(compact)dialog.show()
-      else dialog.showModal()
+      if(modal)dialog.showModal()
+      else dialog.show()
     }
     if(mode==='Fullscreen' && !document.fullscreenElement && document.fullscreenEnabled){
       const call=active
@@ -710,6 +717,7 @@ window.installScoutVoice=function(logo){
     const c=active
     if(!c)return
     stopDrag()
+    preferTyping=c.muted && !form.hidden
     dialog.removeAttribute('data-placed')
     active=null;c.attempt++;cancelAnimationFrame(c.animation)
     clearInterval(c.refresh)
@@ -718,9 +726,10 @@ window.installScoutVoice=function(logo){
     interrupt(c);release(c);c.capture?.disconnect();c.ctx.close()
     hidePanel();queue.hidden=true;queue.replaceChildren()
     input.value='';caption.textContent=''
-    toggleViews(false);exitFull();dialog.close();if(!c.outside)launcher.focus()
+    toggleViews(false);exitFull();dialog.close()
+    if(!c.outside)(launcher.hidden?launcher.parentElement.querySelector('[data-group="More"]'):launcher).focus()
   }
-  launcher.onclick=()=>{
+  launcher.onclick=event=>{
     if(active){
       active.tab?.restore()
       if(!active.outside)setView('Window')
@@ -732,6 +741,8 @@ window.installScoutVoice=function(logo){
     const lifecycle=new AbortController()
     const session=owner=>owner.createScoutVoiceSession(lifecycle.signal,reply=>answer(c,reply),(preview,live)=>{
       if(active===c && !c.outside && !c.pending && !c.recording && !c.displayed && !c.chat.status().away){
+        preview=callCaption(preview)
+        if(!preview || live?.guided)return
         if(live && !live.spokenLead && live.current() && !c.speech && !c.player &&
             !/https?:|[*#|_\\$]/.test(preview)){
           const text=scoutMath.speech(preview).replace(/\s+/g,' ').trim()
@@ -757,7 +768,7 @@ window.installScoutVoice=function(logo){
     c.live=window.createScoutLiveMail?.({
       dialog,showReview:()=>setView('Window'),showFileMode:mode=>setView(mode,true),chat:{status:()=>c.chat.status(),mailAccess:()=>c.chat.mailAccess(),visualHistory:()=>c.chat.visualHistory()},signal:lifecycle.signal,reduced,hidePanel,
       stopSpeaking:()=>{interrupt(c);listen(c)},
-      say:line=>{c.last=line;listen(c,line);return speak(c,line)},
+      say:(line,onStart)=>{c.last=line;c.unheard='';listen(c,line);return speak(c,line,false,null,onStart)},
       status:line=>listen(c,line)
     })
     c.tabVersion=0
@@ -780,9 +791,7 @@ window.installScoutVoice=function(logo){
         if(dialog.dataset.view==='Fullscreen')renderView('Window')
         dialog.close()
       }else{
-        const mode=dialog.dataset.view
-        if(mode==='Window')dialog.showModal()
-        else dialog.show()
+        dialog.show()
         c.live?.resume()
         refresh(c)
       }
@@ -793,9 +802,15 @@ window.installScoutVoice=function(logo){
     c.out.connect(ctx.destination)
     ctx.resume()
     c.module=ctx.audioWorklet.addModule('/voice-capture.js')
-    keyboard(false);setView('Window');animate(c);connect(c)
+    const typed=event.shiftKey || preferTyping
+    setView('Window');keyboard(typed);animate(c)
+    if(typed)micOff(c)
+    else connect(c)
   }
-  mute.onclick=()=>{if(active.stream||active.opening)micOff(active);else connect(active)}
+  mute.onclick=()=>{
+    if(active.stream||active.opening)micOff(active)
+    else {preferTyping=false;connect(active)}
+  }
   el('.voice-stage').onclick=e=>{
     if(active?.speech && !panel.contains(e.target) && !e.target.closest('.scout-live')){interrupt(active);listen(active)}
   }
@@ -809,12 +824,28 @@ window.installScoutVoice=function(logo){
     submit(active,text,snapshot(active))
   }
   el('.end-voice').onclick=end
-  dialog.oncancel=e=>{e.preventDefault();if(!active?.live?.restoreFile?.())end()}
+  // Native dialog cancellation (including Escape while leaving fullscreen)
+  // must not hang up a call or discard a turn in flight.
+  dialog.oncancel=e=>{
+    e.preventDefault()
+    if(!active || active.live?.restoreFile?.())return
+    if(dialog.dataset.view==='Fullscreen')setView('Window')
+    else if(!form.hidden)keyboard(false)
+    else if(active.live?.guiding)interrupt(active)
+  }
+  dialog.addEventListener('close',()=>{
+    if(active && !active.outside && !dialog.open && dialog.isConnected && !document.hidden)
+      setView('Window')
+  })
   dialog.addEventListener('keydown',e=>{
     e.stopPropagation()
     if(e.key==='Escape' && !views.hidden){
       e.preventDefault();toggleViews(false);options.focus()
     }
   })
+  // Forward the actual activation (including keyboard modifiers) to the
+  // existing call handler. Reopening a live call never starts a second one.
+  const startCall=launcher.onclick
+  launcher.onclick=event=>active ? startCall(event) : showCallPage(launcher,startCall)
   window.addEventListener('pagehide',end)
 }

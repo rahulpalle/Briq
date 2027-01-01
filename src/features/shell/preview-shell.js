@@ -62,7 +62,6 @@ logo.innerHTML = `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24
   <path d="M12 1C6 1 2 5.55 2 11.45C2 17.75 7.45 23 13.4 23C17.9 23 22 20.45 22 16.7C22 13.6 19.55 11.7 19.25 8.45C18.95 4.1 17.15 1 12 1Z"/>
 </svg>`;
 rail.prepend(logo);
-if(window===top && (window.scoutVoiceEnabled || window.synchronousStaticPreview) && window.installScoutVoice)window.installScoutVoice(logo);
 const moreContent=document.createElement('div');
 function filterSidebar(){
   if(!contextFilter.hidden){
@@ -78,15 +77,24 @@ function filterSidebar(){
 const morePageIcons = {Tasks:'form',Code:'code',Organizations:'building',CRM:'people',Plugins:'plug',Skills:'skill',Simulations:'simulation',Agents:'agents',Trash:'trash'};
 const sidebarApps=[];
 const appTriggers=new Map();
-function registerApp(id,label,icon,run,{primary=false}={}){
+function registerShortcut(id,label,icon,trigger,open){
+  const entry=buttonFor(label,icon,event=>{closeFlyout(true);open(event);});
+  entry.append(label);
+  sidebarApps.push({id,label,icon,trigger,entry});
+}
+// The rail and More menu share the same Calls page and live-call restore handler.
+if(window===top && (window.scoutVoiceEnabled || window.synchronousStaticPreview) && window.installScoutVoice){
+  const launcher=buttonFor('Call','callScout',null);
+  window.installScoutVoice(launcher,showCallPage);
+  registerShortcut('ScoutCall','Calls','callScout',launcher,launcher.onclick);
+}
+function registerApp(id,label,icon,run){
   const open=()=>{briqPreferences.acknowledgeActivity(id);run();};
   const trigger=buttonFor(label,icon,open);
   // The people glyph spans x=5…21 in its 24-unit frame. Center it in the rail only.
   if(icon==='people')trigger.firstElementChild.setAttribute('viewBox','1 0 24 24');
   trigger.dataset.group=id;
-  const entry=buttonFor(label,icon,()=>{closeFlyout(true);open();});
-  entry.append(label);
-  sidebarApps.push({id,label,icon,trigger,entry,primary});
+  registerShortcut(id,label,icon,trigger,open);
   appTriggers.set(id,trigger);
   return trigger;
 }
@@ -117,7 +125,7 @@ for(const group of ['Browse',...Object.keys(groups)]){
     }
     showRoute(groups[group][0],group==='Space' || group==='Mail' ? group : null);
     openContextSidebar();
-  },{primary:true});
+  });
   if(solidPath){
     const svg=button.firstElementChild;
     const solid=document.createElementNS(svg.namespaceURI,'path');
@@ -132,16 +140,16 @@ for(const [page,icon] of Object.entries(morePageIcons)){
   registerApp(page,workspaceViewLabel(page),icon,()=>{
     showRoute(page,null);
     if(!contextOverlaysPage())openContextSidebar();
-  },{primary:page==='Tasks'});
+  });
 }
 installSidebarCustomizer(rail,sidebarApps,moreContent,syncRailSelection);
 
 function sectionControls(group, body, actions, activate) {
   body.dataset.navGroup=group;
   function option(parent,label,icon,run,selected=false) {
-    const b=buttonFor(label,icon,()=>{
+    const b=buttonFor(label,icon,event=>{
       body.querySelector('details[data-chosen]')?.removeAttribute('data-chosen');
-      activate(run);
+      activate(group==='Calls'?()=>run(event):run);
     });
     if(label==='New' && icon==='plus') b.classList.add('sidebar-create-action');
     if(parent!==actions){
@@ -182,7 +190,7 @@ function sectionControls(group, body, actions, activate) {
         input.onchange=()=>change(input.checked);
         row.append(logo,element('span',name),input);details.append(row);
         return input;
-      },empty:text=>details.append(element('p',text,'section-nav-empty')),item:(name,glyph,run,selected)=>option(details,name,glyph,()=>{if(details.classList.contains('sidebar-create-menu'))details.open=false;run()},selected)};
+      },empty:text=>details.append(element('p',text,'section-nav-empty')),item:(name,glyph,run,selected)=>option(details,name,glyph,event=>{if(details.classList.contains('sidebar-create-menu'))details.open=false;run(event)},selected)};
     },
     section:label=>body.append(element('h3',label)),
     empty:text=>body.append(element('p',text,'section-nav-empty')),
@@ -679,11 +687,101 @@ function renderToolsNavigation(ui,page=view){
   }
 }
 window.renderToolsNavigation = renderToolsNavigation;
+// Keep the originating workspace mounted so voice sessions retain the same
+// chat, unsent draft, tab and split panes when the user chooses to call.
+let callPage=null;
+function showCallPage(launcher,startCall){
+  if(callPage){callPage.home();return;}
+  if($('settings-dialog').open)window.hideSettingsPage?.(true);
+  const events=new AbortController();
+  const closed=document.body.classList.contains('context-closed');
+  const dialog=$('scout-voice');
+  const previousTitle=document.title;
+  const page=element('section','','scout-call-page');
+  page.ariaLabel='Calls';
+  page.tabIndex=-1;
+  const owner=window.activeMeetingWorkspaceTab();
+  // Chat replies rebuild the tab button. Mark its replacement, never the
+  // underlying saved file, and remove the temporary label when leaving.
+  const wave=outlineIcon('callScout');
+  wave.classList.add('workspace-tab-icon','calls-tab-wave');
+  let tab,originalLabel;
+  function clearTitle(){
+    wave.remove();
+    tab?.removeAttribute('data-calls-page');
+    if(originalLabel==null)tab?.removeAttribute('aria-label');
+    else tab.setAttribute('aria-label',originalLabel);
+  }
+  function labelTab(){
+    const current=window.meetingIndicatorButton(owner);
+    if(current===tab && wave.parentNode===current)return;
+    clearTitle();
+    tab=current;
+    originalLabel=tab?.getAttribute('aria-label');
+    tab?.querySelector('.workspace-tab-icon')?.after(wave);
+    tab?.setAttribute('data-calls-page','');
+    tab?.setAttribute('aria-label','Calls');
+  }
+  labelTab();
+  const refresh=()=>renderContext(syncRailSelection());
+  function close(){
+    if(events.signal.aborted)return;
+    events.abort();
+    page.remove();
+    callPage=null;
+    clearTitle();
+    if(document.title==='Calls — Briq')document.title=previousTitle;
+    document.body.classList.toggle('context-closed',closed);
+    dismissSidebar();
+    refresh();
+    if(!dialog.open)(launcher.hidden?rail.querySelector('[data-group="More"]'):launcher).focus({preventScroll:true});
+  }
+  function minimize(){
+    if(dialog.open && dialog.dataset.view==='Window')dialog.querySelector('.voice-back').click();
+  }
+  function leave(){minimize();close();}
+  function start(event){
+    dismissSidebar();
+    startCall(event);
+    if(dialog.open)page.hidden=true;
+  }
+  const calls=createCallsPage(page,{start,leave,refresh,dismissSidebar,buttonFor,signal:events.signal});
+  callPage={launcher,labelTab,...calls};
+  document.body.append(page);
+  document.title='Calls — Briq';
+  if(contextOverlaysPage())dismissSidebar();
+  else openContextSidebar();
+  calls.home();
+  const options={capture:true,signal:events.signal};
+  const observer=new MutationObserver(()=>{
+    if(!page.hidden)return;
+    if(!dialog.open || ['Miniplayer','Minimize'].includes(dialog.dataset.view))close();
+  });
+  observer.observe(dialog,{attributes:true,attributeFilter:['open','data-view']});
+  events.signal.addEventListener('abort',()=>observer.disconnect());
+  document.addEventListener('click',event=>{
+    if(event.target===sidebar && sidebar.classList.contains('peek')){
+      dismissSidebar();return;
+    }
+    if(event.target.closest('dialog,[popover],.scout-call-page,.preview-context') ||
+       mobile.contains(event.target) || launcher.contains(event.target))return;
+    if(event.target.closest('.sidebar,.global-tab-bar,.split-pane-nav'))leave();
+  },options);
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape' && !dialog.open && !event.target.closest('dialog,[popover]') &&
+       !sidebar.classList.contains('peek') && contextFilter.hidden){
+      event.preventDefault();event.stopPropagation();close();
+    }
+  },options);
+  window.addEventListener('popstate',leave,options);
+  document.addEventListener('workspace-page-navigated',leave,options);
+}
 let contextLocation='';
 function renderContext(group){
   const frame = activeTabFrame();
   const browserPage=(frame?.contentDocument || document).querySelector('.tab-search-page:not([hidden])');
-  if(browserPage)group='Browse';
+  if(callPage)group='Calls';
+  else if(browserPage)group='Browse';
   const frameTitle = group==='Browse' ? 'Browse' : frame?.contentDocument?.querySelector('.preview-context h2')?.textContent;
   const location = group==='More' ? (frameTitle || view) : group;
   const same=location===contextLocation;
@@ -699,13 +797,14 @@ function renderContext(group){
     contextFilter.hidden=true;
     contextFilter.value='';
   }
-  contextTitle.textContent=group==='Browse' ? 'Home' : group==='Home' ? 'Chat' : frame ? frameTitle || group : group==='More' ? workspaceViewLabel(view) : group;
+  contextTitle.textContent=callPage ? 'Calls' : group==='Browse' ? 'Home' : group==='Home' ? 'Chat' : frame ? frameTitle || group : group==='More' ? workspaceViewLabel(view) : group;
   contextBody.ariaLabel=contextTitle.textContent+' navigation';
   contextFilter.placeholder='Search';
   contextBody.replaceChildren();
   contextActions.replaceChildren();
   const ui=sectionControls(group,contextBody,contextActions,run=>run());
-  if(group==='More')(frame?.contentWindow.renderToolsNavigation || renderToolsNavigation)(ui);
+  if(callPage)callPage.navigation(ui);
+  else if(group==='More')(frame?.contentWindow.renderToolsNavigation || renderToolsNavigation)(ui);
   else (activeTabFrame()?.contentWindow.renderRailChoices || renderRailChoices)(group,ui);
   groupSidebarChoices(contextBody);
   for(const item of contextBody.querySelectorAll('.section-disclosure')){
@@ -2514,7 +2613,12 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
     const bar=doc.querySelector('.global-tab-bar');
     if(bar)new MutationObserver(syncTitle).observe(bar,{subtree:true,childList:true,attributes:true,attributeFilter:['title','data-workspace-selected']});
     syncTitle();
-    if(frame===activeTabFrame())syncParentTabLocation();
+    if(frame===activeTabFrame()){
+      // The sidebar can be used before this frame's load event. Reconcile
+      // selections made before the navigation listener was attached.
+      renderContext(syncRailSelection());
+      syncParentTabLocation();
+    }
   });
   new MutationObserver(syncRailSelection).observe(frame,{attributes:true,attributeFilter:['data-nav-active','hidden']});
   liveBodies.set(tab,frame);
@@ -2844,7 +2948,8 @@ function syncRailSelection(){
   if(searching)current=search;
   if($('settings-dialog').open)current=profile;
   if(more.hasAttribute('data-flyout-pinned'))current=more;
-  for(const button of [profile,search,logo,...rail.querySelectorAll('[data-group]')]){
+  if(callPage){current=callPage.launcher.hidden?more:callPage.launcher;callPage.labelTab();}
+  for(const button of [profile,search,logo,...rail.querySelectorAll('[data-group],#scout-voice-launch')]){
     button.classList.toggle('active',button===current);
     if(button===current)button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');

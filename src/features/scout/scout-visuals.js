@@ -23,10 +23,57 @@ const scoutVisuals=(()=>{
     return /\b(?:from (?:the )?(?:web|internet)|search (?:the )?(?:web|internet)|web (?:research|sources)|online sources|published studies|peer.reviewed (?:sources|studies|papers)|with (?:public |web |online )?(?:sources|citations)|cite (?:your |the )?sources)\b/i.test(prompt) &&
       !/\b(?:my |our |this |these |attached |uploaded |workspace |provided |given )(?:sources?|papers?|documents?|articles?|pdfs?|notes?|files?|studies|reports?|data|citations?)\b/i.test(prompt);
   }
+  // Resolve fully specified, self-contained models locally. Never infer
+  // missing business data, perform an action or claim live market prices.
+  function localPlan(input){
+    const s=input.toLowerCase().replace(/\s+/g,' ').trim();
+    if(s.length>1000 || /(?:^|\s)-\s*\$?\d/.test(s) || /\b(?:save|send|create a file|attach|mail|export|edit|update|modify|forward|publish|invite|upload|post|append|insert|share (?!sliders|controls)|fetch|search|today|online|my |our |workspace|web|source|sheet|upload|delete|actual|real[- ]time|instead|not |don't|never)\b/.test(s) ||
+      scoutLiveWorkflows.noScreens(s))return;
+    const single=re=>{
+      const hits=[...s.matchAll(re)];
+      if(hits.length===1)return Number(hits[0][1].replaceAll(',',''));
+    };
+    if(/\b(?:free[- ]fall|drop(?:ped)? (?:a |the )?(?:ball|object))\b/.test(s) &&
+       /\b(?:simulation|interactive|animate|graph|visuali[sz]e)\b/.test(s) &&
+       !/\b(?:compare|velocity of|upward|thrown|drag coefficient|wind|friction|moon|mars|feet|mph|with air resistance|bounce|multiple|quiz|code)\b/.test(s)){
+      const h=single(/(?:from |height (?:of |is |at )?|at )(\d+(?:\.\d+)?)\s*(?:m|metres?|meters?)\b(?!\s*\/)/g);
+      const g=single(/(?:gravity|g)\s*(?:is|of|=|at)?\s*(\d+(?:\.\d+)?)\s*(?:m\/s(?:²|\^?2)|met(?:er|re)s per second squared)(?!\w)/g);
+      const t=single(/(?:at |after |time (?:of |is |at )?|t\s*=\s*)(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)\b/g);
+      if(!h || !g || !Number.isFinite(t) || !fall({height:h,gravity:g,time:t},s))return;
+      return [{type:'fall',height:h,gravity:g,time:t}];
+    }
+    if(!/\btickets?\b/.test(s) || !/break[ -]?even/.test(s) || !/\brevenue\b/.test(s) ||
+       !/\b(?:linked|interactive|sliders?|calculator)\b/.test(s) || /\b(?:discounts?|tax(?:es)?|fees?|commissions?|tiers?|refunds?|season|forecast|code|currency|interest|negative|monthly|annual)\b/.test(s) || count(s)>2)return;
+    const qty=single(/\b(\d[\d,]*) tickets?\b/g);
+    const price=single(/(?:tickets? (?:at|for)|ticket price (?:of|is)) \$([\d,]+(?:\.\d+)?)/g);
+    const fixed=single(/\$([\d,]+(?:\.\d+)?) (?:in )?fixed costs?\b/g);
+    const cost=single(/\$([\d,]+(?:\.\d+)?) (?:per |for each )(?:person|attendee|participant|ticket)\b/g);
+    if(![qty,price,fixed,cost].every(n=>Number.isFinite(n)&&n>=0&&n<=1e6) || !Number.isInteger(qty) || !qty || !price || !fixed)return;
+    const max=Math.ceil(qty*2/10)*10;
+    const inputs=[{id:'qty',label:'Tickets',min:0,max,value:qty},
+      {id:'price',label:'Price',min:0,max:Math.ceil(price*3),unit:'USD',value:price,step:Number.isInteger(price)?1:.01}];
+    const base={type:'canvas',group:'ticket-model',inputs};
+    const profit='qty*price-'+fixed+'-qty*'+cost;
+    const totals=[{label:'Revenue',expr:'qty*price',unit:'USD'},{label:'Net profit',expr:profit,unit:'USD'}];
+    const goal=[{label:'Tickets needed',targetFor:'qty',expr:'if(gt(price,'+cost+'),ceil('+fixed+'/(price-'+cost+')),0/0)'},
+      {label:'Margin',unit:'%',expr:'100*('+profit+')/(qty*price)'}];
+    const plot={min:0,max,xLabel:'Tickets sold',xInput:'qty',yUnit:'USD',curves:[
+      {label:'Revenue',expr:'price*x'},{label:'Costs',expr:fixed+'+x*'+cost}]};
+    const panels=[{...base,name:'Revenue',title:'Ticket sales',outputs:totals,plot},
+      {...base,name:'Break-even',title:'Cost coverage',outputs:goal,note:'Fixed costs $'+fixed+' and $'+cost+' per attendee.'}];
+    if(count(s)===1)panels.splice(0,2,{...panels[0],outputs:[...totals,...goal]});
+    if(panels.every(panel))return panels;
+  }
   function requested(input,active=false){
     const s=input.trim().toLowerCase().replaceAll('’',"'").replace(/\s+/g,' ');
     if(/^(?:(?:please|hey scout|scout)[, ]+|(?:can|could|would|will) (?:you|u) )*(?:e-?mail|message|text|dm) .+\bto\b/.test(s))return false;
-    if(!scoutLiveWorkflows.noScreens(s) && scoutCanvas.local(s))return true;
+    if(!scoutLiveWorkflows.noScreens(s) && (scoutCanvas.local(s) || localPlan(s)))return true;
+    // A call can request linked controls without creating or sharing a file.
+    const displayOnly=s.replace(/\bshare (?:the )?(?:sliders?|controls?|inputs?|a timeline)\b/g,'linked controls')
+      .replace(/\b(?:no files? or external actions?|on[- ]screen only)\b/g,'');
+    if(displayOnly!==s && !scoutLiveWorkflows.noScreens(s) && /\b(?:interactive|linked|synchronized|shared sliders?|playable|adjustable)\b/.test(displayOnly) &&
+      /\b(?:panels?|screens?|views?|simulation|calculator|slider|canvas|graph|chart|diagram)\b/.test(displayOnly) &&
+      !/\b(?:send|share|publish|create (?:an? )?(?:doc|file|sheet|task)|export|save|delete|schedule|email|inbox|calendar|attach|edit|modify|update|change|rename|insert|paste|write|append|upload|post|transfer|invite|files?|sheets?|spreadsheet|doc|task|workspace|move|do not|don't|never)\b/.test(displayOnly))return true;
     // Route longer or narrated movies to the editor instead of the short
     // silent clip renderer. Requests with external actions keep normal review.
     const duration=/\b(\d+)[ -]?(s|secs?|seconds?|min|minutes?) (?:\w+ ){0,2}(?:videos?|animations?|clips?)\b/.exec(s);
@@ -50,7 +97,7 @@ const scoutVisuals=(()=>{
     if(active && /^(?:(?:please|now|and|then|next)[, ]+)*(?:harder|easier|quiz me again|more practice|give me (?:a hint|another question|more questions)|explain (?:my|that|the) answer|what did i miss|change (?:the )?(?:rate|growth|assumptions)|switch to flashcards|compare scenarios)\b/.test(s))return true;
     if(active && /^(?:(?:ok(?:ay)?|please|and|but|now|then|next|instead|so)[, ]+)*(?:add (?:another |one more )?(?:curve|series|line|dimension|scenario|label)|include |compare (?:it|them|that|those)|zoom (?:in|out)|label |recalculate|plot (?:it|that|those)|simplify|what changes|how (?:would|does) (?:this|that|it)|can (?:u|you) (?:add|include|plot|highlight|label|compare|adjust) )\b/.test(s))return true;
     if(active && /^(?:(?:ok(?:ay)?|please|and|but|now|then|next|instead|so)[, ]+)*(?:what (?:about|if|happens)|how about|why|try |change |use |assume |make (?:it|that|this|those|the) |redo |run (?:that|it)|zoom in on|add (?:a |an )?(?:graph|example|diagram|plot|chart|equation|comparison)|show (?:me )?(?:it|that|this|the same|another)|slower|faster|simpler|again|give me another|more detail|do (?:that|it|the same)|can (?:you|u) (?:change|make it|use|do that))\b/.test(s))return true;
-    if(/\b(?:walk me through|teach me|help me understand|break (?:it|this|that|.{1,120}?) down|show (?:me )?how|let me see how|map out|break down|help me picture|picture this|help me visualize|show what|can i see how|show me why|demonstrate|explain|illustrate|visual(?:ly|s)?|diagram|infographic|visuali[sz]ation of how|animate|simulate|step.by.step|worked example|in (?:one|two|three|four|[1-4]) (?:panes?|views?|screens?)|what would .+ look like|draw .+ (?:works?|cycle|path)|solve .+ (?:and show|with)|how (?:do|does) .+ work|graph .+ against .+)\b/.test(s) ||
+    if(/\b(?:walk (?:me|us) (?:through|thru)|take me through|talk me through|teach me|help me understand|break (?:it|this|that|.{1,120}?) down|show (?:me )?how|let me see how|map out|break down|help me picture|picture this|help me visualize|show what|can i see how|show me why|demonstrate|explain|illustrate|visual(?:ly|s)?|diagram|infographic|visuali[sz]ation of how|animate|simulate|step.by.step|worked example|in (?:one|two|three|four|[1-4]) (?:panes?|views?|screens?)|what would .+ look like|draw .+ (?:works?|cycle|path)|solve .+ (?:and show|with)|how (?:do|does) .+ work|graph .+ against .+)\b/.test(s) ||
        /\b(?:free[ -]?fall|dropped from|falls? from|plot (?:y|f\(x\))\s*=)/.test(s) ||
        /(?:expl[ií]came|mu[eé]strame c[oó]mo|explica|explique[- ]moi|montre[- ]moi|mostr[aá]me|mu[eé]strame|diagrama|mostrami|visualizza|spiegami|mostre-me|erkläre|zeig mir|解释|演示|説明して|教えて|समझाओ|اشرح|설명해)/u.test(s))return true;
     if(scoutInline.callFormat(s) || /\b(?:checklist|code snippet|watchlist|dashboard|charts?|graphs?|tables?|stock list|web results?|itinerary|brief|report|stock prices?)\b/.test(s))return false;
@@ -58,7 +105,7 @@ const scoutVisuals=(()=>{
   }
   function count(prompt){
     const words=['one','two','three','four'];
-    const part=prompt.toLowerCase().match(/\b(one|two|three|four|[1-4])[\s-]+(?:panes?|screens?|views?|panels?)\b/)?.[1];
+    const part=prompt.toLowerCase().match(/\b(one|two|three|four|[1-4])[\s-]+(?:(?:linked|interactive|separate|synchronized|live|visual|side.by.side)[\s-]+){0,3}(?:panes?|screens?|views?|panels?)\b/)?.[1];
     return part && (Number(part) || words.indexOf(part)+1);
   }
   const text=(s,n=160)=>typeof s==='string'?s.trim().slice(0,n):'';
@@ -441,7 +488,10 @@ const scoutVisuals=(()=>{
     // Keep the native math work panel and its return control when a
     // provider answers with typeset math instead of a visual plan.
     if(typeof scoutMath!=='undefined' && scoutMath.formulas(body).length)return {text:body};
-    const sections=body.split(/\n(?=#{1,3} )/).filter(Boolean);
+    // Plain numbered sections may still be useful when a provider omits
+    // structured visuals. Preserve their words without inventing controls.
+    const numbered=body.replace(/^(?:\*\*)?(?:screen|panel|view) ([1-4])\s*[:.)–—-]\s*(.+?)(?:\*\*)?$/gim,'## $2');
+    const sections=numbered.split(/\n(?=#{1,3} )/).filter(Boolean);
     // Keep a lead sentence in speech and history, outside the heading grid.
     if(sections.length>2 && !sections[0].startsWith('#') && sections[0].length<300)sections.shift();
     const parts=sections.length>1 && sections.length<=(count(prompt) || 4) && sections.every(s=>s.startsWith('#'))?sections:[body];
@@ -1311,5 +1361,5 @@ const scoutVisuals=(()=>{
     if(p.note)(host.querySelector('.explanation') || host).append(node('div','visual-note',p.note));
     return cleanup;
   }
-  return {requested,publicResearch,project,slots,prepare,transcript,render,clock,plan,restore,link,fromSheet,wholeSheet,spatialView};
+  return {localPlan,requested,publicResearch,project,slots,prepare,transcript,render,clock,plan,restore,link,fromSheet,wholeSheet,spatialView};
 })();

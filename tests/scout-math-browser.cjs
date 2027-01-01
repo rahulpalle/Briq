@@ -145,6 +145,7 @@ async function themes(page,locator,name,count){
     console.log('PASS Chat, mobile, read aloud, work visibility and source preservation');
     response=days;
     await p.click('#scout-voice-launch');
+    await p.click('#scout-call-start');
     await p.locator('#scout-voice[data-state=Listening]').waitFor();
     await p.click('.voice-key');
     await p.fill('#scout-voice input','Explain the remaining road work in detail');

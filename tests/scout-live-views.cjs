@@ -52,6 +52,7 @@ async function test(){
     const pane=name=>call.locator('iframe[data-scout-view="'+name+'"]').contentFrame();
     const mail=pane('Mail');
     await page.click('#scout-voice-launch');
+    await page.click('#scout-call-start');
     await page.locator('#scout-voice[data-state=Listening]').waitFor();
     await call.locator('.voice-full').click();
     await page.locator('#scout-voice[data-view=Fullscreen]').waitFor();

@@ -317,13 +317,16 @@ function installCallFiles(name,strip,realm=globalThis){
   const window=realm,document=realm.document;
   const visualOnly=!!window.frameElement?.scoutDismiss;
   const currentEditor=()=>visualOnly?null:scoutEditorHere();
-  let output,refreshTimer,sequence=0;
+  let output,refreshTimer,renderingEdit,sequence=0;
   // Storage changes also arrive for every new chat turn. Refresh a
   // read-only preview only if its own saved file changed. Let the call's
   // more specific edit (with its target range) take priority.
   window.scoutRefreshPreview=()=>{
     const panel=output,file=panel?.scoutSource;
     if(!file || window.frameElement?.hidden)return;
+    // Storage can deliver the same workbook while the targeted edit is
+    // decoding. A generic refresh must not replace its new selection.
+    if(renderingEdit?.id===file.id){renderingEdit.refresh=true;return;}
     const latest=scoutStoredFile(file.id);
     if(!latest || latest.type!==file.type){backToList(close);return;}
     if(sameScoutValue(file,latest))return;
@@ -432,6 +435,17 @@ function installCallFiles(name,strip,realm=globalThis){
   // never need the file library or a provider connection to become ready.
   if(visualOnly)window.scoutClearVisual=close;
   window.scoutShowOutput=async(data,valid)=>{
+    if(data.type!=='Sheet' || !data.fileId || !data.edit)return showOutput(data,valid);
+    const edit=renderingEdit={id:data.fileId};
+    try{return await showOutput(data,valid);}
+    finally{
+      if(renderingEdit===edit){
+        renderingEdit=null;
+        if(edit.refresh && valid() && output?.scoutSource?.id===edit.id)window.scoutRefreshPreview();
+      }
+    }
+  };
+  async function showOutput(data,valid){
     const ticket=++sequence;
     if(visualOnly && !data.visual)return;
     if(!visualOnly)await window.workspaceShellReady;
@@ -573,7 +587,7 @@ function installCallFiles(name,strip,realm=globalThis){
     const selected=panel.querySelector('[aria-selected=true]');
     selected?.scrollIntoView({block:'nearest',inline:'nearest'});
     return panel.querySelector('[data-focus]') || selected || panel.querySelector('.scout-data-title,td') || strip;
-  };
+  }
   if(visualOnly)return;
   const editor=document.getElementById('editor');
   // The standard file path is hidden in a call. Keep its native Back action

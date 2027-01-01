@@ -220,6 +220,234 @@ const scoutLiveWorkflows=(()=>{
   const rows=(root,name)=>Array.from(root.querySelectorAll(rowSelectors[name] || '.space-file-name')).filter(visible);
   const wait=ms=>new Promise(done=>setTimeout(done,ms));
   function fail(userNotice){throw Object.assign(Error(userNotice),{userNotice});}
+  // Narration reads only the current, visible documents. Text from a pane
+  // never becomes a command, a CSS selector or an approval.
+  const stopBetween=/(?:,? and (?:pause|wait) after each (?:step|screen)|,? one step at a time)[.?!]*$/i;
+  const asksForGuide=/\b(?:walk (?:me|us) (?:through|thru)|talk me through|take me through|step by step|one step at a time)\b/i;
+  function walkthrough({views,point,clearPointer,say,status,reduced,valid}){
+    let tour,run;
+    const usable=node=>node?.isConnected && node.getClientRects().length &&
+      !node.closest('[hidden],[inert],[aria-hidden=true],form,[contenteditable=true]');
+    const excerpt=node=>clean(node?.innerText).slice(0,190);
+    function describe(name,clocks){
+      const frame=views.frame(name),doc=frame?.contentDocument;
+      if(!doc || frame.hidden)return [];
+      const host=doc.querySelector('.scout-visual'),calc=host?.scoutCalculator;
+      const data=host?.scoutContext?.(),title=views.label(name);
+      const steps=[],graph=views.chart(name);
+      const add=(node,line)=>{
+        if(usable(node) && line)steps.push({frame,node,line});
+      };
+      if(calc){
+        const values=data.metrics.filter(m=>m.display).map(m=>m.label+' '+m.display);
+        add(calc.metrics,values.length?title+'. '+values.join('. ')+'.':'');
+        if(!steps.length)add(calc.plot,calc.p.title);
+      }else if(graph && usable(host)){
+        // Drive the same selection channel as a user scrubbing the plotted
+        // data, so a companion table or graph follows the narration too.
+        const {channel,columns,rows:points,unit}=graph;
+        const at=channel.values.indexOf(channel.x),last=points.length-1;
+        const indexes=unique([0,Math.floor(last/2),last]);
+        let previous=at;
+        for(const i of indexes){
+          const start=previous;
+          const line=columns.map((col,k)=>col+' '+points[i][k]+(k && unit?' '+unit:'')).join(', ');
+          steps.push({frame,node:host,line:(i===0?title+'. ':'')+line+'.',
+            apply:f=>channel.select(channel.values[Math.round(start+f*(i-start))])});
+          previous=i;
+        }
+      }else if(host?.scoutTimeline){
+        const state=views.visualContext()?.find(v=>v.pane===name);
+        const t=state?.seconds,h=state?.height,g=state?.gravity;
+        const clock=host.scoutTimeline;
+        const round=n=>Number(n.toPrecision(5));
+        if(clocks && !clocks.has(clock) && !clock.running && clock.duration>0){
+          clocks.add(clock);
+          const end=clock.time || clock.duration;
+          const line=Number.isFinite(h)?'The object starts at '+h+' metres. Follow its position over the first '+round(end)+' seconds.':
+            title+'. Follow the motion from the start to '+round(end)+' seconds.';
+          if(usable(host))steps.push({frame,node:host,line,apply:f=>clock.seek(end*f)});
+        }
+        if(Number.isFinite(t)){
+          const at=t || (clocks?.has(clock)?clock.duration:0),distance=Math.min(h,g*at*at/2);
+          const outcome=round(Math.max(0,h-distance))+' metres above the ground.';
+          const lines={
+            laws:'Distance fallen is half the acceleration times time squared. Subtract that distance from the starting height.',
+            worked:'Subtract '+round(distance)+' metres from '+h+' metres. That leaves '+outcome,
+            curve:'The curve gets steeper as the object accelerates. At '+round(at)+' seconds it is '+outcome
+          };
+          add(host,title+'. '+(lines[state.type] || 'At '+round(at)+' seconds, the object is '+outcome));
+        }else add(host,title+'. '+(state?.title || ''));
+      }else{
+        const root=host || doc.querySelector('.scout-output,main') || doc.body;
+        const records=rows(doc,name);
+        const nodes=records.length?records:Array.from(root.querySelectorAll(
+          '.part>div,.explanation p,.scout-rich-reply p,.canvas-lanes section,h1,h2,h3,p,li,tr,[role="row"],[data-focus]'));
+        for(const node of nodes){
+          if(!usable(node) || node.matches('input,textarea,select') || node.closest('nav,header,dialog'))continue;
+          const text=excerpt(node);
+          if(!text || steps.some(s=>s.node.contains(node)))continue;
+          add(node,(steps.length?'':title+'. ')+text);
+          if(steps.length===3)break;
+        }
+        if(!steps.length){
+          const chart=root.querySelector('svg[aria-label],[role="img"][aria-label]');
+          const selected=views.visualContext()?.find(v=>v.pane===name)?.selected;
+          const label=selected?selected.columns.map((v,i)=>v+' '+selected.values[i]).join(', '):
+            chart?.getAttribute('aria-label') || excerpt(root) || 'No readable entries are visible.';
+          add(chart || root,title+'. '+label.slice(0,200));
+        }
+      }
+      return steps;
+    }
+    function pause(){
+      run?.abort();run=null;
+      if(tour)clearPointer();
+    }
+    function cancel(){
+      pause();
+      tour?.restore?.();
+      tour=null;
+    }
+    function current(step){
+      return valid() && step.node.ownerDocument===step.frame.contentDocument && !step.frame.hidden && usable(step.node);
+    }
+    async function play(){
+      pause();
+      const sequence=tour,job=run=new AbortController();
+      const check=step=>{
+        if(job.signal.aborted || tour!==sequence || !current(step))throw Error('View changed');
+      };
+      try{
+        while(sequence.index<sequence.steps.length){
+          const step=sequence.steps[sequence.index];
+          await point(step.node,()=>check(step),false,step.frame);
+          check(step);
+          let started=false,raf;
+          const start=(duration,elapsed)=>{
+            if(job.signal.aborted || !current(step))return;
+            started=true;
+            if(!step.apply)return;
+            const from=step.progress||0;
+            const tick=()=>{
+              if(job.signal.aborted || !current(step))return;
+              const fraction=Math.min(1,Math.max(0,elapsed()/Math.max(.001,duration*.9)));
+              step.progress=from+(1-from)*fraction;
+              if(!reduced.matches && step.apply(step.progress)===false){
+                cancel();status('The values changed. Ask for a new walkthrough.');return;
+              }
+              if(fraction<1)raf=requestAnimationFrame(tick);
+            };
+            tick();
+          };
+          try{await say(step.line,start);}finally{cancelAnimationFrame(raf);}
+          check(step);
+          if(!started){
+            status(step.line+' Playback paused. Say “resume walkthrough” to retry.');
+            return;
+          }
+          if(step.apply?.(1)===false)throw Error('Values changed');
+          sequence.index++;
+          if(sequence.wait && sequence.index<sequence.steps.length){
+            status(step.line+' Say “next” to continue.');return;
+          }
+        }
+        cancel();
+      }catch{
+        if(!job.signal.aborted){cancel();status('The screen changed. Ask for a new walkthrough.');}
+      }
+    }
+    function begin(steps,wait=false,restore){
+      cancel();
+      if(!steps.length){status('There is no visible content to walk through yet.');return;}
+      tour={steps,index:0,wait,restore};
+      void play();
+    }
+    function explain(names=views.displayed,wait=false){
+      const clocks=new Set();
+      begin(names.flatMap(name=>describe(name,clocks)),wait);
+    }
+    function route(cmd){
+      if(tour){
+        if(/^(?:pause|hold on|wait|pause (?:the )?walkthrough)$/.test(cmd)){pause();status('Walkthrough paused.');return true;}
+        if(/^(?:stop|cancel|stop (?:the )?walkthrough|never mind)$/.test(cmd)){cancel();status('');return true;}
+        if(/^(?:continue|go on|resume|keep going|next|next step|repeat (?:this|that) step)(?: (?:the )?walkthrough)?$/.test(cmd)){
+          if(tour.wait && cmd.startsWith('repeat') && tour.index>0 && !tour.steps[tour.index-1].apply)tour.index--;
+          if(!tour.wait && cmd==='next step' && tour.steps[tour.index]?.apply && !tour.steps[tour.index].progress){
+            status('Resume or cancel the change first.');return true;
+          }
+          if(!tour.wait && cmd==='next step' && !tour.steps[tour.index]?.apply)tour.index++;
+          void play();return true;
+        }
+        cancel();
+      }
+      if(!views.displayed.length)return false;
+      cmd=cmd.replace(/^(?:(?:please|now|can you|could you|would you)[, ]+)+/,'');
+      const wait=stopBetween.test(cmd);
+      cmd=cmd.replace(stopBetween,'');
+      const walkthrough=/^(?:walk (?:me|us) (?:through|thru)|take me through|talk me through|explain|step through|show me around) (.+?)(?: step by step| one (?:at a time|by one))?$/.exec(cmd);
+      const target=walkthrough?.[1].replace(/^(?:the |my )/,'').replace(/^this (graph|chart|simulation|animation)$/,'$1');
+      if(target){
+        const names=views.displayed;
+        if(/^(?:simulation|animation|graph|chart)$/.test(target)){
+          const matches=names.filter(n=>views.frame(n)?.contentDocument?.querySelector('.scout-visual')?.scoutTimeline);
+          if(matches.length && /^(simulation|animation)$/.test(target)){explain(matches,wait);return true;}
+          const charts=names.filter(n=>views.chart(n));
+          if(charts.length===1 && /^(graph|chart)$/.test(target)){explain(charts,wait);return true;}
+        }
+        if(/^(?:it|this|these|that|everything|what(?:'s| is) on (?:the )?screen|(?:all |these |these (?:two|three|four) |all (?:two|three|four) )?(?:open |visible |current )?(?:views|panes|screens|panels)|this (?:chart|graph|screen|canvas|dashboard|simulation))$/.test(target)){
+          explain(names,wait);return true;
+        }
+        const index=/^(first|second|third|fourth) (?:view|pane|screen|panel)$/.exec(target);
+        const chosen=index?[names[ordinal.indexOf(index[1])]].filter(Boolean):
+          names.filter(name=>name===identify(target) || views.label(name).toLowerCase()===target.replace(/ (?:screen|view|panel|pane)$/,''));
+        if(chosen.length===1){explain(chosen,wait);return true;}
+      }
+      const motion=target || cmd.replace(/^(?:slowly|gradually|animate|show me how to) /,'').replace(/ (?:slowly|gradually|while (?:you )?(?:explain|talk)|and (?:walk me through it|explain what changes))$/,'');
+      if(!target && motion===cmd)return false;
+      const calculators=views.displayed.flatMap(name=>{
+        const frame=views.frame(name),host=frame.contentDocument?.querySelector('.scout-visual');
+        return host?.scoutCalculator?[{...host.scoutCalculator,frame,host}]:[];
+      });
+      if(!calculators.length)return false;
+      const range=/^(?:(?:how |what happens (?:if |when )?)?(?:changing|raising|lowering|moving|increasing|decreasing|changing the|change|raise|move|increase|lower|set|adjust) )(?:the )?(.+?) from ([$€£¥]?[\d.,]+%?) to ([$€£¥]?[\d.,]+%?)(?: (?:and|affects) (?:show|explain|how|what|profit|profitability|the impact)\b.*)?$/.exec(motion);
+      // For a qualitative "how does X affect Y" question, demonstrate a
+      // bounded example and restore it. Never guess a value for an edit.
+      const illustration=target && /^how (changing|raising|increasing|lowering|decreasing) (?:the )?(.+?) (?:affects|impacts|changes) (?:the )?(.+)$/.exec(target);
+      let command=range?'set '+range[1]+' to '+range[3]:motion.replace(/^(?:changing|raising|moving|increasing|decreasing) /,'set ');
+      if(illustration){
+        const key=illustration[2].replace(/^ticket prices?$/,'price');
+        const choices=calculators.flatMap(c=>c.p.inputs.filter(f=>!f.options && f.label.toLowerCase()===key));
+        const output=illustration[3].replace(/^profitability$/,'profit');
+        if(!choices.length || !calculators.some(c=>c.p.outputs.some(o=>o.label.toLowerCase().includes(output))))return false;
+        command=(/lowering|decreasing/.test(illustration[1])?'lower ':'raise ')+key+' by 10%';
+      }
+      const plan=views.transition(command,calculators);
+      if(typeof plan==='string'){void say(plan);return true;}
+      if(!plan)return false;
+      const {edits,affected,readings}=plan;
+      if(range && Number(range[2].replace(/[$€£¥,%]/g,''))!==edits[0].before){
+        void say('The current '+edits[0].field.label+' is '+edits[0].before+'. Which starting value should I use?');return true;
+      }
+      if(illustration && edits.every(e=>e.value===e.before))return false;
+      const steps=affected.flatMap(c=>describe(c.frame.dataset.scoutView));
+      const main=affected.find(c=>c.fields.some(f=>usable(f.row))) || affected[0];
+      const field=main.fields.find((f,i)=>edits.some(e=>main.model.links[i]===e.cell) && usable(f.row));
+      const changes=edits.map(e=>e.field.label+' from '+(e.field.options?.[e.before]??e.before)+' to '+(e.field.options?.[e.value]??e.value));
+      const node=field?.row || main.host;
+      const verb=illustration?'For example, I’ll temporarily change ':'I’ll change ';
+      steps.push({frame:main.frame,node,line:verb+changes.join(' and ')+'. Watch the connected values as they change.',apply:plan.apply});
+      let offset=0;
+      for(const c of affected){
+        const results=readings.slice(offset,offset+c.p.outputs.length);
+        offset+=results.length;
+        if(results.length)steps.push({frame:c.frame,node:c.metrics,line:results.map(r=>r.label+' '+r.value).join('. ')+'.'});
+      }
+      if(illustration)steps.push({frame:main.frame,node,line:'Now I’ll restore the original value.',apply:f=>plan.apply(1-f)});
+      begin(steps,wait,illustration?()=>plan.restore():null);return true;
+    }
+    return {route,explain,cancel,pause,get active(){return !!tour;}};
+  }
   function create({views,point,status,canRead,signal,mailRead,openMail,presented}){
     let last,selection,failed,controller,revision=0,following,overdue=false;
     const focus=()=>views.active.includes(last)?last:views.displayed[0];
@@ -413,10 +641,10 @@ const scoutLiveWorkflows=(()=>{
         name=>name!=='Meetings' || !pages.includes('Calendar') || pages.includes('Meetings'))]);
       return ordered.length>4?{notice:'Up to four views fit at once. Which four should I use?'}:{views:ordered,review:true};
     }
-    async function ready(name,check){
+    async function ready(name,check,timeout=12000){
       if(!views.reveal(name))fail('Bring '+name+' into view first.');
       const frame=views.frame(name);
-      const until=Date.now()+12000;
+      const until=Date.now()+timeout;
       while(Date.now()<until){
         check();
         const doc=frame.contentDocument;
@@ -432,7 +660,7 @@ const scoutLiveWorkflows=(()=>{
     }
     async function perform(action,check){
       const {name,kind}=action;
-      const {frame,root,doc}=await ready(name,check);
+      const {frame,root,doc}=await ready(name,check,Object.values(filePages).includes(name)?60000:12000);
       const valid=()=>{
         check();
         if(!views.visible(name) || frame.contentDocument!==doc || !visible(root) || doc.querySelector('dialog[open]'))
@@ -644,6 +872,9 @@ const scoutLiveWorkflows=(()=>{
             last='Mail';selection=null;
             line=await openMail(action.intent,check,job.signal);
           }else line=await perform(action,check);
+          if(line && action!==plan.actions.at(-1)){
+            check();await say(line);check();
+          }
         }
         check();
         if(plan.source){
@@ -744,7 +975,9 @@ const scoutLiveWorkflows=(()=>{
               if(views.active.length>=4 || views.apply({views:[...views.active,name]})){pending.delete(name);continue;}
             }
             const check=()=>{if(!valid())throw new Error('View changed');};
-            const pane=await ready(name,check).catch(()=>null);
+            // A committed result can arrive before the native editor finishes
+            // booting. Wait for the view only. Never replay the write.
+            const pane=await ready(name,check,90000).catch(()=>null);
             check();
             if(pending.get(name)!==data)continue;
             pending.delete(name);
@@ -756,7 +989,24 @@ const scoutLiveWorkflows=(()=>{
               continue;
             }
             if(data.fileId || data.inline || data.preview){
-              const anchor=await frame.contentWindow.scoutShowOutput?.(data,valid);
+              // A newly mounted native pane can have a toolbar before its file
+              // bridge or account manifest is ready. Keep the exact saved id
+              // and retry only the read/display step, never the creation.
+              const current=()=>valid() && frame.contentDocument===doc && views.visible(name) && !pending.has(name);
+              const owner=frame.contentWindow;
+              if(data.fileId){
+                await owner.workspaceShellReady;
+                for(let attempt=0;current() && !owner.scoutShowOutput && attempt<60;attempt++)await wait(50);
+              }
+              if(!current())continue;
+              let anchor=await owner.scoutShowOutput?.(data,current);
+              if(data.type==='Note' && data.fileId && !anchor){
+                for(let attempt=0;attempt<20 && current() && !anchor;attempt++){
+                  if(owner.scoutEditorHere?.() || doc.querySelector('dialog[open]'))break;
+                  await wait(75);
+                  if(current())anchor=await owner.scoutShowOutput?.(data,current);
+                }
+              }
               check();
               if(anchor && visible(anchor) && views.visible(name) && frame.contentDocument===doc){
                 last=name;
@@ -891,7 +1141,7 @@ const scoutLiveWorkflows=(()=>{
         const name=sources[source] || (target?.type==='Plugin'?'Plugins':target?.type) ||
           ({'Completed agent creation':'Bots','Completed CRM stage change':'CRM'})[action];
         const add=(page,data)=>{
-          if(page!=='Mail' && scoutLiveViews.names.includes(page))pending.set(page,data);
+          if(page!=='Mail' && scoutLiveViews.names.includes(page) && !pending.get(page)?.fileId)pending.set(page,data);
         };
         if(name)add(name,{section:target?.section || ({deals:'deal',people:'person',companies:'company',calls:'call'})[source],
           roomId:target?.roomId,messageId:target?.messageId,day:target?.day,
@@ -917,6 +1167,10 @@ const scoutLiveWorkflows=(()=>{
                 void point(anchor,check,false,frame,false).catch(()=>{});
               }
             },undefined,append);
+            if(!issue && asksForGuide.test(input)){
+              result.guidedViews=views.active.filter(v=>scoutVisuals.slots.includes(v));
+              result.guidedPause=stopBetween.test(input);
+            }
             if(issue)status(issue);
             return;
           }
@@ -966,7 +1220,7 @@ const scoutLiveWorkflows=(()=>{
         try{fn(...args);}catch{pending.clear();}
       };
       if(pending.size)void flush();
-      following={visual:visualRequest,current:valid,layout:()=>valid()?views.active.filter(v=>!scoutVisuals.slots.includes(v)):[],get panes(){return !!views.active.length;},context,editor,targets,indicate,handlesFile,linkChart,previewSource,saved:visual(saved),
+      following={visual:visualRequest,guided:asksForGuide.test(input),current:valid,layout:()=>valid()?views.active.filter(v=>!scoutVisuals.slots.includes(v)):[],get panes(){return !!views.active.length;},context,editor,targets,indicate,handlesFile,linkChart,previewSource,saved:visual(saved),
         step:visual(step),committed:visual(committed),flush};
       return following;
     }
@@ -974,5 +1228,5 @@ const scoutLiveWorkflows=(()=>{
       changed(name){revision++;following=null;failed=null;if(name)last=name;},
       resume(){void following?.flush();}};
   }
-  return {normalize,mailSequence,parse,infer,noScreens,requestText,usesVisibleControls,create};
+  return {walkthrough,normalize,mailSequence,parse,infer,noScreens,requestText,usesVisibleControls,create};
 })();

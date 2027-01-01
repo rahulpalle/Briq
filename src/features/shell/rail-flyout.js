@@ -202,11 +202,12 @@ function installRailFlyout(rail, { render, moreContent, newButton, searchButton,
   return close;
 }
 
-// Only page shortcuts move. The creation, search, More and account controls
-// stay reachable even if every page is unchecked.
+// Creation, Search, More and account controls stay fixed.
 function installSidebarCustomizer(rail, apps, moreContent, changed) {
   const key='briq.sidebarApps';
   const byId=new Map(apps.map(app=>[app.id,app]));
+  // Browse is the Home hub, Home is Chat and Agents is Bots.
+  const defaults=['Browse','ScoutCall','Home','Agents','Space','Mail','Messages','Calendar','Meetings'];
   const more=rail.querySelector('[data-group="More"]');
   const customize=button('Customize sidebar',open,'customize-sidebar');
   const divider=element('hr');
@@ -220,9 +221,12 @@ function installSidebarCustomizer(rail, apps, moreContent, changed) {
         if(byId.has(row?.id) && typeof row.visible==='boolean')order.set(row.id,row.visible);
       }
     }catch{}
-    // Existing sidebar preferences predate the separate Home shortcut.
+    // Apply the starter order only to a fresh sidebar. New optional shortcuts
+    // stay in More for users who already arranged their own rail.
+    if(!order.size)for(const id of defaults)if(byId.has(id))order.set(id,true);
+    // Older preferences predate the separate Home shortcut.
     const addHome=byId.has('Browse') && !order.has('Browse');
-    for(const app of apps)if(!order.has(app.id))order.set(app.id,app.primary);
+    for(const app of apps)if(!order.has(app.id))order.set(app.id,app.id==='Browse');
     const rows=Array.from(order,([id,visible])=>({id,visible}));
     if(addHome)rows.unshift(...rows.splice(rows.findIndex(row=>row.id==='Browse'),1));
     return rows;

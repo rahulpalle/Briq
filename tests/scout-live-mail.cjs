@@ -136,6 +136,7 @@ async function test(){
       if(process.env.SCOUT_PROOF)await page.screenshot({path:join(process.env.SCOUT_PROOF,name+'.png')});
     };
     await page.click('#scout-voice-launch');
+    await page.click('#scout-call-start');
     await page.locator('#scout-voice[data-state=Listening]').waitFor();
     await say('Open my inbox');
     await caption('Here’s your inbox.');

@@ -85,6 +85,7 @@ async function test(exercise,batch,settings={}){
     const call=page.locator('#scout-voice');
     const pane=name=>call.locator('iframe[data-scout-view="'+name+'"]').contentFrame();
     await page.click('#scout-voice-launch');
+    await page.click('#scout-call-start');
     await page.locator('#scout-voice[data-state=Listening]').waitFor();
     await call.locator('.voice-full').click();
     await page.locator('#scout-voice[data-view=Fullscreen]').waitFor();
@@ -179,11 +180,26 @@ async function test(exercise,batch,settings={}){
     await chart.locator('.report-plot svg').filter({hasText:'Jul'}).waitFor();
     await page.waitForFunction(()=>document.querySelector('iframe[data-scout-view=Charts]')?.contentWindow.scoutEditorHere()?.readFile().content.rows.some(row=>row.includes('399') || row.includes(399)));
     console.log('PASS reopening a saved chart picked up changes made while closed');
+    // Simulate a newly mounted Notes pane missing the first display request.
+    // Reopening must target the same saved id, without another write.
+    await page.addInitScript(()=>{
+      if(window===top)return;
+      Object.defineProperty(window,'scoutShowOutput',{configurable:true,set(show){
+        window.noteAttempts=[];
+        Object.defineProperty(window,'scoutShowOutput',{configurable:true,writable:true,value:async(data,valid)=>{
+          if(data.type==='Note' && data.fileId && noteAttempts.push(data.fileId)===1)return;
+          return show(data,valid);
+        }});
+      }});
+    });
     await type('Create a note called Revenue highlights with the July subscription figure');
     const note=pane('Notes').locator('.note-writing-area');
     await note.waitFor();
     await wait();
     assert.match(await note.inputValue(),/557/);
+    const ids=await page.evaluate(()=>files.filter(f=>f.name==='Revenue highlights' && !f.trash).map(f=>f.id));
+    assert.equal(ids.length,1);
+    assert.deepEqual(await note.evaluate(node=>node.ownerDocument.defaultView.noteAttempts.slice(0,2)),[ids[0],ids[0]]);
     await type('Append "Review the forecast next week." to this note');
     await page.waitForFunction(()=>files.some(f=>f.name==='Revenue highlights' && f.content.includes('Review the forecast')));
     await wait();
