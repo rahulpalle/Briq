@@ -316,7 +316,8 @@ function alignConversationHeader(main,signal){
   const observer=new ResizeObserver(()=>{
     if(!main.offsetWidth || !back.offsetWidth)return;
     const bounds=main.getBoundingClientRect(),offset=frame?.getBoundingClientRect().left || 0;
-    const first=back.getBoundingClientRect();
+    const toggle=nav.querySelector(':scope > .preview-sections');
+    const first=(toggle?.offsetWidth?toggle:back).getBoundingClientRect();
     const start=first.left+first.width/2-offset-bounds.left;
     const end=Array.from(menus).filter(menu=>menu.offsetWidth).map(menu=>{
       const last=menu.getBoundingClientRect();

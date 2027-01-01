@@ -1817,10 +1817,37 @@ const meetingServices=[
   ['Microsoft Teams','teams.microsoft.com',['teams.microsoft.com','teams.live.com','teams.cloud.microsoft']]
 ];
 const hiddenMeetingServices=new Set(JSON.parse(workspaceStorage.getItem('briq.hiddenMeetingServices') || '[]'));
-function matchesMeetingServices(record){
+function meetingServiceFor(record){
   let host;
-  try{host=new URL(record.url || record.location).hostname}catch{return true}
-  const service=meetingServices.find(([, ,domains])=>domains.some(domain=>host===domain || host.endsWith('.'+domain)));
+  try{host=new URL(record.url || record.location).hostname}catch{return null}
+  return meetingServices.find(([, ,domains])=>domains.some(domain=>host===domain || host.endsWith('.'+domain)));
+}
+function meetingProviderIcon(record){
+  const service=meetingServiceFor(record);
+  const link=record.url || record.location;
+  const native=link && nativeCallUrl(link);
+  let name='Meeting', domain;
+  if(service)[name,domain]=service;
+  else if(native)name='Briq';
+  else if(link && /^https?:\/\/(?:[\w-]+\.)*webex\.com(?:\/|$)/i.test(link)){
+    name='Webex';
+    domain='webex.com';
+  }
+  const icon=element('span','','meeting-provider-icon');
+  icon.title=name;
+  icon.setAttribute('role','img');
+  icon.setAttribute('aria-label',name);
+  if(domain){
+    const image=element('img');
+    image.alt='';
+    image.src=workspaceAppIcons[domain];
+    icon.append(image);
+  }else if(native)icon.append(workspaceTabIcon('Meetings','video'));
+  else icon.append(outlineIcon('video'));
+  return icon;
+}
+function matchesMeetingServices(record){
+  const service=meetingServiceFor(record);
   return !service || !hiddenMeetingServices.has(service[0]);
 }
 function renderMeetingsNavigation(ui) {
@@ -2105,7 +2132,7 @@ function renderMeetings(host) {
       description.append(dots);
       time.prepend(dots.cloneNode(true));
     }
-    open.append(description,people,duration,time);
+    open.append(meetingProviderIcon(record),description,people,duration,time);
     rows.set(open.dataset.key,open);
     return open;
   }
@@ -2170,7 +2197,7 @@ function renderMeetings(host) {
       title.append(input);
     }
     detailHeader.replaceChildren(back,title,
-      ...[...row.children].slice(1).map(node=>node.cloneNode(true)),...rowActions(record,true));
+      ...[...row.querySelectorAll(':scope > .meeting-description ~ *')].map(node=>node.cloneNode(true)),...rowActions(record,true));
     body.append(inspector);
     if(explicit){
       scrollContainer().scrollTop=0;

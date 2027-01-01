@@ -2603,3 +2603,69 @@ body.tab-body-split:has(.global-tab-bar>.preview-sections:not([hidden]))>.split-
     color:var(--text);font-weight:600;
   }
 }
+
+/* Detail views only. The tab history controls keep their native chevrons. */
+body.workspace-shell :is(.bot-heading>button:first-child,.comm-reader-actions>.comm-back,
+  .meeting-reader-header>button[title="Back to meetings"],.messages-thread-header>button:first-child,
+  .task-detail-heading-title>button:first-child,.message-contact-header>.chat-header-back,
+  .mail-toolbar .comm-tabs>.mail-tag-back,#file-path>.editor-back,#billing-plans-back){
+  box-sizing:border-box;display:grid;place-items:center;flex:none;
+  width:32px;height:32px;min-width:32px;min-height:32px;padding:0;border-radius:50%;
+}
+body.workspace-shell :is(.bot-heading>button:first-child,.comm-reader-actions>.comm-back,
+  .meeting-reader-header>button[title="Back to meetings"],.messages-thread-header>button:first-child,
+  .task-detail-heading-title>button:first-child,.message-contact-header>.chat-header-back,
+  .mail-toolbar .comm-tabs>.mail-tag-back,#file-path>.editor-back,#billing-plans-back)>svg{
+  width:16px;height:16px;
+}
+body.workspace-shell :is(.bot-heading,.task-detail-heading-title,
+  .mail-toolbar .comm-tabs:has(.mail-tag-back),.messages-thread-header,.meeting-reader-header){
+  padding-inline-start:0;margin-inline-start:calc(var(--detail-back-start,16px) - 16px);
+}
+body.workspace-shell .message-contact-header>.chat-header-back{margin-inline-start:calc(var(--detail-back-start,16px) - 12px)}
+body.workspace-shell .comm-connected-mail .comm-reader-actions:has(>.comm-back){margin-inline-start:calc(var(--detail-back-start,16px) - 16px)}
+
+/* Detail headings share a center line while retaining their own page controls. */
+body.workspace-shell :is(.bot-heading,.message-contact-header,.slack-header:has(.chat-header-back),.meeting-reader-header,
+  .task-inspector-heading,.comm-reader-actions,#file-path){
+  --detail-title:16px;--detail-face:34px;--detail-secondary:13px;
+}
+@container workspace-page (max-width:510px){
+  body.workspace-shell :is(.bot-heading,.message-contact-header,.slack-header:has(.chat-header-back),.meeting-reader-header,
+    .task-inspector-heading,.comm-reader-actions,#file-path){
+    --detail-title:15px;--detail-face:26px;--detail-secondary:11px;
+  }
+}
+body.workspace-shell :is(.bot-heading h2,.message-contact-header h2,.slack-header:has(.chat-header-back) h2,.meeting-reader-header h2,.meeting-reader-header .meeting-reader-title,
+  .task-inspector-heading h2,.comm-reader-actions .mail-reader-title>h1,#file-path>input){
+  font-size:var(--detail-title);font-weight:600;line-height:20px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+body.workspace-shell :is(.bot-heading,.message-contact-header,.slack-header:has(.chat-header-back) .slack-header-copy,
+  .meeting-reader-header,.task-detail-heading-title,#file-path){gap:8px;align-items:center}
+body.workspace-shell :is(.bot-heading>.agents-face,.message-contact-header .comm-avatar,.slack-header:has(.chat-header-back) .comm-avatar){
+  width:var(--detail-face);height:var(--detail-face);flex:0 0 var(--detail-face);
+}
+body.workspace-shell :is(.bot-heading>button,.meeting-reader-more,.task-detail-heading-actions>button,.message-contact-actions>button:has(svg:only-child)){
+  width:32px;height:32px;min-width:32px;padding:0;
+}
+body.workspace-shell .message-contact-identity{gap:8px}
+body.workspace-shell .message-contact-detail .message-contact-header{padding-top:2px}
+body.workspace-shell .chat-conversation .slack-header:has(.chat-header-back){padding-top:2px}
+body.workspace-shell .reading-meeting>.meeting-reader-header{padding-top:10px}
+body.workspace-shell .meeting-reader-header .meeting-reader-title{padding:7px 0}
+body.workspace-shell .task-inspector-heading{min-height:55px}
+body.workspace-shell .workspace-page-header>.topbar:has(#file-path:not([hidden])>.editor-back){padding-top:15px}
+@container workspace-page (max-width:510px){
+  body.workspace-shell .task-inspector-heading{min-height:53px}
+  body.workspace-shell .workspace-page-header>.topbar:has(#file-path:not([hidden])>.editor-back){padding-top:14px}
+  body.workspace-shell .reading-meeting>.meeting-reader-header{padding-top:9px}
+  body.workspace-shell .message-contact-detail .message-contact-header{padding-top:1px}
+  body.workspace-shell .message-contact-identity{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:20px 14px;row-gap:0}
+  body.workspace-shell .message-contact-identity>.comm-avatar{grid-area:1/1/3/2}
+  body.workspace-shell .message-contact-identity>h2{grid-area:1/2}
+  body.workspace-shell .message-contact-identity>.message-contact-status{grid-area:2/2;min-width:0;font-size:var(--detail-secondary);line-height:14px}
+  body.workspace-shell .message-contact-actions>.message-contact-new{height:32px;min-height:32px}
+
+}
+body.workspace-shell .meeting-reader-header>time{white-space:nowrap}
+body.workspace-shell .meeting-reader-header h2 button{padding-inline:0}
