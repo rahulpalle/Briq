@@ -14,14 +14,22 @@ const scoutMath=(()=>{
       .replace(/\^\(([^()\n]{1,32})\)/g,'^{$1}').replace(/\^([+-]?\d{2,}|[+-]\d)/g,'^{$1}')
       .replace(/(?<![\w./^])(\d+)\s*\/\s*(\d+)(?![\w/]|[.]\d)/g,'\\frac{$1}{$2}');
   }
-  function formulas(text){
+  // These unit and symbol shortcuts are for a draft only. They share the
+  // code, URL and delimiter exclusions of the display renderer.
+  const shorthand=/(?<![\w./\\])(?:[cmk]?m\/s\^(?:\{[23]\}|[23])|(?:\d+[a-zA-Z]|(?<==)[a-z]{2})\^[+-]?\d+|\d+\s*\^\{?\\circ\}?|(?:[α-ωΑ-Ω]|\\[a-zA-Z]+)(?:_(?:\{[a-z0-9]+\}|[a-z0-9]))?)(?![\w/\\])/g;
+  const draftBare=new RegExp(shorthand.source+'|'+bare.source,'g');
+  function formulas(text,draft=false){
     const items=[];
     function add(start,raw,tex,block=false){
       if(items.length>=96 || !tex.trim())return;
       items.push({start,end:start+raw.length,tex:normalize(tex),block});
     }
     function raw(s,offset){
-      for(const m of s.matchAll(bare))add(offset+m.index,m[0],m[0]);
+      for(const m of s.matchAll(draft?draftBare:bare)){
+        // A prefix of a decimal exponent must never become a separate power.
+        if(/\^\d+$/.test(m[0])&&/^\.\d/.test(s.slice(m.index+m[0].length)))continue;
+        add(offset+m.index,m[0],m[0]);
+      }
     }
     function prose(s,offset){
       let pos=0;
@@ -44,7 +52,7 @@ const scoutMath=(()=>{
       }
       prose(s.slice(pos),offset+pos);
     }
-    if(!/[\\$^=]|sqrt\(/.test(text))return items;
+    if(!/[\\$^=]|sqrt\(|[α-ωΑ-Ω]_/.test(text))return items;
     let pos=0;
     for(const m of text.matchAll(shields)){
       math(text.slice(pos,m.index),pos);
@@ -115,9 +123,9 @@ const scoutMath=(()=>{
     return s.replace(/[ \t]+/g,' ').trim();
   }
   function compose(text){
-    if(!/[\\^$]|sqrt\(/.test(text)||text.length>64000)return text;
+    if(!/[\\^$]|sqrt\(|[α-ωΑ-Ω]_/.test(text)||text.length>64000)return text;
     let out='',pos=0;
-    for(const m of formulas(text)){
+    for(const m of formulas(text,true)){
       const raw=text.slice(m.start,m.end);
       // A partial delimiter, quoted source, program or currency stays editable.
       const prior=text.slice(0,m.start);
@@ -125,8 +133,9 @@ const scoutMath=(()=>{
          /(?:^|\n)[^\n]*\x60[^\x60\n]*$/.test(prior) && (prior.split('\x60').length%2===0))continue;
       if(raw.startsWith('$')&&(!/[\\^_=]/.test(raw)||/^\$\d/.test(raw)))continue;
       if(/\b(?:latex|verbatim|source code|regex|xor)\b/i.test(prior.split('\n').at(-1)))continue;
-      if(!/^(?:\\[([]|\$|\\sqrt|\\[td]?frac|sqrt\()/.test(raw)&&
-        (!raw.includes('^')||/\b(?:const|let|var|return|xor|latex|verbatim|code)\b/i.test(prior.split('\n').at(-1))))continue;
+      if(!/^(?:\\[([]|\$)/.test(raw)&&
+        (!/^(?:\\|[α-ωΑ-Ω]_|sqrt\()/.test(raw)&&!raw.includes('^')||
+          /\b(?:const|let|var|return|code)\b/i.test(prior.split('\n').at(-1))))continue;
       const value=compact(m.tex);
       if(!value||value===raw)continue;
       out+=text.slice(pos,m.start)+value;
@@ -149,9 +158,13 @@ const scoutMath=(()=>{
       // Delay the ambiguous first digit of x^1/2. Continue a multi-digit
       // exponent without leaving a baseline digit after a superscript.
       if(!paste&&/\^1$/.test(candidate))return;
-      const exponent=!paste&&/^[0-9]$/.test(chunk)&&/[⁰¹²³⁴⁵⁶⁷⁸⁹]$/.test(before);
-      if(!paste&&!exponent&&(!/[)\]}\d$]$/.test(chunk)||!/[\\^$]|sqrt\(/.test(candidate.slice(-2048))))return;
-      const formatted=exponent?before+script(chunk,supers):compose(candidate);
+      const number=!paste&&/^[0-9]$/.test(chunk);
+      const decimal=number&&before.match(/([⁰¹²³⁴⁵⁶⁷⁸⁹]+)\.$/);
+      const exponent=number&&/[⁰¹²³⁴⁵⁶⁷⁸⁹]$/.test(before);
+      if(!paste&&!exponent&&!decimal&&(!/[)\]}\d$\s=]$/.test(chunk)||!/[\\^$]|sqrt\(|[α-ωΑ-Ω]_/.test(candidate.slice(-2048))))return;
+      let formatted;
+      if(decimal)formatted=before.slice(0,decimal.index)+'^'+Array.from(decimal[1],c=>supers.indexOf(c)).join('')+'.'+chunk;
+      else formatted=exponent?before+script(chunk,supers):compose(candidate);
       if(formatted===candidate||field.maxLength>=0&&formatted.length+after.length>field.maxLength)return;
       let same=0;
       while(same<start&&formatted[same]===before[same])same++;

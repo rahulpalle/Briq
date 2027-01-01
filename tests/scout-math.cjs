@@ -44,6 +44,9 @@ test('render work is bounded per reply',()=>{
 
 test('composer converts supported notation and protects literal source',()=>{
   assert.equal(math.compose('Use \\(g=9.8\\text{ m/s}^2\\) and \\(\\mu_k=0.2\\).'),'Use g=9.8 m/s² and μₖ=0.2.');
+  assert.equal(math.compose('9.8 m/s^2, \\mu_k = 0.20, \\theta = 30^\\circ.'),'9.8 m/s², μₖ = 0.20, θ = 30°.');
+  assert.equal(math.compose('x^2.5'),'x^2.5');
+  assert.equal(math.compose('E=mc^2'),'E=mc²');
   assert.equal(math.compose('x^2 and y^1/2'),'x² and √(y)');
   for(const raw of ['code: \x60x^2\x60','\x60\x60\x60js\nx^2\n\x60\x60\x60','https://example.org/x^2','\\(x^2','\\(\\unknown{x}\\)','Write LaTeX \\(x^2\\)','Costs $2 and $3','2027/1/1','const x = a^2;'])
     assert.equal(math.compose(raw),raw);

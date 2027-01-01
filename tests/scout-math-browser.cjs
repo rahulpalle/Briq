@@ -102,6 +102,8 @@ async function themes(page,locator,name,count){
     assert.equal(await field.inputValue(),'Given: x² and θ = 30°');
     await field.pressSequentially(', x^1/2 and y^24');
     assert.equal(await field.inputValue(),'Given: x² and θ = 30°, √(x) and y²⁴');
+    await field.pressSequentially(', 9.8 m/s^2 and x^2.5');
+    assert.match(await field.inputValue(),/9\.8 m\/s² and x\^2\.5$/);
     if(proof)await field.screenshot({path:join(proof,'composer.png')});
     await field.fill('');
     console.log('PASS math typing, multiline paste and undo');
