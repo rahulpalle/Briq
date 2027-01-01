@@ -170,11 +170,11 @@ export function sharedMeetingAnswer(handler,models,{apiKey,anthropicKey,geminiKe
   const allowed=models.filter(m=>m&&m!=='local'&&(m.startsWith('claude-')?anthropicKey:m.startsWith('gemini-')?geminiKey:apiKey));
   if(!handler||!allowed.length)return;
   const levels=Object.fromEntries(allowed.map(m=>[m,modelReasoningLevels(m)]));
-  const answerMeeting=async({question,entries,history,signal,spoken,preferred},webQuery)=>{
+  const answerMeeting=async({question,entries,history,signal,spoken,preferred},webQuery,onSearchActivity)=>{
     signal.throwIfAborted();
     const {complex,reasoningEffort}=scoutUtilities.turnRoute(question,0,history.at(-2)?.content);
     const model=allowed.includes(preferred)?preferred:scoutUtilities.routeOptions(allowed[0],allowed,complex,levels)[0];
-    if(webQuery)return runWebSearch(handler,model,webQuery,signal);
+    if(webQuery)return runWebSearch(handler,model,webQuery,signal,undefined,onSearchActivity);
     const context={page:{name:'Shared meeting',text:meetingAskContext({transcript:entries,question})},files:[],attachments:[]};
     const body={sharedReply:true,voiceCall:!!spoken,suiteAgent:false,allowRead:false,allowFileEdit:false,allowActions:false,
       connectedApps:[],model,reasoningEffort,messages:[...history,{role:'user',content:question}],context:JSON.stringify(context)};
@@ -190,13 +190,14 @@ export function sharedMeetingAnswer(handler,models,{apiKey,anthropicKey,geminiKe
   };
   // Web requests have no access to the transcript, prior turns or tools
   // beyond the configured provider's existing public web search.
-  answerMeeting.search=(query,signal,preferred,question=query)=>answerMeeting({question,entries:[],history:[],signal,preferred},query);
+  answerMeeting.search=(query,signal,preferred,question=query,onSearchActivity)=>
+    answerMeeting({question,entries:[],history:[],signal,preferred},query,onSearchActivity);
   return answerMeeting;
 }
 
 // Mirror Scout Chat's isolated web turn. A web query has no transcript,
 // attachments, workspace grants, custom prompt, or write permissions.
-async function runWebSearch(handler,model,query,signal,cookie){
+async function runWebSearch(handler,model,query,signal,cookie,onSearchActivity){
   signal.throwIfAborted();
   const response=new EventEmitter(),cancel=()=>response.emit('close');
   signal.addEventListener('abort',cancel,{once:true});
@@ -205,7 +206,7 @@ async function runWebSearch(handler,model,query,signal,cookie){
     const body={model,webQuery:query,sharedReply:true,context:'',messages:[{role:'user',content:query}]};
     const headers={'content-type':'application/json'};
     if(cookie)headers.cookie=cookie;
-    await handler({headers,method:'POST',body,sharedMeeting:true},response,'/api/assistant',(status,data)=>{
+    await handler({headers,method:'POST',body,sharedMeeting:true,onSearchActivity},response,'/api/assistant',(status,data)=>{
       if(status===200&&data.text&&data.webCitations?.length)answer={text:data.text,citations:data.webCitations};
     });
     signal.throwIfAborted();

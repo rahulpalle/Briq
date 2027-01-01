@@ -21,6 +21,10 @@ function scoutReplyThread(thread,message,edits=[],finalAnswer=false){
   if(request?.agentReceipt)message.agentReceipt=request.agentReceipt;
   if(request?.run && !request.run.review)message.activity=scoutRuns.summary(request,
     !message.checkpoint && !!(edits.length || message.notificationTarget));
+  if(request && !request.run && !request.backgroundId && !message.retryable && !message.checkpoint){
+    const worklog=scoutTimeline.snapshot(request,message.webCitations);
+    if(worklog)message.worklog=worklog;
+  }
   const prompt=message.replyTo || request?.promptId;
   const previous=prompt && thread.content.find(m=>m.replyTo===prompt);
   if(prompt)message.replyTo=prompt;

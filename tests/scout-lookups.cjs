@@ -111,7 +111,14 @@ async function main() {
     await page.reload();
     await page.evaluate(id=>openAssistantThread(id),thread);
     await citations.first().waitFor();
-    console.log('PASS citation survives reopening the chat');
+    if(!process.env.SCOUT_LIVE_LOOKUP_URL){
+      const log=reply.last().locator('.scout-worklog details');
+      assert.equal(await log.getAttribute('open'),null);
+      await log.locator('summary').click();
+      assert.equal(await log.locator('.st-source').first().getAttribute('href'),source);
+      assert.equal(await log.locator('.st-list .st-query').innerText(),question);
+    }
+    console.log('PASS citation and activity history survive reopening the chat');
   } finally {
     await browser?.close();
     server?.closeAllConnections();

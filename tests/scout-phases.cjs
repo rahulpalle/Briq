@@ -220,6 +220,9 @@ async function main(){
       save([...files,create('Snippet','add.js','function add(a,b){return a+b}')]);
     });
     assert.equal(await ask('Test the add snippet'),'Checked add');
+    const codeHistory=p.locator('#assistant-thread .assistant-assistant').last().locator('.st-list');
+    assert.match(await codeHistory.textContent(),/Tested add.js · 1 of 2 passed · Unsuccessful/);
+    assert.equal(await codeHistory.locator('.st-error').count(),1);
     const report=JSON.parse(requests.at(-1).ctx.steps[0].result);
     assert.deepEqual(report.results,[{pass:true,actual:5},{pass:false,actual:0}]);
     const [isolated,timeout]=await p.evaluate(async()=>{

@@ -186,6 +186,9 @@ async function main(){
         assert.match(result,/doubled is 14/);
         const citations=page.locator('.assistant-assistant').last().locator('a.scout-web-citation');
         assert.deepEqual(await citations.evaluateAll(nodes=>nodes.map(a=>a.href)),[link]);
+        const log=page.locator('.assistant-assistant').last().locator('.st-list');
+        assert.match(await log.textContent(),/Checked the calculation/);
+        assert.equal(await log.locator('.st-source').count(),1);
       });
       await check(mode+' cannot treat a list of connections as client approval',async()=>{
         await go('/chat/new');

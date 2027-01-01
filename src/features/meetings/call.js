@@ -668,7 +668,9 @@ function appendMeetingEntry(entry, live=false) {
       }
     };
     text.onblur=()=>{tapped=false;revealTime(false);};
-    line.append(speaker,time,text);
+    line.append(speaker,time);
+    if(scout&&entry.worklog)line.append(scoutTimeline.view(entry.worklog));
+    line.append(text);
     if(scout)scoutMath.work(text,line);
     if(scout&&entry.report)window.roomScout?.renderReport(line,entry.report,entry.messageId||entry.at);
     const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<44;
@@ -2141,8 +2143,8 @@ function showMeetingScoutThinking(on){
   if(selectedPanel!=='chat')panel('chat');
   const line=document.createElement('li');
   line.className='scout-thinking';
-  line.setAttribute('role','status');
-  line.textContent='Thinking';
+  line.classList.add('scout-worklog');
+  scoutTimeline.render(line,{started:Date.now(),steps:[{label:'Thinking'}]});
   log.append(line);
   log.scrollTop=log.scrollHeight;
 }

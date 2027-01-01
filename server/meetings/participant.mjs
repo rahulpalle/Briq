@@ -37,7 +37,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   const rooms=new WeakMap();
   function state(room){
     const s=rooms.get(room);
-    return s?{id:s.id,visual:s.visual,suggestion:s.suggestion,stage:s.stage,stageRevision:s.stageRevision,mode:s.mode,muted:s.muted,thinking:s.thinking,sharing:[...s.sharing],version:s.version,listening:[...s.sharing].some(id=>room.get(id)?.state.audio)}:null;
+    return s?{id:s.id,visual:s.visual,suggestion:s.suggestion,stage:s.stage,stageRevision:s.stageRevision,mode:s.mode,muted:s.muted,thinking:s.thinking,work:s.work,lookup:s.lookup,sharing:[...s.sharing],version:s.version,listening:[...s.sharing].some(id=>room.get(id)?.state.audio)}:null;
   }
   function publish(room){broadcast(room,null,{type:'scout-state',value:state(room)});}
   function clearPending(s,id){
@@ -58,6 +58,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     }
     s.version++;
     s.thinking=false;
+    s.work=null;
     s.audio=null;
     s.controller?.abort();
     broadcast(room,null,{type:'scout-stop',id:s.id,clearReview:all});
@@ -94,13 +95,21 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     if(peer.room.host===peer.id)return remove(peer.room);
     revoke(peer,s);publish(peer.room);
   }
-  function message(room,text,report){
+  // Room activity contains only shared actions. Never serialize prompts,
+  // transcript context, account scopes or private tool parameters here.
+  function completed(work){
+    if(!work)return;
+    const ms=Math.max(0,Date.now()-work.started);
+    if(ms<3000&&work.steps[0].label==='Thinking')return;
+    return {ms,steps:work.steps.map(step=>({...step,status:'done'}))};
+  }
+  function message(room,text,report,worklog){
     // Preserve long explanations across chat entries without breaking a Unicode character.
     const characters=Array.from(text);
     for(let i=0;i<characters.length;){
       let end=i,size=0;
       while(end<characters.length&&(size+=characters[end].length)<=3950)end++;
-      shareEntry(room,'chat',100,{type:'chat',id:'scout',name:'Scout',scout:true,report:i?undefined:report,text:characters.slice(i,end).join(''),at:Date.now()});
+      shareEntry(room,'chat',100,{type:'chat',id:'scout',name:'Scout',scout:true,report:i?undefined:report,...(!i&&worklog?{worklog}:{}),text:characters.slice(i,end).join(''),at:Date.now()});
       i=end;
     }
   }
@@ -111,6 +120,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   }
   function stopData(s){
     clearTimeout(s.refreshTimer);
+    s.lookup=null;
     s.loading?.abort();
     s.loading=null;
   }
@@ -122,9 +132,9 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     s.recent=[];
     publish(room);
   }
-  function meetingSearch(s){
+  function meetingSearch(s,onSearchActivity){
     if(s.personalSearch)return s.personalSearch;
-    if(s.model!=='local'&&askShared?.search)return (query,signal,subject)=>askShared.search(query,signal,s.model,subject);
+    if(s.model!=='local'&&askShared?.search)return (query,signal,subject)=>askShared.search(query,signal,s.model,subject,onSearchActivity);
   }
   function scheduleSource(room,s,spec){
     clearTimeout(s.refreshTimer);
@@ -144,9 +154,30 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     const controller=s.loading=new AbortController();
     const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(spec.plan.kind==='search'?52000:11000)]);
     const current=()=>!controller.signal.aborted&&rooms.get(room)===s&&s.spec===spec&&!s.stage;
-    const search=meetingSearch(s);
+    const web=spec.plan.kind==='search';
+    const started=Date.now();
+    const queries=web?[clip(spec.plan.subject,400)]:[];
+    s.lookup={started,steps:[{label:web?'Searching the web':'Checking public sources',queries}]};
+    const search=meetingSearch(s,event=>{
+      if(!current()||signal.aborted||!s.lookup||!web)return;
+      // Only shared, isolated public research reports provider queries.
+      // Public links remain subject to the chart's citation checks.
+      if(event.kind==='search'){
+        const query=clip(event.query.replace(/\s+/g,' ').trim(),400);
+        if(!query||queries.includes(query)||queries.length>=12)return;
+        queries.push(query);
+      }else if(event.kind==='read'){
+        s.lookup.steps=[{label:'Searched the web',queries,status:'done'},
+          {label:'Reading web results',detail:event.opened+(event.opened===1?' page opened':' pages opened')}];
+      }else return;
+      publish(room);
+    });
+    publish(room);
     void fetchVisual(spec.plan,{signal,fetchPage:visualFetch,search}).then(view=>{
       if(!current())return;
+      spec.lookup={ms:Date.now()-started,steps:[{label:web?'Searched the web':'Checked public sources',queries,status:'done'}]};
+      if(s.lookup.steps.length>1)spec.lookup.steps.push({label:'Reviewed web results',status:'done',detail:s.lookup.steps[1].detail});
+      s.lookup=null;
       spec.snapshot=view;
       view=sourceFormat(view,spec.plan,spec.display)||view;
       showVisual(room,s,spec,{...view,automatic:spec.automatic},s.visual.id);
@@ -159,6 +190,8 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       }
     }).catch(()=>{
       if(!current())return;
+      s.lookup=null;
+      spec.lookup={ms:Date.now()-started,steps:[{label:web?'Web search':'Source check',queries,status:'failed'}]};
       // Do not incur further model calls after an unsuccessful update.
       delete spec.presentation;
       spec.rechecks=0;
@@ -365,6 +398,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     const abort=new AbortController();
     s.controller=abort;
     s.thinking=true;
+    s.work={started:Date.now(),steps:[{label:'Thinking'}]};
     publish(room);
     try{
       const entries=lines(room,s);
@@ -379,8 +413,10 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       const computed=insight?.text??meetingCalculation(question,history);
       let answer,report;
       if(computed!==undefined){
+        s.work.steps[0].label=insight?'Checked the shared visual':'Answered locally';
         answer=computed;
       }else if(!/^(?:please )?(?:create|draft|make|build|generate)\b/i.test(question)&&!/\b(?:sheet|spreadsheet|document|slides?|email)\b/i.test(question)&&/\b(?:chart|graph|table|csv)\b/i.test(question)&&/\b(?:meeting|decisions?|action items?|tasks?|next steps|discussion)\b/i.test(question)){
+        s.work.steps[0].label='Reviewed the discussion';
         const r=recap(entries);
         const chart=/\b(?:chart|graph)\b/i.test(question);
         const decisions=/\bdecisions?\b/i.test(question),actions=/\b(?:actions?|action items?|tasks?|next steps)\b/i.test(question);
@@ -415,12 +451,14 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       if(!current())return;
       answer=answer||fallback(question,entries);
       s.histories.set(s.requestedBy,[...history,{role:'user',content:question},{role:'assistant',content:clip(answer,12000)}].slice(-8));
-      message(room,answer,report);
+      message(room,answer,report,completed(s.work));
+      s.work=null;
+      if(spoken&&!s.muted)publish(room);
       if(!spoken||s.muted)return;
       const narration=scoutMath.speech(answer);
       const text=narration.length>550?clip(narration,500)+' The rest is in the meeting chat.':narration;
       await speak(room,s,text,abort,current,version);
-    }finally{if(current()){s.thinking=false;publish(room);nextTurn(room,s);}}
+    }finally{if(current()){s.work=null;s.thinking=false;publish(room);nextTurn(room,s);}}
   }
   function nextTurn(room,s){
     if(s.thinking||rooms.get(room)!==s)return;
@@ -447,7 +485,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     s.suggestion=null;
     s.spec=spec;
     s.projection=JSON.stringify(projection);
-    s.visual={...projection,id,revision:randomUUID()};
+    s.visual={...projection,id,revision:randomUUID(),...(spec.lookup?{lookup:spec.lookup}:{})};
     if(projection.example&&(!spec.raw||projection.question))s.visual.example=projection.question||questions[spec.style]||projection.example;
     publish(room);
   }
@@ -716,8 +754,9 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       shareEntry(room,'chat',100,{type:'chat',id:peer.id,name:peer.name,text:'@Scout '+question,at:Date.now(),scoutPrompt:true});
       const history=peer.scoutHistory||[];
       const computed=meetingCalculation(question,history);
+      const work={started:Date.now(),steps:[{label:computed===undefined?'Thinking':'Answered locally'}]};
       const finish=text=>{
-        message(room,text);
+        message(room,text,undefined,completed(work));
         peer.scoutHistory=[...history,{role:'user',content:question},{role:'assistant',content:clip(text,12000)}].slice(-8);
       };
       if(computed!==undefined)finish(computed);
@@ -728,9 +767,15 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         peer.askWindow.push(Date.now());
         const controller=peer.scoutQuestion=new AbortController();
         const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]);
+        deliver(peer,{type:'scout-progress',work});
         void askShared({question,history,entries,signal}).catch(()=>null).then(answer=>{
           if(!controller.signal.aborted&&room.get(peer.id)===peer)finish(answer||fallback(question,entries));
-        }).finally(()=>{if(peer.scoutQuestion===controller)delete peer.scoutQuestion;});
+        }).finally(()=>{
+          if(peer.scoutQuestion===controller){
+            delete peer.scoutQuestion;
+            if(room.get(peer.id)===peer)deliver(peer,{type:'scout-progress',work:null});
+          }
+        });
       }else finish(fallback(question,entries));
       return {};
     }

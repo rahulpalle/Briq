@@ -283,12 +283,20 @@ window.roomScout=(()=>{
   const syncVisual=createRoomVisual({tile,node,button,cmd,host,workspace,review:stage.review});
   const controls=meetingScoutControls({node,button,notify,host,workspace,addParticipants,stage,
     id:()=>current?.id??null,consent:sharing});
+  let directWork;
+  function updateActivity(){
+    const lookup=current?.lookup;
+    const v=current?.visual;
+    const last=v?.lookup&&!v.automatic?{...v.lookup,sources:v.stale?[]:v.sources}:null;
+    scoutTimeline.render(byId('room-scout-work'),current?.work || directWork || lookup || last);
+  }
   function sync(next){
     const before=sharing();
     const joining=next&&current?.id!==next.id;
     if(!next||current?.id!==next.id){stopAudio();tile.classList.remove("pinned");tile.remove();close();toast.hidden=true;}
     if(current&&next&&current.id===next.id&&next.version!==current.version)stopAudio();
     current=next;
+    updateActivity();
     stage.sync();
     syncVisual(current);
     controls.sync();
@@ -1053,12 +1061,15 @@ window.roomScout=(()=>{
       try{remember((await request('participant',undefined,session,{signal:AbortSignal.timeout(1500)})).recap);}catch{}
     },
     leave(){
+      directWork=null;
+      scoutTimeline.render(byId('room-scout-work'),null);
       controls.clear();
       if(current)sync(null);
       toast.hidden=true;close();recapButton.hidden=!latest;
     },
     event(e){
       if(e.type==='scout-control')return controls.propose(e);
+      if(e.type==='scout-progress'){directWork=e.work;updateActivity();return;}
       if(e.type==='scout-state')sync(e.value);
       if(e.type==='scout-request'&&host()&&!current){
         notify(e.name+' requested Scout.',button('Invite Scout',()=>invite('On demand')));
