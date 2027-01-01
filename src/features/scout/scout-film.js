@@ -64,7 +64,7 @@ const scoutFilm=(()=>{
   }
   function drawDiagram(c,shapes,t){
     c.save();c.translate(96,134);c.scale(1.7,1.7);
-    c.strokeStyle='#8ad3c2';c.lineWidth=1.8;c.lineCap='round';c.lineJoin='round';
+    c.strokeStyle='#ececec';c.lineWidth=1.8;c.lineCap='round';c.lineJoin='round';
     c.font='500 16px Inter, sans-serif';c.textAlign='center';c.textBaseline='middle';
     shapes.forEach(([kind,x,y,a,b],i)=>{
       c.globalAlpha=Math.min(1,Math.max(0,(t*3-i/shapes.length)*2+.4));
@@ -72,7 +72,7 @@ const scoutFilm=(()=>{
       if(kind==='text'){c.fillStyle='#f9fafb';c.fillText(a,x,y,Math.max(1,2*Math.min(x+48,688-x)));return;}
       if(kind==='circle'||kind==='box'){
         if(kind==='circle')c.arc(x,y,a,0,Math.PI*2);else c.roundRect(x,y,a,b,10);
-        c.fillStyle='#203937';c.fill();
+        c.fillStyle='#343434';c.fill();
       }else{
         c.moveTo(x,y);c.lineTo(a,b);
         if(kind==='arrow'){
@@ -153,7 +153,7 @@ const scoutFilm=(()=>{
     }
     function paint(s,i,t,media){
       ctx.save();
-      ctx.fillStyle='#101413';ctx.fillRect(0,0,1280,720);
+      ctx.fillStyle='#111111';ctx.fillRect(0,0,1280,720);
       const ink='#faf9f5',muted='#dddcd6';
       const subject=s.title+' '+s.caption;
       const light=s.illustration||(/\b(?:cast shadow|lightest area|highlight in your sketch|shading a sphere|light and shadow)\b/i.test(subject+' '+p.title)?
@@ -176,7 +176,7 @@ const scoutFilm=(()=>{
         if(light)drawLesson(ctx,t,light==='shadow');
         else{
           const gradient=ctx.createLinearGradient(0,0,1260,620);
-          gradient.addColorStop(0,'#121718');gradient.addColorStop(1,['#224740','#302c47','#563526'][i%3]);
+          gradient.addColorStop(0,'#111');gradient.addColorStop(1,'#383838');
           ctx.fillStyle=gradient;ctx.fillRect(0,0,1280,720);
           ctx.font='600 460px Inter, sans-serif';ctx.fillStyle='#ffffff11';
           ctx.textAlign='right';ctx.fillText(String(i+1).padStart(2,'0'),1260,613-24*t);ctx.textAlign='left';

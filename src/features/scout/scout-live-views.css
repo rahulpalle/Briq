@@ -571,7 +571,7 @@ html[data-theme=light] .scout-visual .scene {background:linear-gradient(#d5e8fc,
 .scout-visual .study-options button {display:flex;align-items:center;gap:12px;line-height:1.4;text-align:left;background:transparent;border-color:var(--border);border-radius:14px;padding:9px 12px}
 .scout-visual .study-options button:disabled {opacity:1;cursor:default}
 .scout-visual .study-options button span {width:24px;flex-shrink:0;text-align:center;font-size:12px;font-weight:600;color:var(--muted);background:var(--hover);padding:3px 0;border-radius:18px}
-.scout-visual .study-options button.correct {border-color:var(--series-1)}
+.scout-visual .study-options button.correct {border-color:var(--text)}
 .scout-visual .study-options button.incorrect {border-color:var(--series-2)}
 .scout-visual .study-feedback {margin-top:16px;color:var(--text-soft)}
 .scout-visual .study-feedback strong {color:var(--text);display:block;margin-bottom:5px}
@@ -761,7 +761,7 @@ dialog.scout-canvas-review[open] {
 .scout-visual .canvas-results {gap:4px}
 .scout-visual .canvas-results:empty {display:none}
 .scout-visual .canvas-results code {padding:4px 0;color:var(--text-soft)}
-.scout-visual .canvas-results .test-pass::first-letter {color:var(--series-1)}
+.scout-visual .canvas-results .test-pass::first-letter {color:var(--text)}
 .scout-visual .canvas-results .test-fail::first-letter {color:var(--series-2)}
 .scout-visual .canvas-filter-bar {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));align-items:end;gap:12px}
 .scout-visual .canvas-filter-bar label {display:grid;gap:6px}
@@ -821,7 +821,7 @@ dialog.scout-canvas-review[open] {
 .scout-visual .calculator-head .canvas-metrics>div {align-content:center;position:relative}
 .scout-visual .calculator-head .canvas-metrics>div:has(.metric-ring:not([hidden])) {padding-left:66px}
 .scout-visual .metric-ring {position:absolute;width:52px;aspect-ratio:1;left:0;top:50%;transform:translateY(-50%);border-radius:50%;
- background:conic-gradient(var(--series-1) var(--ratio),var(--rule) var(--ratio));mask:radial-gradient(closest-side,transparent 77%,#000 80%)}
+ background:conic-gradient(var(--text) var(--ratio),var(--rule) var(--ratio));mask:radial-gradient(closest-side,transparent 77%,#000 80%)}
 .scout-visual .canvas-body .canvas-key {gap:8px 16px;line-height:1.45;font-size:12.5px}
 .scout-visual .canvas-key span:before {width:8px;height:8px;vertical-align:1px}
 .scout-visual .canvas-key:has(>span:nth-child(2):last-child) span:last-child:before {opacity:.7}
@@ -843,8 +843,8 @@ dialog.scout-canvas-review[open] {
 .scout-visual .canvas-entry span {padding-left:11px}
 .scout-visual .canvas-entry input[type=number] {appearance:textfield;width:68px;min-height:30px;padding:4px 10px;border:0;background:transparent;color:var(--text);font-weight:530}
 .scout-visual .canvas-entry input::-webkit-inner-spin-button {appearance:none}
-.scout-visual .canvas-goal {padding:10px 0 6px;display:grid;gap:17px;--fill:var(--series-1)}
-.scout-visual .canvas-goal.under {--fill:var(--series-2)}
+.scout-visual .canvas-goal {padding:10px 0 6px;display:grid;gap:17px;--fill:var(--text)}
+.scout-visual .canvas-goal.under {--fill:var(--muted)}
 .scout-visual .canvas-goal>div:first-child {display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;font-size:14px}
 .scout-visual .canvas-goal strong {font-weight:530}
 .scout-visual .canvas-goal span {color:var(--fill);font-weight:520}
@@ -897,7 +897,7 @@ dialog.scout-canvas-review[open] {
 .scout-visual .canvas-prototype .canvas-site .canvas-line button:after {content:'→' / '';margin-left:10px}
 .scout-visual .canvas-site.illustrated {grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);column-gap:clamp(14px,3vw,36px)}
 .scout-visual .canvas-site.illustrated h2 {font:500 clamp(32px,5vw,56px)/1.03 Georgia,serif;letter-spacing:-.045em}
-.scout-visual .canvas-site .canvas-print {grid-area:1/2/span 4/3;align-self:stretch;height:100%;max-height:none;min-height:0;width:100%;border-radius:12px;contain:size}
+.scout-visual .canvas-site .canvas-print {filter:grayscale(1);grid-area:1/2/span 4/3;align-self:stretch;height:100%;max-height:none;min-height:0;width:100%;border-radius:12px;contain:size}
 .scout-visual .canvas-site.illustrated .canvas-tiles {display:flex;gap:12px 24px;flex-wrap:wrap}
 .scout-visual .canvas-site.illustrated .canvas-tiles article {padding:3px 0;border:0;background:none;font-size:13px}
 .scout-visual .canvas-site.illustrated .canvas-tiles strong {font-weight:580}
@@ -967,4 +967,35 @@ dialog.scout-canvas-review[open] {
 }
 @media(max-height:355px) and (max-width:600px){
  .scout-visual .canvas-body.canvas-canvas:has(.canvas-controls[hidden]) .canvas-plot {height:clamp(110px,100vh - 146px,204px)}
+}
+
+/* Local planning boards use the same surfaces and type as the other call panes. */
+.scout-visual .canvas-body.canvas-board {padding:14px 20px;gap:12px;--rule:color-mix(in srgb,var(--text) 10%,transparent)}
+.scout-visual .board-tools small {margin-right:auto}
+.scout-visual .board-lanes {display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))}
+.scout-visual .board-lanes section {display:flex;flex-direction:column;gap:10px;min-width:0}
+.scout-visual .board-lanes section.over {outline:1px dashed var(--soft);outline-offset:5px;border-radius:12px}
+.scout-visual .board-lanes header {display:flex;gap:8px;align-items:center;min-height:30px;border-bottom:1px solid var(--rule);padding-bottom:9px}
+.scout-visual .board-lanes header button {margin-left:auto;padding:0;width:26px;height:26px;min-height:26px;font-size:18px}
+.scout-visual .board-card {display:grid;gap:6px;align-content:start;min-width:0;padding:11px 13px;border-radius:14px;background:color-mix(in srgb,var(--text) 5%,transparent)}
+.scout-visual article.board-card {cursor:grab}
+.scout-visual article.board-card:active {cursor:grabbing}
+.scout-visual article.board-card button {background:none;text-align:left;border:0;border-radius:3px;padding:0;min-height:0;line-height:1.35;font-weight:580;font-size:14px;overflow-wrap:anywhere}
+.scout-visual article.board-card button:hover {text-decoration:underline}
+.scout-visual .board-card select {justify-self:start;max-width:100%;margin-top:4px;min-height:27px;padding:3px 8px;font-size:12px;text-align:left}
+.scout-visual form.board-card :is(input,textarea) {border-radius:7px;padding:7px}
+@media(max-width:460px){.scout-visual .board-lanes{grid-template-columns:1fr}}
+
+
+.scout-visual .canvas-body .spatial {height:clamp(180px,100vh - 184px,520px)}
+.scout-visual .canvas-body:has(.spatial) .calculator-head:not(:has(.canvas-metrics,.canvas-key)) {position:absolute;top:8px;right:15px;z-index:1}
+.scout-visual .canvas-body:has(.spatial) {position:relative}
+.scout-visual .canvas-body .spatial-controls {padding:1px 0}
+.scout-visual .canvas-body .spatial svg {height:0}
+.scout-visual .canvas-body .spatial-controls button {padding:4px 10px;min-height:28px}
+@media(max-height:420px){
+ .scout-visual .canvas-body.canvas-board {padding:10px 16px;gap:8px}
+ .scout-visual .board-card {padding:9px 11px;gap:4px}
+ .scout-visual .board-lanes header {padding-bottom:4px}
+ .scout-visual .canvas-body.canvas-canvas:has(.spatial) {padding-block:8px;gap:8px}
 }

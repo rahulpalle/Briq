@@ -1,19 +1,21 @@
 // Call-only interactive surfaces. Expressions, media and components cross a
 // typed boundary. Only the existing isolated QuickJS worker can run a snippet.
 const scoutCanvas=(()=>{
-  const types=['canvas','prototype','lab','film','evidence','explorer','app'];
+  const types=['canvas','prototype','lab','film','evidence','explorer','app','board'];
   const str=(s,n=80)=>typeof s==='string' && s.trim() && s.length<=n;
   const bounded=n=>Number.isFinite(n)&&Math.abs(n)<=1e12;
   const list=(a,max,min=1)=>Array.isArray(a)&&a.length>=min&&a.length<=max;
   const ok=b=>{if(!b)throw Error('Invalid canvas data');};
   const fmt=n=>Number.isFinite(n)?Number(n.toPrecision(7)).toLocaleString('en-US',{maximumSignificantDigits:7}):'—';
-  const display=(v,unit)=>unit==='%'&&Number.isFinite(v)?fmt(Number(v.toFixed(2)))+'%':
+  const display=(v,unit)=>Number.isFinite(v)&&money(unit)&&!Number.isInteger(v)?
+    v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:Math.abs(v)<.01?6:2}):
+    unit==='%'&&Number.isFinite(v)?fmt(Number(v.toFixed(2)))+'%':
     Number.isFinite(v)&&/^(?:radians?|rad)$/i.test(unit)?fmt(Number(v.toPrecision(4))):fmt(v);
   const tone=i=>'var(--series-'+(i%6)+')';
   const currency={__proto__:null,USD:'$',EUR:'€',GBP:'£',JPY:'¥','$':'$','€':'€','£':'£','¥':'¥'};
   const money=unit=>currency[unit]||'';
   const amount=(v,unit)=>Number.isFinite(v)&&money(unit)?
-    (v<0?'−':'')+money(unit)+fmt(Math.abs(v)):display(v,unit);
+    (v<0?'−':'')+money(unit)+display(Math.abs(v),unit):display(v,unit);
   const formatted=(v,u)=>amount(v,u)+(u&&u!=='%'&&!money(u)&&Number.isFinite(v)?' '+u:'');
   // Older saved models have labels but no explicit axis or target bindings.
   // Infer only unambiguous numeric fields in compatible units.
@@ -39,6 +41,15 @@ const scoutCanvas=(()=>{
   function panel(raw,base,validShape){
     try{
       if(raw.type==='film')return scoutFilm.validate(raw,base,validShape);
+      if(raw.type==='board'){
+        const {lanes,items=[]}=raw;
+        ok(list(lanes,6,2) && lanes.every(l=>str(l,36)) && new Set(lanes.map(s=>s.trim().toLowerCase())).size===lanes.length);
+        ok(list(items,80,0));
+        return {...base,lanes:lanes.map(s=>s.trim()),items:items.map(({title,detail='',lane=1})=>{
+          ok(str(title,96) && (detail===''||str(detail,240)) && Number.isInteger(lane) && lane>=1 && lane<=lanes.length);
+          return {title:title.trim(),detail:detail.trim(),lane};
+        })};
+      }
       if(raw.type==='evidence'){
         ok(list(raw.claims,24));
         return {...base,claims:raw.claims.map(({claim,finding,sources})=>{
@@ -72,8 +83,8 @@ const scoutCanvas=(()=>{
         return {...base,pages};
       }
       if(raw.type!=='canvas')return;
-      const {inputs=[],outputs=[],group='',plot,scene}=raw;
-      ok(list(inputs,12,0)&&list(outputs,12,0)&&(outputs.length||plot||scene)&&(!group||str(group,32)));
+      const {inputs=[],outputs=[],group='',plot,scene,space}=raw;
+      ok(list(inputs,12,0)&&list(outputs,12,0)&&(outputs.length||plot||scene||space)&&(!group||str(group,32)));
       const names=[],p={...base,group,inputs:inputs.map(r=>field(r,names))};
       p.outputs=outputs.map(({label,expr,unit='',id,targetFor})=>{
         ok(str(label,54)&&(!unit||str(unit,18)));compile(expr,names);
@@ -98,6 +109,22 @@ const scoutCanvas=(()=>{
         if(str(plot.yUnit,18))p.plot.yUnit=plot.yUnit;
         else if(key && money(p.outputs[0]?.unit) && p.outputs.every(o=>o.unit===p.outputs[0].unit) &&
           curves.every(c=>/^(?:sales|revenue|costs?|profit|expenses?)$/i.test(c.label)))p.plot.yUnit=p.outputs[0].unit;
+      }
+      if(space){
+        const {radius,points,edges=[],faces=[]}=space;
+        ok(!scene && bounded(radius) && radius>0 && list(points,64,2) && list(edges,120,0));
+        ok(list(faces,64,0));
+        p.space={radius,faces:faces.map(face=>{
+          ok(list(face,12,3) && new Set(face).size===face.length && face.every(i=>Number.isInteger(i)&&i>=0&&i<points.length));
+          return face.slice();
+        }),points:points.map(row=>{
+          ok(list(row,4,3) && (row[3]===undefined||row[3]===''||str(row[3],36)));
+          const xyz=row.slice(0,3).map(v=>{ok(bounded(v)||str(v,200));compile(String(v),names);return String(v);});
+          return [...xyz,row[3]||''];
+        }),edges:edges.map(pair=>{
+          ok(list(pair,2,2)&&pair[0]!==pair[1]&&pair.every(i=>Number.isInteger(i)&&i>=0&&i<points.length));
+          return pair.slice();
+        })};
       }
       if(scene){
         ok(list(scene,64));
@@ -126,6 +153,7 @@ const scoutCanvas=(()=>{
   }
   function describe(p){
     switch(p.type){
+      case 'board':return p.lanes.map((l,i)=>l+' · '+p.items.filter(v=>v.lane===i+1).length).join('\n');
       case 'app':return p.initial.heading+' · '+p.initial.text+' · '+p.initial.buttons.join(', ');
       case 'prototype':return p.pages.map(v=>v.label+' · '+v.title+' — '+v.body).join('\n');
       case 'film':return p.scenes.map(s=>s.title+' · '+s.caption).join('\n');
@@ -134,19 +162,31 @@ const scoutCanvas=(()=>{
       case 'explorer':return p.columns.join(' · ');
       default:{
         return totals(p).map(t=>t.label+' · '+t.value).join('\n') ||
-          (p.plot?'Interactive graph':p.scene?'Interactive diagram':'Interactive calculator');
+          (p.plot?'Interactive graph':p.space?'Interactive 3D model':p.scene?'Interactive diagram':'Interactive calculator');
       }
     }
   }
-  // Share only identically defined controls in an explicitly named group.
+  // Match each control by its complete validated definition within a group.
+  // A different order or an extra private slider needn't break a link.
   function sessions(panels){
     const groups=new Map();
     return panels.map(p=>{
       if(p.type!=='canvas')return {};
-      const key=p.group&&JSON.stringify([p.group,p.inputs]);
-      const model=key && groups.get(key) || {values:p.inputs.map(f=>f.value),paint:new Set()};
-      if(key)groups.set(key,model);
-      if(!p.plot)model.hasControls=true;
+      const group=p.group || Symbol();
+      if(!groups.has(group))groups.set(group,{models:new Map(),cells:new Map(),paint:new Set()});
+      const {models,cells,paint}=groups.get(group),key=JSON.stringify(p.inputs);
+      if(!models.has(key)){
+        const values=[],links=p.inputs.map((f,i)=>{
+          const id=JSON.stringify(f);
+          if(!cells.has(id))cells.set(id,{value:f.value});
+          const cell=cells.get(id);
+          Object.defineProperty(values,i,{enumerable:true,get:()=>cell.value,set:v=>{cell.value=v;}});
+          return cell;
+        });
+        models.set(key,{values,links,paint});
+      }
+      const model=models.get(key);
+      if(!p.plot)for(const link of model.links)link.hasControls=true;
       return {model};
     });
   }
@@ -178,6 +218,7 @@ const scoutCanvas=(()=>{
     if(p.type==='canvas')return calculator(root,p,host,state);
     if(p.type==='film')return scoutFilm.render(root,p,host,state,{el,button,menu,tool});
     if(p.type==='prototype')prototype(root,p,host,state);
+    if(p.type==='board')board(root,p,host,state);
     if(p.type==='app')app(root,p,host,state,signal);
     if(p.type==='lab')lab(root,p,host,state,signal);
     if(p.type==='explorer')explorer(root,p,host,state);
@@ -336,6 +377,8 @@ const scoutCanvas=(()=>{
     });
     const scene=p.scene?.map(([shape,...args])=>({shape,end:args.pop(),coords:args.map(a=>compile(a,names))}));
     const art=svg('svg',{viewBox:'0 0 640 260',role:'img','aria-label':p.title});
+    const dots=scene?.filter(o=>o.shape==='dot');
+    if(dots?.length===1)dots[0].end=0;
     const guides=scene&&motionGuides(p,scene,outputs,art);
     const plot=el('div','canvas-plot'),legend=el('div','canvas-line canvas-key');
     const readout=el('div','canvas-readout');
@@ -359,6 +402,11 @@ const scoutCanvas=(()=>{
     heading.append(tools);root.append(heading);
     const updateGoal=goalView(p,root);
     if(scene)root.append(art);
+    const vectors=p.space?.points.map(row=>row.slice(0,3).map(expr=>compile(expr,names)));
+    const project=p.space && scoutVisuals.spatialView(host,{type:'model',name:p.name,title:p.title,
+      vertices:p.space.points.map(row=>[0,0,0,row[3]]),edges:p.space.edges,faces:p.space.faces,radius:p.space.radius},root);
+    const spatialError=el('small');
+    if(project)root.append(spatialError);
     if(p.plot)root.append(plot);
     const fields=p.inputs.map((f,i)=>{
       const row=el('div','canvas-field'),title=el('div','canvas-line');
@@ -379,14 +427,20 @@ const scoutCanvas=(()=>{
       field.append(input);
       title.append(el('span','',f.label+(f.unit&&!money(f.unit)?' · '+f.unit:'')),field);row.append(title);
       if(!f.options)row.append(range);controls.append(row);
-      return {input,range,update};
+      return {input,range,update,row};
     });
     if(fields.length){
-      if(p.plot && model.hasControls){
+      if(p.plot && model.links.some(link=>link.hasControls)){
+        const all=model.links.every(link=>link.hasControls);
+        const show=visible=>{
+          controls.hidden=all&&!visible;
+          if(!all)fields.forEach((f,i)=>{f.row.hidden=model.links[i].hasControls&&!visible;});
+        };
         const adjust=tool(button('',()=>{
-          controls.hidden=!controls.hidden;adjust.ariaExpanded=String(!controls.hidden);
+          const visible=adjust.ariaExpanded!=='true';
+          show(visible);adjust.ariaExpanded=String(visible);
         }),'Adjust linked inputs','M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0');
-        controls.hidden=true;adjust.ariaExpanded='false';tools.append(adjust);
+        show(false);adjust.ariaExpanded='false';tools.append(adjust);
       }
       root.append(controls);
     }
@@ -436,7 +490,7 @@ const scoutCanvas=(()=>{
     });
     if(animate>=0)tools.append(play);
     function reset(){
-      stop();model.values=p.inputs.map(f=>f.value);
+      stop();p.inputs.forEach((f,i)=>{model.values[i]=f.value;});
       curves.forEach((c,i)=>{derivatives[i].input.value=exprs[i]=c.expr;fns[i]=compile(c.expr,[...names,'x']);});
       error.textContent='';for(const fn of model.paint)fn();
     }
@@ -462,6 +516,13 @@ const scoutCanvas=(()=>{
       });
       updateGoal?.(env,result);
       compare?.(env);
+      if(project){
+        const points=vectors.map(row=>row.map(fn=>fn.at(env)));
+        const valid=points.every(row=>row.every(v=>bounded(v)&&Math.abs(v/p.space.radius)<100));
+        project(valid?points:null);
+        spatialError.hidden=valid;
+        spatialError.textContent=valid?'':'The model is undefined at these settings.';
+      }
       if(!timer)syncReadout();
       if(scene){
         art.replaceChildren();
@@ -506,7 +567,7 @@ const scoutCanvas=(()=>{
         const nice=Number.isFinite(step)&&step>0&&upper>lower&&upper-lower<=6&&Number.isSafeInteger(lower);
         if(nice){low=lower*step;high=upper*step;}
         const intervals=nice?upper-lower:4;
-        const color=i=>tone(i===0?1:i===1?0:i);
+        const color=i=>i===1 && fns.length===2?'var(--soft)':tone(i);
         const py=v=>12+vertical*((high-v)/(high-low));
         function tick(v,compact=false){
           return Number(v.toPrecision(4)).toLocaleString('en-US',{notation:compact||Math.abs(v)>=100000?'compact':Math.abs(v)<0.001&&v!==0?'scientific':'standard',maximumSignificantDigits:4});
@@ -518,7 +579,9 @@ const scoutCanvas=(()=>{
           label(left-9,y+4,(v<0?'−':'')+unit+tick(Math.abs(v),Math.max(high,-low)>=10000)+(yUnit==='%'?'%':''),'end');
         }
         const pxNow=left+span*(chosen-min)/(max-min);
-        const divisions=width<400?2:width<650?4:6;
+        const maxTicks=width<400?2:width<650?4:6;
+        const divisions=Array.from({length:maxTicks-1},(_,i)=>maxTicks-i)
+          .find(d=>Number.isInteger((max-min)/d))||maxTicks;
         for(let i=0;i<=divisions;i++){
           const x=left+i*span/divisions;
           if(!pinned||Math.abs(x-pxNow)>43)label(x,height-26,tick(min+(max-min)*i/divisions));
@@ -598,22 +661,30 @@ const scoutCanvas=(()=>{
     host.scoutCommand=cmd=>{
       if(/^(?:reset|restart) (?:the )?(?:calculator|canvas|controls)$/.test(cmd))return ()=>{reset();return '';};
       if(animate>=0 && /^(?:play|pause) (?:the )?(?:simulation|canvas|animation)$/.test(cmd))return ()=>{if(cmd.startsWith('play')!==!!timer)play.click();return '';};
-      const m=/^(?:(?:please|now|can you|could you|what if (?:we|i)) )*(set|change|make|adjust|increase|decrease|raise|lower|drop|reduce|cut|boost) (?:the |my |our )?(.+?) (to|by|=) (.+?)$/.exec(cmd);
+      cmd=cmd.replace(/^(?:(?:please|now|can you|could you|would you|what if(?: we| i)?)[, ]+)+/,'');
+      const factor=/^(double|triple|halve) (?:the |my |our )?(.+)$/.exec(cmd);
+      const m=factor?[cmd,factor[1],factor[2],'scale','1']:
+        /^(set|change|make|adjust|increase|decrease|raise|lower|drop|reduce|cut|boost|multiply|divide) (?:the |my |our )?(.+?) (to|by|=) (.+?)$/.exec(cmd);
       if(!m)return;
       const [,verb,label,mode,raw]=m;
-      const i=p.inputs.findIndex(f=>[f.label.toLowerCase(),f.id.toLowerCase()].includes(label));
+      const i=p.inputs.findIndex(f=>[f.label.toLowerCase(),f.id.toLowerCase(),f.id.replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase()].includes(label));
       if(i<0)return;
       const f=p.inputs[i],quantity=raw.replace(/^[$€£]/,'').replaceAll(',','').match(/^(-?\d*\.?\d+)(?: (?:dollars?|euros?|units?|percentage points?)|( ?%| percent))?$/);
       if(!f.options && !quantity)return;
-      if(f.options && mode==='by')return;
+      if(f.options && (mode==='by'||factor))return;
       const v=f.options?f.options.findIndex(o=>o.toLowerCase()===raw):Number(quantity[1]);
-      return ()=>{
+      const action=()=>{
         stop();
+        const scale=({double:2,triple:3,halve:.5,multiply:v,divide:1/v})[verb];
         const delta=quantity?.[2]?model.values[i]*v/100:v;
         const direction=/^(decrease|lower|drop|reduce|cut)$/.test(verb)?-1:1;
-        fields[i].update(mode==='by'?Number((model.values[i]+direction*delta).toPrecision(12)):v);
+        if(scale!==undefined && (quantity?.[2]||!Number.isFinite(scale)))return 'Choose a valid multiplier or divisor.';
+        const next=scale!==undefined?model.values[i]*scale:mode==='by'?model.values[i]+direction*delta:v;
+        fields[i].update(Number(next.toPrecision(12)));
         return error.textContent;
       };
+      action.control=model.links[i];
+      return action;
     };
     return ()=>{stop();sizing?.disconnect();model.paint.delete(paint);};
   }
@@ -792,6 +863,106 @@ const scoutCanvas=(()=>{
     host.scoutContext=()=>({entry:p.entry,passed:state.passed,total:p.tests.length});
     host.scoutCommand=cmd=>{if(/^(?:run|rerun) (?:the |these )?(?:code tests|tests|example tests)$/.test(cmd))return ()=>{run.click();return '';};};
   }
+  function csv(rows,name){
+    const escape=s=>typeof s==='number'?String(s):'"'+String(s??'').replace(/^\s*[=+\-@]/,"'$&").replaceAll('"','""')+'"';
+    download(new Blob([rows.map(row=>row.map(escape).join(',')).join('\r\n')],{type:'text/csv'}),name+'.csv');
+  }
+  // A planning surface is local to this answer. Moving or removing a card
+  // cannot mutate a workspace task, calendar event or external integration.
+  function board(root,p,host,state){
+    const history=state.history??=[];
+    state.items??=structuredClone(p.items);
+    const top=el('div','canvas-line board-tools'),summary=el('small'),list=el('div','board-lanes');
+    const undo=button('Undo',()=>{if(history.length){state.items=history.pop();draw();}});
+    top.append(summary,undo,button('Download CSV',()=>csv([['Column','Title','Details'],...state.items.map(x=>[p.lanes[x.lane-1],x.title,x.detail])],'plan')));
+    root.append(top,list);
+    function commit(change){
+      history.push(structuredClone(state.items));
+      if(history.length>25)history.shift();
+      change();draw();
+    }
+    function move(item,lane,before){
+      if(item===before || (!before && item.lane===lane))return;
+      commit(()=>{
+        state.items.splice(state.items.indexOf(item),1);
+        item.lane=lane;
+        state.items.splice(before?state.items.indexOf(before):state.items.length,0,item);
+      });
+    }
+    let dragging;
+    function edit(target,lane,item){
+      draw();
+      const column=list.children[lane-1],form=el('form','board-card');
+      const title=el('input'),detail=el('textarea'),actions=el('div','canvas-line');
+      title.type='text';title.ariaLabel=title.placeholder='Card title';title.maxLength=96;title.required=true;
+      detail.placeholder='Details';detail.ariaLabel='Card details';detail.maxLength=240;
+      title.value=item?.title||'';detail.value=item?.detail||'';
+      const save=el('button','canvas-cta','Save');save.type='submit';
+      actions.append(save,button('Cancel',draw));
+      if(item)actions.append(button('Remove',()=>commit(()=>state.items.splice(state.items.indexOf(item),1))));
+      form.append(title,detail,actions);
+      form.onsubmit=e=>{
+        e.preventDefault();
+        if(!title.value.trim())return title.focus();
+        const next={lane,title:title.value.trim(),detail:detail.value.trim()};
+        commit(()=>item?Object.assign(item,next):state.items.push(next));
+      };
+      form.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();draw();}};
+      if(item)column.children[target].replaceWith(form);
+      else column.append(form);
+      title.focus();
+    }
+    function draw(){
+      dragging=null;list.replaceChildren();undo.disabled=!history.length;
+      summary.textContent=state.items.length+' '+(state.items.length===1?'card':'cards')+' · Local plan';
+      p.lanes.forEach((label,i)=>{
+        const lane=i+1,column=el('section'),head=el('header'),items=state.items.filter(v=>v.lane===lane);
+        const add=button('+',()=>edit(0,lane));
+        add.ariaLabel='Add card to '+label;add.disabled=state.items.length>=80;
+        head.append(el('strong','',label),el('small','',items.length),add);column.append(head);
+        column.ondragover=e=>{if(dragging){e.preventDefault();e.dataTransfer.dropEffect='move';column.classList.add('over');}};
+        column.ondragleave=e=>{if(!column.contains(e.relatedTarget))column.classList.remove('over');};
+        column.ondrop=e=>{
+          e.preventDefault();column.classList.remove('over');
+          if(dragging)move(dragging,lane,e.target.closest('.board-card')?.item);
+        };
+        items.forEach((item,j)=>{
+          const card=el('article','board-card'),title=button(item.title,()=>edit(j+1,lane,item));
+          card.item=item;card.draggable=true;
+          card.ondragstart=e=>{dragging=item;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',item.title);};
+          card.ondragend=()=>{dragging=null;for(const col of list.children)col.classList.remove('over');};
+          title.ariaLabel='Edit '+item.title;
+          card.append(title);
+          if(item.detail)card.append(el('p','',item.detail));
+          card.append(menu('Move '+item.title,p.lanes,i,n=>move(item,n+1)));
+          column.append(card);
+        });
+        list.append(column);
+      });
+    }
+    host.scoutContext=()=>({lanes:p.lanes,items:state.items,local:true});
+    host.scoutCommand=(cmd,spoken=cmd)=>{
+      if(/^undo (?:the )?(?:last )?(?:board edit|card move|board change)$/.test(cmd))
+        return ()=>{undo.click();return '';};
+      const text=cmd.replace(/ on (?:the )?board$/,'');
+      const destinations=p.lanes.flatMap((l,i)=>[' to ',' into '].map(prefix=>({lane:i+1,end:prefix+l.toLowerCase()})))
+        .filter(d=>text.endsWith(d.end)).sort((a,b)=>b.end.length-a.end.length);
+      if(!destinations.length)return;
+      const {lane,end}=destinations[0],body=text.slice(0,-end.length);
+      const add=/^(?:please )?add (?:a )?card (?:called |named )?(.{1,96})$/.exec(body);
+      if(add)return ()=>{
+        if(state.items.length>=80)return 'This board is full.';
+        const title=spoken.slice(body.length-add[1].length,body.length).trim()||add[1];
+        commit(()=>state.items.push({title:title[0].toUpperCase()+title.slice(1),detail:'',lane}));
+        return '';
+      };
+      const m=/^(?:please )?move (?:the )?(?:card )?(.+)$/.exec(body);
+      if(!m)return;
+      const matches=state.items.filter(x=>x.title.toLowerCase()===m[1]);
+      if(matches.length)return ()=>{if(matches.length!==1)return 'Select the matching card on the board.';move(matches[0],lane);return '';};
+    };
+    draw();
+  }
   function explorer(root,p,host,state){
     const pick=el('input'),status=el('small'),tools=el('div','canvas-line'),chart=el('div','canvas-bars');
     pick.type='file';pick.accept='.csv,text/csv';pick.hidden=true;pick.ariaLabel='Local CSV';
@@ -824,8 +995,7 @@ const scoutCanvas=(()=>{
     }
     filter.oninput=()=>{page=0;plot();};
     const exportData=button('Download CSV',()=>{
-      const escape=s=>typeof s==='number'?String(s):'"'+String(s??'').replace(/^\s*[=+\-@]/,"'$&").replaceAll('"','""')+'"';
-      if(state.matrix)download(new Blob([state.matrix.map(r=>r.map(escape).join(',')).join('\r\n')],{type:'text/csv'}),'summary.csv');
+      if(state.matrix)csv(state.matrix,'summary');
     });
     async function read(file,header=false){
       reader?.abort();const task=reader=new AbortController();
@@ -871,13 +1041,30 @@ const scoutCanvas=(()=>{
   }
   // General requests use the same schema regardless of topic or language.
   function requested(s){
+    if(/\b(?:kanban|(?:project|planning|sprint|roadmap|workflow|priorit(?:y|ization)|travel|hiring|production|editorial|story|interactive) board|interactive (?:itinerary|roadmap|tracker|checklist|scorecard|budget|schedule|simulator)|what.if (?:analysis|tool|model)|capacity (?:planner|model)|sensitivity (?:analysis|table)|scenario (?:planner|model|comparison)|break.even (?:analysis|model)|unit economics|adjustable (?:3d|simulation)|drag.and.drop (?:plan|board))\b/i.test(s))return true;
     return /\b(?:interactive canvas|mini[ -]?app|custom tool|interactive tool|working (?:app|demo|prototype)|(?:build|make|create|design|draft) (?:me )?(?:a |an )?(?:web ?site|web ?app|simple app|mock ?site|landing page)|calculator|sliders?|sandbox|playground|adjustable|tweakable|interactive (?:tool|demo|exercise|app|page|model|planner|lesson|prototype|dashboard)|prototype|wireframe|mock[ -]?up|landing page|website preview|practice coding|test cases|coding exercise|code lab|code runner|runnable (?:example|code)|simulate|simulation of|seasonal forecast|backtest|prediction intervals?|data explorer|explore (?:a |my |this )?csv|evidence map|fact.check|claim by claim|storyboard|video editor|narrated video|video with (?:narration|captions)|animate a|motion graphics|video explainer)\b/i.test(s);
   }
   // Offline entry points use locally computed, editable examples. More
   // specific briefs go to the normal model with its source controls.
   function local(input){
     const cmd=input.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/^(?:(?:please|hey scout,?|could you|can you|would you) )+/,'');
-    const open=cmd.replace(/^(?:show|open|start|launch|give|make|create)(?: me)? (?:an? |the )?/,'');
+    const open=cmd.replace(/^(?:show|open|add|start|launch|give|make|build|create)(?: me)? (?:an? |the )?/,'');
+    if(/^(?:empty |blank )?(?:kanban(?: board)?|project board|planning board)$/.test(open))
+      return {type:'board',name:'Board',title:'Project plan',lanes:['To do','In progress','Done']};
+    if(/^(?:team |project )?(?:capacity planner|staffing calculator|workload calculator)$/.test(open))
+      return {type:'canvas',name:'Capacity',title:'Weekly workload · illustrative',inputs:[
+        {id:'team',label:'Team size',value:5,min:1,max:50},{id:'hours',label:'Hours per person',value:32,min:1,max:60},
+        {id:'work',label:'Planned work',unit:'hours',value:120,min:0,max:1200}],
+        outputs:[{id:'total',label:'Available time',expr:'team*hours',unit:'hours'},
+          {label:'Time remaining',expr:'total-work',unit:'hours'},{label:'Utilization',expr:'100*work/total',unit:'%'}],
+        plot:{min:1,max:50,xLabel:'Team size',xInput:'team',yUnit:'hours',curves:[{label:'Capacity',expr:'x*hours'},{label:'Demand',expr:'work'}]}};
+    if(/^(?:project |event |travel |trip )?budget (?:planner|calculator)$/.test(open))
+      return {type:'canvas',name:'Budget',title:'Cost plan · illustrative',inputs:[
+        {id:'budget',label:'Budget',unit:'USD',min:100,max:50000,value:5000,step:50},
+        {id:'cost',label:'Estimated cost',unit:'USD',min:0,max:50000,value:3600,step:50},
+        {id:'buffer',label:'Contingency',min:0,max:100,value:10,unit:'%'}],
+        outputs:[{id:'total',label:'Cost with contingency',expr:'cost*(1+buffer/100)',unit:'USD'},
+          {label:'Remaining budget',expr:'budget-total',unit:'USD'},{label:'Budget used',expr:'100*total/budget',unit:'%'}]};
     if(/^(?:csv (?:data )?explorer|data explorer|explore (?:my |a )?csv)$/.test(open))
       return {type:'explorer',name:'Data',title:'Explore a CSV',columns:['Category','Value']};
     if(/^(?:video editor|storyboard|movie editor)$/.test(open))
@@ -893,5 +1080,22 @@ const scoutCanvas=(()=>{
       return {type:'canvas',name:'Canvas',title:'Explore a function',inputs:[{id:'a',label:'Scale',min:-5,max:5,step:.1,value:1}],
         plot:{xLabel:'x',min:-5,max:5,curves:[{label:'f',expr:'a*x^2'}]}};
   }
-  return {types,requested,local,panel,describe,totals,render,sessions};
+  // Only explicit local saves capture editable fields. Never serialize an
+  // iframe, clipboard, network result, media file, running worker or callback.
+  function edits(p,state){
+    switch(p.type){
+      case 'board':return {items:state.items??p.items};
+      case 'prototype':return {pages:state.pages??p.pages};
+      case 'lab':return {source:state.source??p.source};
+      case 'app':return {source:state.source??p.source,initial:state.now??p.initial};
+      case 'film':{
+        const scenes=state.scenes??p.scenes;
+        if(!scenes.some(s=>s.file))return {scenes};
+        break;
+      }
+      case 'canvas':return {inputs:p.inputs.map((f,i)=>({...f,value:state.model.values[i]})),
+        ...(p.plot?{plot:{...p.plot,curves:p.plot.curves.map((c,i)=>({...c,expr:state.exprs?.[i]??c.expr}))}}:{})};
+    }
+  }
+  return {types,requested,local,panel,describe,totals,render,sessions,edits};
 })();

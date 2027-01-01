@@ -136,3 +136,32 @@ assert.ok(plan('Open bots in split screen',core).notice);
 assert.ok(plan('Open bots in split screen',['Mail']).additive);
 assert.ok(!plan('Open second view in split screen',core)?.additive);
 console.log('PASS',checks-splitStart,'split, task and routing checks across',destinations.length,'destinations');
+
+{
+  const mixed=['Visual 1','Mail','Visual 2','Visual 3'];
+  const visuals=new Map([['Visual 1',{visual:{name:'Break-even',title:'Cost model',type:'canvas'}}],
+    ['Visual 2',{visual:{name:'Code',type:'lab'}}],['Visual 3',{visual:{name:'Plan',type:'board'}}]]);
+  const run=(text,active=mixed,options={})=>plan(text,active,[],mixed,{visuals,...options});
+  const verify=(text,indices,active=mixed,opts)=>assert.deepEqual(run(text,active,opts)?.views,indices.map(i=>mixed[i]),text);
+  for(const verb of ['Dismiss','Close','Take away','Get rid of','Remove','Hide','Drop','Shut down','Stop showing']){
+    for(const [label,i] of [['break even',0],['Cost model',0],['mail',1],['Code',2],['plan',3],['the top right',1],['bottom-left pane',2],['the last one',3]])
+      verify('Hey Scout, can you '+verb+' '+label+' please?',[0,1,2,3].filter(n=>i!==n));
+    verify(verb+' all the screens',[]);
+    verify(verb+' screens 1 and 3',[1,3]);
+  }
+  verify('Keep only the Code and Mail panels',[2,1]);
+  verify('Close everything except the plan and break even',[3,0]);
+  verify('Get rid of all the visualS',[1]);
+  verify('Close the other screens',[2],mixed,{focus:mixed[2]});
+  verify('Take the board off my screen',[0,1,2]);
+  verify('Dismiss this pane',[0,2,3],mixed,{focus:'Mail'});
+  verify('Hide the bottom left',[0,1,2],mixed,{shown:[mixed[1],mixed[2],mixed[3],mixed[0]]});
+  verify('Close bottom right',[0,1],mixed.slice(0,3));
+  verify('Close top right',[0,2],mixed.slice(0,3));
+  verify('Close bottom',[0],mixed.slice(0,2),{stacked:true});
+  verify('Go back to the orb',[]);
+  verify('Restore previous layout',[0,1,2,3],[]);
+  for(const text of ['Never close Code','Do not close Mail','Remove a calendar event','Close the third email','Draft a message saying close Code','Hide the cost of materials','Remove this card','Close screens 1 and 9','Close everything except Physics','Close the right screen'])
+    assert.equal(run(text)?.views,undefined,text);
+  console.log('PASS mixed generated and native layouts, grid positions, named Code, scoped dismissals and negative commands');
+}

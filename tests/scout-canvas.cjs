@@ -65,6 +65,7 @@ for(let period=2;period<=36;period++){
 console.log('PASS 35 seasonalities with exact projections, held-out error, widening prediction ranges and uneven axis refusal');
 
 const surfaces=[...known,
+  {type:'board',lanes:['To do','Done'],items:[{title:'Design',lane:1}]},
   {type:'app',initial:{state:0,heading:'Counter',buttons:['Increment']},source:'function update(n){return {state:n+1,heading:String(n+1)}}'},
   {type:'evidence',claims:[{claim:'Sample',finding:'Check',sources:[1]}]},
   {type:'explorer',columns:['Name','Count']}];
@@ -78,7 +79,24 @@ for(let count=1;count<=4;count++)for(let k=0;k<surfaces.length**count;k++){
   assert.deepEqual(v.restore(JSON.parse(JSON.stringify(v.plan(spec)))),spec);
   combos++;
 }
-console.log('PASS',combos,'ordered combinations of all seven new panel types at 1–4 panes, state initialization, links, persistence and restore');
+console.log('PASS',combos,'ordered combinations of eight panel types at 1–4 panes, state initialization, links, persistence and restore');
+{
+  const a={id:'length',label:'Length',min:1,max:50,value:8},b={id:'height',label:'Height',min:1,max:20,value:10};
+  const mesh={type:'canvas',group:'room',inputs:[a,b],space:{points:[[0,0,0],['length',0,0],[0,'height',1]],radius:30,edges:[[0,1]],faces:[[0,1,2]]}};
+  const panels=v.restore({panels:[mesh,{...mesh,inputs:[b,a]},{...mesh,inputs:[a,{...b,value:5}]}]});
+  const models=canvas.sessions(panels).map(s=>s.model);
+  models[0].values[1]=13;models[1].values[1]=4;
+  assert.deepEqual(models.map(m=>[...m.values]),[[4,13],[13,4],[4,5]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(models[0].values)),[4,13]);
+  for(const bad of [{radius:0},{radius:-1},{edges:[[1,12]]},{faces:[[1,2,2]]},{points:[[0,1,2],['location',1,0]]}])
+    assert(!v.restore({panels:[{...mesh,space:{...mesh.space,...bad}}]}));
+  for(const bad of [{lanes:['To do','TO DO']},{items:[{title:'Lost',lane:4}]},{items:[{title:'',lane:1}]}])
+    assert(!v.restore({panels:[{type:'board',lanes:['One','Two'],...bad}]}));
+  for(const q of ['Create a production board','Make an interactive itinerary','Show unit economics','Build a scenario planner','Make a what-if analysis','Build a capacity planner','Open a blank kanban board'])assert(v.requested(q),q);
+  for(const q of ['Email this planning board to Meg','Delete this production board','Do not show a planning board','Archive an interactive itinerary'])assert(!v.requested(q),q);
+  for(const q of ['Open a blank kanban board','Open a capacity planner','Make me a budget calculator'])assert(v.restore({panels:[canvas.local(q)]}),q);
+  console.log('PASS editable plans, general work routing, partial linked inputs, 3D geometry and invalid payload rejection');
+}
 
 // An older call saved every expression as assistant text, in addition to the plan.
 {
