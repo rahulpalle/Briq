@@ -2073,6 +2073,10 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         {model,reasoningEffort,artifactType,inlineKind:request.inlineKind,steerCount:steerCount || undefined,suiteAgent:!selection,pageRead:!selection && !!scope?.pageSnapshot,accountRead:automatic,businessRead:!selection && scope?.mode==='workspace',workspaceSearch:!selection && Boolean(visible.length||included.size),allowActions,allowRead,allowFileEdit:!selection && fileTargets.size>0,selectionKind:selection?.kind,messages:[...history],context:JSON.stringify(context),connectedApps:[...appSources.keys()],
           ...(readWeb?{agentTools:{apps:(customAgent?(Array.isArray(customAgent.apps)?customAgent.apps:[]):dataConnections).map(app=>app?.id).filter(Boolean),pages}}:{}),images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean)})};
       if(request.submission?.voice)payload.voiceCall=true;
+      // Web search receives only its public query and a fixed format hint,
+      // never the private conversation or workspace context.
+      if(request.submission?.voice?.live && !selection && !artifactType && !digest)
+        payload.callFormat=scoutInline.callFormat(question);
       if(!digest && !selection && !webQuery && !readWeb && (briefing || !allowActions &&
           !artifactType && (!request.inlineKind || request.inlineKind==='answer')))payload.previewText=true;
       let bytes=new Blob([JSON.stringify(payload)]).size;
@@ -2202,7 +2206,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         request.run.steering=false;
         request.run.evidence=false;
       }
-      request.inlineKind=selection?null:scoutInline.intent(question);
+      request.inlineKind=selection?null:request.submission?.voice?.live?scoutInline.callIntent(question):scoutInline.intent(question);
       allowActions=assistantActionsEnabled() && !request.inlineKind;
       artifactType=request.inlineKind?null:assistantArtifactType(question);
       scoutEndCheckpoint(request);
@@ -3340,7 +3344,7 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     else sendQueuedTurn(id,entry,true);
   }
   function preview(host,reply,leave){
-    const body=scoutReplyBody(reply);
+    const body=scoutInline.callText({...reply,text:scoutReplyBody(reply)});
     if(reply.generatedMedia && Array.isArray(reply.attachmentNames))
       scoutAttachmentViews.cards(host,id,reply,reply.attachmentNames);
     if(scoutInline.isData(reply.inlineKind) || /^\s*(?:\x60\x60\x60(?:chart|bar|table)\b|\|.*\|)/m.test(body)){
@@ -3362,19 +3366,7 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     }
     scoutResultReceipts(reply,card=>group.append(card),host,leave);
     if(group.childElementCount)host.append(group);
-    const sources=element('div','','voice-sources'),seen=new Set();
-    for(const cite of Array.isArray(reply.webCitations)?reply.webCitations:[]){
-      let url;
-      try{url=new URL(cite?.url);}catch{continue;}
-      if(!['http:','https:'].includes(url.protocol) || seen.has(url.href))continue;
-      seen.add(url.href);
-      const link=element('a',cite.title || url.hostname);
-      link.href=url.href;
-      link.target='_blank';
-      link.rel='noopener noreferrer';
-      link.title=url.hostname;
-      sources.append(link);
-    }
+    const sources=scoutInline.callSources(reply.webCitations);
     if(sources.childElementCount)host.append(sources);
   }
   function mailAccess(){
@@ -3553,7 +3545,8 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       else if(model==='local')inputError='Reattach '+source.name+' to use its full dataset again.';
     }
   }
-  const inlineKind=!useSelection && !resume && !guided ? scoutInline.intent(prompt):null;
+  const inlineKind=!useSelection && !resume && !guided ?
+    (submission.voice?.live?scoutInline.callIntent(prompt):scoutInline.intent(prompt)):null;
   let artifactType = inlineKind?null:assistantArtifactType(prompt);
   const sampleFinancialDashboard = !inlineKind && model==='local' && !useSelection && !attached.length &&
     /^(?:(?:please|(?:can|could|would) (?:you|u)|help me)\s+)*(?:build|create|make|generate)(?: me)? (?:an? )?(?:(?:entire|full|complete) )?(?:mock|sample|demo) (?:financial|finance) dash?b(?:oa|ao)rd\b/i.test(prompt.replace(/\s+/g,' '));
@@ -4148,9 +4141,13 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     }
     request.signal.throwIfAborted();
     let reply, draft, artifact, actions=localActions;
+    if(submission.voice?.live && standalone && ['chart','bar'].includes(inlineKind)){
+      const plot=scoutInline.replot(prompt,latestReply);
+      if(plot){reply=plot.text;request.webCitations=plot.citations;}
+    }
     // A plain request to plot the whole visible sheet needs no model round
     // trip. Leave filtering, aggregation and explicit file creation to tools.
-    if(submission.voice?.live && chartSource && scoutInline.isData(inlineKind) && !guided && !artifactType &&
+    if(!reply && submission.voice?.live && chartSource && scoutInline.isData(inlineKind) && !guided && !artifactType &&
         /^(?:(?:please|(?:can|could|would) (?:you|u)) )*(?:(?:chart|plot|graph|visuali[sz]e) |(?:show|make|give|draw|create)(?: me)? (?:a )?(?:bar )?(?:chart|graph|table) (?:of|from|for) )(?:(?:this|the|my|that|current) )?(?:spreadsheet|worksheet|sheet|data|this|it)[.!?]*$/i.test(prompt.trim())){
       const [header,...rows]=chartSource.matrix;
       if(inlineKind==='table' || (header?.length>1 && header.length<=9 && rows.length>=2 && rows.length<=100 &&
@@ -4165,6 +4162,10 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       if(result.completed){committed=true;return;}
       if(result.webCitations)request.webCitations=result.webCitations;
       reply=result.text;draft=result.draft;actions=result.actions;artifactType=draft?(result.artifactType || artifactType):null;
+      if(submission.voice?.live && inlineKind && !attached.length && !request.webCitations?.length &&
+          scoutInline.needsMarketSources(prompt) && /\d/.test(reply || '')){
+        reply='I couldn’t verify current market data from a public source. Please try again or provide a dated dataset.';
+      }
     }
     request.signal.throwIfAborted();
     if(!assistantConversation(id))return;

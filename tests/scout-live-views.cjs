@@ -137,8 +137,9 @@ async function test(){
     // is available. The second turn must extend the current layout.
     await openPicker();
     const picker=call.locator('.live-picker');
-    assert.equal(await picker.locator('.live-choice button[aria-pressed=false]').count(),33);
-    assert.equal(await picker.locator('.live-choice svg').count(),33);
+    const choices=await page.evaluate(()=>scoutLiveViews.choices);
+    assert.equal(await picker.locator('.live-choice button[aria-pressed=false]').count(),choices.length);
+    assert.equal(await picker.locator('.live-choice svg').count(),choices.length);
     await picker.getByRole('button',{name:'Add Calendar',exact:true}).click();
     await ready(['Calendar']);
     await openPicker();

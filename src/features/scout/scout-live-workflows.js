@@ -227,7 +227,11 @@ const scoutLiveWorkflows=(()=>{
       controller?.abort();
       controller=null;
     };
-    function reset(){
+    // A full grid leaves new results accessible in chat. Keep the last
+    // result in memory so choosing its view later doesn't repeat the search.
+    const results=new Map();
+    function reset(discard=false){
+      if(discard)results.clear();
       cancel();revision++;last=selection=failed=following=null;overdue=false;
     }
     function interact(name,event){
@@ -656,6 +660,18 @@ const scoutLiveWorkflows=(()=>{
         status(error.userNotice || 'The page changed. Please choose the item again.');
       }).finally(()=>{if(controller===job)controller=null;});
     }
+    async function restore(name){
+      const data=results.get(name),stamp=revision;
+      if(!data || !views.visible(name))return;
+      const valid=()=>stamp===revision && canRead() && !signal.aborted && views.visible(name);
+      const check=()=>{if(!valid())throw Error('View changed');};
+      try{
+        const {frame,doc}=await ready(name,check);
+        if(!valid() || doc.querySelector('.scout-output') || frame.contentWindow.scoutEditorHere?.())return;
+        const shown=await frame.contentWindow.scoutShowOutput?.(data,valid);
+        if(shown && !frame.scoutTemplate && results.get(name)===data)results.delete(name);
+      }catch{} // Leave the native page intact on cancellation.
+    }
     function follow(input,source){
       // A new user turn, manual input or a closed call invalidates this bridge.
       // Page context is resolved again for each turn and workspace scope.
@@ -889,10 +905,20 @@ const scoutLiveWorkflows=(()=>{
           }
           // Display-only answers use the existing safe chat renderer. No
           // workspace file is created from a preview or from reply text.
-          const kind=result.inlineKind || /^\s*\x60{3}(chart|bar|table)\b/m.exec(result.text)?.[1];
-          if(['chart','bar','table'].includes(kind)){
-            const page=kind==='table'?'Sheets':'Charts';
-            if(!pending.has(page))pending.set(page,{inline:{text:result.text,kind,id:result.id,preview}});
+          const inline=scoutInline.callResult(input,result);
+          if(inline){
+            const {page}=inline;
+            // Keep existing files and pending tool results in place. An
+            // unrelated output must never dismiss the source it came from.
+            const free=name=>!pending.has(name) && !views.frame(name)?.contentWindow?.scoutFileContext?.();
+            const target=free(page)?page:['Docs','Sheets','Charts'].find(name=>!views.active.includes(name) && free(name));
+            if(target){
+              const data={inline:{...inline,preview,title:target===inline.title?undefined:inline.title}};
+              if(['Web','Watchlist','Dashboard'].includes(target) || !views.active.includes(target) && views.active.length===4)
+                results.set(target,data);
+              else results.delete(target);
+              pending.set(target,data);
+            }
           }
         }
         for(const item of Array.isArray(result.outputs)?result.outputs:[]){
@@ -929,7 +955,7 @@ const scoutLiveWorkflows=(()=>{
         step:visual(step),committed:visual(committed),flush};
       return following;
     }
-    return {plan,prepare,suggest,execute,interact,cancel,reset,follow,focus,
+    return {plan,prepare,suggest,execute,interact,cancel,reset,restore,follow,focus,
       changed(name){revision++;following=null;failed=null;if(name)last=name;},
       resume(){void following?.flush();}};
   }

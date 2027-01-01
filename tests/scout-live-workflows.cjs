@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 const {spawn}=require('node:child_process');
 const {join}=require('node:path');
-async function test(){
+async function test(exercise){
   const preview=spawn(process.execPath,['tests/scout-live-mail-preview.mjs'],{
     stdio:['ignore','pipe','inherit'],env:{...process.env,PREVIEW_PORT:0}
   });
@@ -96,6 +96,13 @@ async function test(){
         assert.equal(head.height,headers[0].height,head.name);
         assert.ok(head.flush && head.fit,JSON.stringify(head));
       }
+    }
+    if(exercise){
+      await exercise({page,call,type,voice,pane,shot,show,shown,verifyHeaders});
+      assert.equal(page.url(),parent);
+      assert.deepEqual(errors,[]);
+      assert.deepEqual(writes,[]);
+      return;
     }
     const grid=['Mail','Calendar','Bots','Tasks'];
     await page.setViewportSize({width:1280,height:720});
@@ -336,4 +343,5 @@ async function test(){
     throw error;
   }finally{await browser?.close();preview.kill();}
 }
-test().catch(error=>{console.error(error);process.exitCode=1;});
+module.exports=test;
+if(require.main===module)test().catch(error=>{console.error(error);process.exitCode=1;});

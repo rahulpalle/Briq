@@ -411,7 +411,7 @@ window.installScoutVoice=function(logo){
   }
   function answer(c,reply){
     if(c!==active)return
-    const body=(reply.text || '').replace(/\*\*([^*]+)\*\*/g,'$1')
+    const body=scoutInline.callText(reply).replace(/\*\*([^*]+)\*\*/g,'$1')
     const {decision,parked,away}=c.chat.status()
     if(c.outside || c.recording || c.pending || (decision && !parked) || away){
       c.deferred.push(reply)
@@ -438,7 +438,7 @@ window.installScoutVoice=function(logo){
           actions.prepend(back)
           // A receipt can arrive before the saved file loads. Keep its
           // controls available unless the exact results are visible.
-          if(!reply.generatedMedia && !reply.deliveries?.length && !reply.webCitations?.length){
+          if(!reply.generatedMedia && !reply.deliveries?.length){
             outputReady=()=>{
               if(c!==active || !back.isConnected)return
               if(c.live.showing(reply)){
@@ -457,8 +457,8 @@ window.installScoutVoice=function(logo){
     }
     const spoken=body.replace(/\x60\x60\x60[\s\S]*?\x60\x60\x60/g,'')
       .replace(/^\s*\|.*\|\s*$/gm,'').replace(/!?\[([^\]]*)\]\([^)]+\)/g,'$1')
-      .replace(/^#{1,6}\s+/gm,'').replace(/\s+/g,' ').trim() || 'Your result is ready.'
-    listen(c,visual && panel.querySelector('.scout-rich-reply')?'':body)
+      .replace(/^\s*(?:#{1,6}|[-*+])\s+/gm,'').replace(/\s+/g,' ').trim() || 'Your result is ready.'
+    listen(c,visual && panel.querySelector('.scout-rich-reply')?'':reply.webCitations?.length?spoken:body)
     c.last=spoken
     c.live?.rememberMail(spoken)
     c.unheard=spoken

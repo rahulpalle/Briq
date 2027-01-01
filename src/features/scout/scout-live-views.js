@@ -12,7 +12,18 @@ const scoutLiveViews=(()=>{
     Snippets:{view:'Snippets'},PDFs:{view:'PDFs'},Space:{view:'Recent'},Shared:{view:'Shared'},
     Starred:{view:'Starred'},Chats:{view:'Chats'},Home:{splitSearch:''},Trash:{view:'Trash'}
   };
-  const names=Object.keys(pages),limit=4;
+  // Extra destinations are explicit picker / layout choices. Never infer a
+  // page switch from a word like "review" in a normal conversation.
+  const templates={Web:'Search the web for ',Dashboard:'Build a dashboard for ',Watchlist:'Show a stock list with current prices for '};
+  const widgets=['Review','Deadlines','Checklist','Usage'];
+  const extras={
+    Drafts:{view:'Drafts'},Scheduled:{view:'Scheduled'},
+    Companies:{view:'CRM',crmKind:'company'},Deals:{view:'CRM',crmKind:'deal'},
+    Reports:{view:'CRM',crmKind:'reports'},Lists:{view:'CRM',crmKind:'list'},Directory:{view:'CRM',crmKind:'directory'},
+    ...Object.fromEntries(widgets.map(name=>[name,{splitSearch:''}])),
+    Web:{view:'Docs'},Dashboard:{view:'Charts'},Watchlist:{view:'Sheets'}
+  };
+  const names=Object.keys(pages),choices=[...names,...Object.keys(extras)],limit=4;
   const grid=['Mail','Calendar','Bots','Tasks'];
   const aliases={dashboard:'Home',dashboards:'Home',inbox:'Mail',email:'Mail',emails:'Mail',mailbox:'Mail',agenda:'Calendar',schedule:'Calendar',
     contacts:'CRM',people:'CRM',task:'Tasks','to do list':'Tasks','to-do list':'Tasks',documents:'Docs',
@@ -25,7 +36,8 @@ const scoutLiveViews=(()=>{
     database:'Databases',chart:'Charts',slide:'Slides',snippet:'Snippets',pdf:'PDFs',recents:'Space','shared files':'Shared',
     'starred files':'Starred','chat history':'Chats','chat list':'Chats','recent chats':'Chats',
     hub:'Home','home hub':'Home','home dashboard':'Home','c r m':'CRM'};
-  const destinations=new Map([...names.map(name=>[name.toLowerCase(),name]),...Object.entries(aliases)]);
+  const destinations=new Map([...choices.map(name=>[name.toLowerCase(),name]),...Object.entries(aliases),
+    ['workflows','Automations'],['web results','Web'],['stock list','Watchlist'],['result dashboard','Dashboard']]);
   // Only match the names of known sections in questions. Singular nouns
   // like "file", "form" and "agent" are too ambiguous outside navigation.
   const questionPages=names.filter(name=>!['Home','Trash','Shared','Starred','Code','Space','Activity'].includes(name));
@@ -75,6 +87,7 @@ const scoutLiveViews=(()=>{
       if(index!==-1)return active[index];
       if(slot)return active[(Number(slot[1])||numbers.indexOf(slot[1]))-1];
       if(word==='last')return active.at(-1);
+      if(word==='dashboard' && active.includes('Dashboard') && !/\bmy dashboard\b/.test(text))return 'Dashboard';
       return destinations.get(word);
     };
     // A task still needs Scout's answer even when the pages are an exact match.
@@ -82,6 +95,7 @@ const scoutLiveViews=(()=>{
     const list=source=>{
       const parts=source.replace(/[,.;]? (?:and )?then (?:please )?/g,' and ').replace(/, (?:and|plus) /g,',').split(/\s*(?:,|&|\+|\/)\s*| (?:and|plus|with|alongside|next to|beside|as well as|together with|against|versus|vs\.?) /);
       const items=parts.flatMap(p=>{
+        if(label(p))return [label(p)];
         const part=p.replace(/^(?:also |show (?:me )?|open (?:up )?|add |pull up |bring up |check |look at |review |go over |put |display )+/,'').trim();
         const key=label(part);
         // Speech recognition can drop every comma between app names.
@@ -198,7 +212,10 @@ const scoutLiveViews=(()=>{
       Skills:['skill','#e5b670'],Automations:['workflow','#bf9cff'],Triggers:['bell'],
       Code:['code','#80adff'],Simulations:['simulation','#82bfff'],Organizations:['building','#ebb669'],
       Plugins:['plug'],Activity:['activity'],Space:['recent'],Shared:['link'],Starred:['star','#f3c563'],
-      Home:['home','#83b6ff'],Trash:['trash','#ef929c']
+      Home:['home','#83b6ff'],Trash:['trash','#ef929c'],Web:['link','#68b4fa'],Dashboard:['chart','#85b9ff'],
+      Reports:['chart','#85b9ff'],Lists:['folder','#ebb669'],Directory:['people','#7dbaff'],
+      Watchlist:['sheet','#65c993'],Review:['review','#b897ed'],Drafts:['draft','#ef91b8'],Scheduled:['scheduled','#b897ed'],
+      Companies:['building','#ebb669'],Deals:['people','#65c993'],Deadlines:['deadline','#efae84'],Checklist:['form','#79cdb5'],Usage:['chart','#72bfee']
     };
     const [glyph,color]=apps[name] || [];
     const type={PDFs:'PDF',Databases:'Database',Snippets:'Snippet',Chats:'Chat'}[name];
@@ -255,14 +272,30 @@ const scoutLiveViews=(()=>{
     dialog.querySelector('.voice-view').append(panel);
     switcher.setAttribute('aria-expanded','false');
     signal.addEventListener('abort',()=>{switcher.remove();panel.remove();},{once:true});
-    function toggle(open){
+    // Use the mounted reader's own return action. This preserves scroll,
+    // filters and drafts and never navigates the parent tab's history.
+    function returnControl(name){
+      if(!displayed.includes(name) || surface.inert)return;
+      const doc=frames.get(name)?.contentDocument;
+      if(!doc || doc.querySelector('dialog[open]'))return;
+      const controls=doc.querySelectorAll('.comm-mail-surface.drill .comm-back,.conversation-open .slack-header .chat-header-back,.messages-thread:not([hidden]) .messages-thread-header > button:first-child,.scout-output-tools button[aria-label^="Back to "]');
+      return [...controls].find(button=>!button.disabled && button.getClientRects().length);
+    }
+    function back(name){
+      const control=returnControl(name);
+      if(!control)return false;
+      interact(name);
+      control.click();
+      return true;
+    }
+    function toggle(open,replacing){
       panel.hidden=!open;
       switcher.setAttribute('aria-expanded',String(open));
       if(!open)return;
       const title=document.createElement('div');
       title.className='live-picker-title';
       const heading=document.createElement('strong');
-      heading.textContent='Manage views';
+      heading.textContent=replacing?'Replace a view with '+replacing:'Manage views';
       const dismiss=document.createElement('button');
       dismiss.type='button';
       dismiss.ariaLabel='Close Manage views';
@@ -277,9 +310,38 @@ const scoutLiveViews=(()=>{
         button.onclick=()=>{toggle(false);options.focus();change(action);};
         return button;
       };
-      for(const name of [...active,...names.filter(p=>!active.includes(p))]){
+      if(replacing){
+        for(const name of active){
+          const action=row('Replace '+name,{views:active.map(v=>v===name?replacing:v),drop:[name]});
+          action.prepend(viewIcon(name));
+          panel.append(action);
+        }
+        const cancel=row('Cancel',null);
+        cancel.onclick=()=>toggle(true);
+        panel.append(cancel);
+        panel.querySelector(':scope > button').focus({preventScroll:true});
+        return;
+      }
+      const filter=document.createElement('input');
+      filter.type='search';
+      filter.ariaLabel=filter.placeholder='Find a view';
+      filter.oninput=()=>{
+        const term=filter.value.trim().toLowerCase();
+        for(const group of panel.querySelectorAll('.live-choice'))group.hidden=!group.dataset.terms.includes(term);
+        panel.scrollTop=0;
+      };
+      panel.append(filter);
+      for(const name of displayed){
+        if(!returnControl(name))continue;
+        const action=row('Back to '+(name==='Mail'?'email list':name==='Messages'?'conversations':name),null);
+        action.prepend(outlineIcon('previous'));
+        action.onclick=()=>{toggle(false);options.focus();back(name);};
+        panel.append(action);
+      }
+      for(const name of [...active,...choices.filter(p=>!active.includes(p))]){
         const group=document.createElement('div');
         group.className='live-choice';
+        group.dataset.terms=[name.toLowerCase(),...[...destinations].filter(([,v])=>v===name).map(([key])=>key)].join(' ');
         const selected=active.includes(name);
         const action=selected?{views:active.filter(p=>p!==name),drop:[name]}:{views:[...active,name]};
         const main=row(name,selected?{views:[name,...active.filter(p=>p!==name)]}:action);
@@ -289,14 +351,17 @@ const scoutLiveViews=(()=>{
         control.ariaLabel=control.title=(selected?'Remove ':'Add ')+name;
         control.setAttribute('aria-pressed',String(selected));
         control.append(document.createElement('span'));
-        main.disabled=control.disabled=!selected && active.length>=limit;
+        if(!selected && active.length>=limit){
+          main.onclick=control.onclick=()=>toggle(true,name);
+          control.ariaLabel=control.title='Replace a view with '+name;
+        }
         group.append(main,control);
         panel.append(group);
       }
       if(active.length>1)panel.append(row('Only '+active[0],{views:[active[0]]}));
       if(previous.length)panel.append(row('Previous layout',{views:previous}));
       panel.scrollTop=0;
-      panel.querySelector('.live-choice button')?.focus({preventScroll:true});
+      dismiss.focus({preventScroll:true});
     }
 
     switcher.onclick=()=>{
@@ -372,9 +437,11 @@ const scoutLiveViews=(()=>{
       const frame=document.createElement('iframe');
       frame.title=name+' in Scout call';
       frame.dataset.scoutView=name;
-      const params={...pages[name]};
+      if(widgets.includes(name))frame.dataset.scoutWidget=name;
+      if(templates[name])frame.scoutTemplate=templates[name];
+      const params={...(pages[name] || extras[name])};
+      if(name==='Mail' || name==='Drafts')frame.dataset.scoutMail='';
       if(name==='Mail'){
-        frame.dataset.scoutMail='';
         Object.assign(params,{mailFolder:initial?.folder || 'inbox',mailAccount:initial?.provider || '',mailConnection:initial?.connectionId || ''});
       }
       // Install the bridge as soon as the native pane is interactive.
@@ -389,10 +456,12 @@ const scoutLiveViews=(()=>{
         win.scoutToggleFile=()=>toggleFile(name,frame);
         win.scoutFileExpanded?.(expanded?.name===name);
         doc.addEventListener('keydown',e=>{
-          if(e.key==='Escape' && !e.defaultPrevented && expanded?.name===name &&
-              !doc.querySelector('dialog[open],:popover-open')){
+          if(e.key!=='Escape' || e.defaultPrevented || doc.querySelector('dialog[open],:popover-open'))return;
+          if(expanded?.name===name){
             e.preventDefault();
             restoreFile();
+          }else if(!e.target.closest?.('input,textarea,[contenteditable=true],form') && back(name)){
+            e.preventDefault();
           }
         });
         win.synchronousTheme?.follow(window.synchronousTheme.preference,true);
@@ -438,7 +507,7 @@ const scoutLiveViews=(()=>{
     function apply({views,drop=[],notice},initial){
       if(!panel.hidden)toggle(false);
       if(notice)return notice;
-      if(views.length>limit || !views.every(v=>names.includes(v)) || new Set(views).size!==views.length)return capacity;
+      if(views.length>limit || !views.every(v=>choices.includes(v)) || new Set(views).size!==views.length)return capacity;
       if(!views.length){clear(false);return '';}
       // Reject the whole change before evicting anything if it would destroy
       // a dialog or editor. A hidden editor uses one of the four frame slots.
@@ -495,12 +564,12 @@ const scoutLiveViews=(()=>{
       if(!displayed.includes(name)){promoted=name;resize();}
       return displayed.includes(name);
     }
-    return {clear,apply,ensureMail,suspend,resume,reveal,resize,exitFile,restoreFile,
+    return {back,clear,apply,ensureMail,suspend,resume,reveal,resize,exitFile,restoreFile,
       get active(){return active.slice();},get displayed(){return suspended?[]:displayed.slice();},
       get suspended(){return suspended;},frame:name=>frames.get(name),get mail(){return frames.get('Mail');},
       visible:name=>!suspended && displayed.includes(name),get open(){return active.length>0;},
       parse:text=>plan(text,active,recent,previous)};
   }
-  return {plan,create,names:names.slice(),identify:word=>destinations.get(word.toLowerCase()),
-    params:name=>Object.hasOwn(pages,name)?{...pages[name]}:null};
+  return {plan,create,names:names.slice(),choices:choices.slice(),identify:word=>destinations.get(word.toLowerCase()),
+    params:name=>choices.includes(name)?{...(pages[name] || extras[name])}:null};
 })();
