@@ -774,28 +774,63 @@ function mailCompanyProfile(address,name){
   }
   return {brand,initials:words.slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase()};
 }
-// Spread consecutive companies around the color wheel. 137 and 360 are
-// coprime, so all hues are used before the sequence wraps.
-const mailCompanyHues=new Map();
-function mailCompanyHue(name){
-  const key=name.trim().toLowerCase();
-  if(!mailCompanyHues.has(key)){
-    mailCompanyHues.set(key,(216+137*mailCompanyHues.size)%360);
-  }
-  return mailCompanyHues.get(key);
+function mailProfileEmail(address){
+  return address?.trim().match(/(?:^|<)([^<>@\s]+@[\w.-]+)>?$/)?.[1].toLowerCase() || '';
 }
-function mailProfile(address,name){
+
+// Resolve the same directory and personal contacts as Messages without blocking Mail.
+async function mailContactEmails(){
+  const workspace=currentMessagesWorkspace();
+  const session=await collabRequest('session',{workspace});
+  const emails=new Set();
+  if(!session.user)return emails;
+  const id=session.workspace || workspace;
+  const key='briq.messageContacts.'+JSON.stringify([id,session.user]);
+  const people=new Map();
+  try{
+    const directory=await collabRequest('directory',{workspace:id});
+    for(const person of directory.members || [])people.set(person.id,person);
+  }catch{} // Saved contacts still work when the directory is unavailable.
+  for(const person of JSON.parse(workspaceStorage.getItem(key) || '[]')){
+    people.set(person.id,{...people.get(person.id),...person});
+  }
+  for(const person of people.values()){
+    const email=mailProfileEmail(person.email);
+    if(email)emails.add(email);
+  }
+  return emails;
+}
+
+function mailProfileHue(email,name){
+  const host=email.split('@')[1];
+  // Group company delivery subdomains, but keep individual public inboxes distinct.
+  const personal=/^(?:gmail|googlemail|hotmail|outlook|yahoo|icloud|live|protonmail|aol|me|msn)\.com$|^(?:proton\.me|pm\.me)$/;
+  const domain=host?.replace(/^(?:(?:em\d*|mail|email|news|newsletter|marketing|alerts|notifications|updates|info|send)\.)+(?=[^.]+\.)/,'');
+  const key=!domain?name.trim().toLowerCase():personal.test(domain)?email:domain;
+  let hue=0;
+  for(const char of key)hue=(hue*131+char.codePointAt(0))%360;
+  return hue;
+}
+
+function mailProfile(address,name,contacts){
   const company=mailCompanyProfile(address,name);
   const profile=element('span',Array.from(name)[0]?.toUpperCase() || '?','mail-profile');
   profile.setAttribute('aria-hidden','true');
   if(company?.brand){
     profile.textContent='';
     profile.dataset.brand=company.brand;
-  }else if(company){
-    profile.dataset.tone=mailCompanyHue(name);
-    profile.style.setProperty('--company-hue',profile.dataset.tone);
-    profile.textContent=company.initials;
+    return profile;
   }
+  const email=mailProfileEmail(address);
+  profile.dataset.tone=mailProfileHue(email,name);
+  profile.style.setProperty('--company-hue',profile.dataset.tone);
+  if(company)profile.textContent=company.initials;
+  else if(email && contacts)contacts.then(saved=>{
+    if(saved.has(email)){
+      delete profile.dataset.tone;
+      profile.style.removeProperty('--company-hue');
+    }
+  });
   return profile;
 }
 
@@ -1044,6 +1079,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     ? account.provider===provider && (!connection || account.connectionId===connection)
     : mailAccountFilter.size ? mailAccountFilter.has(mailboxKey(account)) : !hiddenMailProviders.has(account.provider)));
 
+  const contacts=sources.length && !directory ? mailContactEmails().catch(()=>new Set()) : null;
   const tools = element('div', '', 'comm-tools');
   const display = element('div', '', 'comm-display');
   const folders = accountSelect('Mail folder', provider ? mailFolders : {...mailFolders, inbox:'All inboxes'}, folder, value => openMailFolder(value, provider));
@@ -1138,7 +1174,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     const head = element('header', '', 'comm-reader-actions');
     const title=element('div','','mail-reader-title');
     title.append(element('h1',item.subject || 'No subject'),mailTimestamp(item));
-    head.append(back,mailProfile(item.from,mailSenderLabel(item)),title);
+    head.append(back,mailProfile(item.from,mailSenderLabel(item),contacts),title);
     const account=sources.find(a=>a.provider===item.provider && (!item.connectionId || a.connectionId===item.connectionId));
     const content = element('section', '', 'mail-detail');
     reader.replaceChildren(head,content);
@@ -1153,7 +1189,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
       onLoaded:root.scoutMailbox?data=>{if(selected===item)currentMail=data;}:null,
       onLimited:root.scoutMailbox?()=>{if(selected===item)limited=true;}:null,
       connectionId:item.connectionId || sources.find(source=>source.provider===item.provider)?.connectionId, folder,
-      toolbar:head,account,
+      toolbar:head,account,contacts,
       onPin(pinned){
         if(folder==='pinned' && !pinned)back.click();
         if(folder==='pinned')load();else draw();
@@ -1400,7 +1436,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
       if (label === sender.firstElementChild) labelObserver.observe(label);
     }
     labelObserver.observe(summary);
-    row.append(sender,summary,mailProfile(address,labelName));
+    row.append(sender,summary,mailProfile(address,labelName,contacts));
     const wrap=element('div','','mail-list-item');
     wrap.append(row);
     const time=mailTimestamp(item);
@@ -2459,25 +2495,20 @@ function mailThreadDate(item){
   return stamp;
 }
 
-function mailThreadAvatar(name){
-  const words=name.trim().split(/\s+/);
-  const initials=(words[0].slice(0,1)+(words.length>1?words.at(-1).slice(0,1):'')).toUpperCase();
-  const avatar=element('span',initials || '?','mail-thread-avatar');
-  avatar.setAttribute('aria-hidden','true');
-  const colors=['#8973c0','#478e83','#517cab','#8262ba','#418b77'];
-  const index=Array.from(name).reduce((n,c)=>n+c.codePointAt(0),0);
-  avatar.style.setProperty('--avatar-color',colors[index%colors.length]);
+function mailThreadAvatar(item,contacts){
+  const avatar=mailProfile(item.from,mailSenderLabel(item),contacts);
+  avatar.classList.add('mail-thread-avatar');
   return avatar;
 }
 
-function mailThreadSummary(item){
+function mailThreadSummary(item,contacts){
   const summary=element('summary');
   const arrow=outlineIcon('chevronDown');
   arrow.classList.add('mail-thread-arrow');
   const name=element('strong',mailSenderLabel(item),'mail-thread-name');
   const snippet=element('span',item.preview || '','mail-thread-preview');
   const stamp=mailThreadDate(item);
-  const avatar=mailThreadAvatar(name.textContent);
+  const avatar=mailThreadAvatar(item,contacts);
   const info=element('span','','mail-thread-info');
   info.append(name,snippet);
   summary.append(avatar,info);
@@ -2495,7 +2526,7 @@ function showMailThread(history,thread,message,account,refresh,options,extra){
   const entries=()=>Array.from(history.children).filter(row=>row.tagName==='DETAILS');
   const current=element('div','','mail-thread-current');
   if(options.toolbar){
-    current.append(mailThreadAvatar(mailSenderLabel(message)),mailAddressHeader(message,account,message),mailThreadDate(message));
+    current.append(mailThreadAvatar(message,options.contacts),mailAddressHeader(message,account,message),mailThreadDate(message));
     history.after(current);
   }
   const expand=button('Expand all',()=>{
@@ -2530,7 +2561,7 @@ function showMailThread(history,thread,message,account,refresh,options,extra){
   const loaders=new Map();
   for(const relative of relatives){
     const detail=element('details');
-    const title=mailThreadSummary(relative);
+    const title=mailThreadSummary(relative,options.contacts);
     const content=element('section','','mail-detail');
     detail.append(title,content);
     loaders.set(detail,()=>readCloudMail(account.provider,relative,refresh,content,{

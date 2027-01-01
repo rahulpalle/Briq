@@ -21,25 +21,25 @@ async function verify(browser,base,colorScheme){
     ['Charles Schwab & Co., Inc.','Charles Schwab'],
     ['Wall Street Oasis via Newsletter','Wall Street Oasis'],
     ['www.ExampleShop.com Weekly','ExampleShop'],
-    ['Steve Jobs','Steve Jobs'],
+    ['Steve Jobs','Steve Jobs','steve@abercrombie.com','S'],
     ['José.com Updates','José'],
     ['léa.müller@example.com','Léa Müller'],
-    ['Jane Doe','Jane Doe'],
+    ['Jane Doe','Jane Doe','jane@work.example',null],
     ['Eric @ Jobright','Eric'],
     ['Jane Doe @ Example Inc.','Jane Doe'],
     ['Shop.computer','Shop.computer'],
     ['Example - Recruiting','Example'],
     ['Zoë García','Zoë García'],
     ['The New York Times','The New York Times'],
-    ['Michael Yan','Michael Yan'],
+    ['Michael Yan','Michael Yan','stranger@gmail.com','M'],
     ['jane.doe@example.com','Jane Doe'],
     ['alerts@stocknews.com','Stocknews'],
     ['Abercrombie & Fitch','Abercrombie & Fitch','Abercrombie@em.abercrombie.com','AF'],
     ['Abercrombie & Fitch','Abercrombie & Fitch','promos@abercrombie.com','AF'],
     ['Maya Chen','Maya Chen','maya.chen@abercrombie.com',null],
-    ['Abercrombie & Fitch','Abercrombie & Fitch','abercrombie@abercrombie.com.example.org',null],
+    ['Abercrombie & Fitch','Abercrombie & Fitch','abercrombie@abercrombie.com.example.org','A'],
     ['Acme & Partners','Acme & Partners','acme@mail.acme.example','AP'],
-    ['Acme & Partners','Acme & Partners','maya@acme.example',null]
+    ['Acme & Partners','Acme & Partners','maya@acme.example','A'],
   ];
   const itemsFor=provider=>examples.map(([name],i)=>{
     const address=examples[i][2] || 'sender'+i+'@example.com';
@@ -63,14 +63,28 @@ async function verify(browser,base,colorScheme){
     const status=Object.fromEntries(providers.map(key=>[key,{connected:true,configured:true,email:key+'@example.test',connectionId:connectionId+key}]));
     return r.fulfill({json:{status,list:{items},message:items.find(item=>item.id===params.get('id')) || items[0]}[action]||{}});
   });
+  await page.addInitScript(()=>{
+    if(window!==top)return;
+    localStorage.setItem('briq.messageContacts.["default","owner"]',JSON.stringify([
+      {id:'maya',email:'Maya.Chen@abercrombie.com'},
+      {id:'brand',email:'abercrombie@em.abercrombie.com'}
+    ]));
+    localStorage.setItem('briq.messageContacts.["other","owner"]',JSON.stringify([{id:'taylor',email:'steve@abercrombie.com'}]));
+  });
+  await page.route('**/api/collab?*',route=>route.fulfill({json:{
+    workspace:'default',user:'owner',members:[{id:'kim',email:'jane@work.example'}],rooms:[],channels:[]
+  }}));
   await page.goto(base+'/mail',{timeout:30000});
   await page.evaluate(mode=>window.synchronousTheme.set(mode),colorScheme);
   const rows=page.locator('.mailbox-row');
   await rows.first().waitFor();
+  const hues=new Set();
   for(const provider of providers)for(const [i,item] of itemsFor(provider).entries()){
     const label=page.locator('.mailbox-row[data-provider="'+provider+'"][data-id="'+item.id+'"] .mail-sender-name');
     if(examples[i][2]){
       const avatar=page.locator('.mailbox-row[data-provider="'+provider+'"][data-id="'+item.id+'"] .mail-profile');
+      if(examples[i][3]===null)await avatar.and(page.locator(':not([data-tone])')).waitFor({state:'attached'});
+      if(examples[i][2].endsWith('abercrombie.com') && examples[i][3])hues.add(await avatar.getAttribute('data-tone'));
       assert.equal(await avatar.evaluate(el=>el.hasAttribute('data-tone')?el.textContent:null),examples[i][3],item.from);
       assert.equal(await avatar.getAttribute('data-brand'),null);
     }
@@ -78,6 +92,7 @@ async function verify(browser,base,colorScheme){
     else assert.equal(await label.innerText(),examples[i][1]);
     assert.ok((await label.getAttribute('title')).includes(item.from));
   }
+  assert.equal(hues.size,1,'Company and delivery subdomains should share a hue');
   await page.setViewportSize({width:716,height:850});
   const long=page.locator('.mailbox-row[data-provider="gmail"][data-id="sample3"] .mail-sender-name');
   await long.scrollIntoViewIfNeeded();

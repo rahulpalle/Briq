@@ -1044,10 +1044,8 @@ html[data-theme="light"] .mail-files button.mail-file-open{box-shadow:0 2px 12px
 .mail-thread-history summary::-webkit-details-marker{display:none}
 .mail-thread-arrow{width:14px;height:14px;flex:none}
 details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
-.mail-thread-avatar{
-  display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;
-  background:color-mix(in srgb,var(--avatar-color) 25%,transparent);
-  color:color-mix(in srgb,var(--avatar-color) 48%,var(--text));font-size:12px;font-weight:600
+.mail-profile.mail-thread-avatar{
+  position:static;translate:none;flex:none;width:34px;height:34px;font-size:12px;font-weight:600
 }
 .mail-thread-info{flex:1;min-width:0}
 .mail-thread-name,.mail-thread-preview{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1067,7 +1065,7 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 @container communication (max-width:480px){
   .mail-thread-history summary,.mail-thread-current{gap:6px;padding-inline:4px}
   .mail-thread-history .mail-detail{padding-inline-start:0}
-  .mail-thread-avatar{width:28px;height:28px;font-size:11px}
+  .mail-profile.mail-thread-avatar{width:28px;height:28px;font-size:11px}
 }
 @media (hover:hover) and (pointer:fine){
   .mail-thread-history summary:not(:hover,:focus-visible)>.mail-thread-arrow{opacity:0}
