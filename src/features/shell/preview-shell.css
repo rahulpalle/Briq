@@ -2664,7 +2664,13 @@ body.workspace-shell .workspace-page-header>.topbar:has(#file-path:not([hidden])
   body.workspace-shell .message-contact-identity>.comm-avatar{grid-area:1/1/3/2}
   body.workspace-shell .message-contact-identity>h2{grid-area:1/2}
   body.workspace-shell .message-contact-identity>.message-contact-status{grid-area:2/2;min-width:0;font-size:var(--detail-secondary);line-height:14px}
-  body.workspace-shell .message-contact-actions>.message-contact-new{height:32px;min-height:32px}
+  body.workspace-shell .message-contact-actions>.message-contact-new{
+    width:32px;height:32px;min-height:32px;padding:0;
+  }
+  body.workspace-shell .message-contact-actions>.message-contact-new>:not(:first-child){display:none}
+  body.workspace-shell :is(.message-contact-actions>.library-button,.meeting-reader-header>button,
+    .meeting-reader-header .meeting-roster-toggle,.meeting-reader-header .meeting-chips button,
+    .meeting-reader-header h2 button){border-radius:999px}
 
 }
 body.workspace-shell .meeting-reader-header>time{white-space:nowrap}

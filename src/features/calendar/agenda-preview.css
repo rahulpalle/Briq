@@ -710,3 +710,20 @@ html[data-theme='light'] :is(.meeting-entry-title:has(>.meeting-length[data-live
   top:50%;translate:0 -50%;width:28px;height:28px;color:var(--muted);
 }
 .meeting-provider-icon>:is(img,svg){width:20px;height:20px;object-fit:contain}
+.meeting-reader-header>.meeting-provider-icon{
+  display:grid;place-items:center;flex:none;width:var(--detail-face);height:var(--detail-face);
+}
+.meeting-reader-header>.meeting-provider-icon>:is(img,svg){width:80%;height:80%}
+@container workspace-page (max-width:430px){
+  .reading-meeting>.meeting-reader-header{flex-wrap:wrap;row-gap:4px}
+  /* Keep the arrow, provider, editable title and menu on the first line. */
+  .meeting-reader-header>h2{flex:1 1 calc(100% - 120px)}
+  .meeting-reader-header>:is(.meeting-roster-anchor,.meeting-length,time,.meeting-chips){order:1}
+  .meeting-reader-header>.meeting-roster-anchor{margin-inline-start:74px}
+  .meeting-reader-header>.meeting-chips{order:2;max-width:100%}
+  .meeting-reader-header :is(.meeting-count,.meeting-length){gap:3px}
+  .meeting-reader-header .meeting-roster-toggle{margin:-4px;padding:4px}
+}
+@container workspace-page (max-width:300px){
+  .meeting-reader-header>.meeting-roster-anchor{margin-inline-start:40px}
+}

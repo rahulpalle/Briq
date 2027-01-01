@@ -2196,7 +2196,7 @@ function renderMeetings(host) {
       };
       title.append(input);
     }
-    detailHeader.replaceChildren(back,title,
+    detailHeader.replaceChildren(back,meetingProviderIcon(record),title,
       ...[...row.querySelectorAll(':scope > .meeting-description ~ *')].map(node=>node.cloneNode(true)),...rowActions(record,true));
     body.append(inspector);
     if(explicit){
