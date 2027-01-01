@@ -919,7 +919,8 @@ function alignFileName(){
   const frameLeft=frame?.getBoundingClientRect().left || 0;
   const pane=host.document.body.classList.contains('tab-body-split')?
     host.document.querySelector('.split-pane-nav[data-side="'+(frame?.dataset.side || (host.document.body.classList.contains('native-body-right')?'right':'left'))+'"] .pane-step'):null;
-  const navBack=pane || host.document.querySelector('.global-tab-bar .home-tab-navigation > button');
+  const toggle=host.document.querySelector('.global-tab-bar>.preview-sections');
+  const navBack=pane || (toggle?.offsetWidth?toggle:host.document.querySelector('.global-tab-bar .home-tab-navigation > button'));
   if(back && navBack?.offsetWidth){
     const nav=navBack.getBoundingClientRect();
     const left=nav.left+(nav.width-back.offsetWidth)/2-path.getBoundingClientRect().left-frameLeft;
@@ -952,6 +953,24 @@ function alignTaskPage(){
 }
 window.alignTaskPage=alignTaskPage;
 
+// Read the first visible navigation control without resizing or moving the tab strip.
+function alignDetailArrows(){
+  const frame=window.name==='briq-split-tab'?window.frameElement:null;
+  const doc=frame?.ownerDocument || document;
+  const nav=doc.querySelector('.global-tab-bar .home-tab-navigation button');
+  const toggle=doc.querySelector('.global-tab-bar>.preview-sections');
+  const main=document.querySelector('main');
+  if(!nav || !main)return;
+  const observer=new ResizeObserver(()=>{
+    const box=(toggle?.offsetWidth?toggle:nav).getBoundingClientRect();
+    const start=box.left+box.width/2-(frame?.getBoundingClientRect().left || 0)-main.getBoundingClientRect().left-16;
+    if(box.width && start>=0 && start<80)main.style.setProperty('--detail-back-start',start+'px');
+    else main.style.removeProperty('--detail-back-start');
+  });
+  for(const el of [main,nav,toggle])if(el)observer.observe(el);
+  if(frame)window.addEventListener('pagehide',()=>observer.disconnect(),{once:true});
+}
+requestAnimationFrame(alignDetailArrows);
 const nameObserver=new ResizeObserver(alignFileName);
 nameObserver.observe($('file-path'));
 function updateTabNavigation(){

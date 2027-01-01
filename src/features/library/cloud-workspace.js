@@ -747,16 +747,24 @@ function mailAddressBrand(address){
     domain=domain.slice(domain.indexOf('.')+1);
   }
 }
-function mailCompanyInitials(address,name){
+function mailCompanyProfile(address,name){
   const mailbox=address?.trim().match(/(?:^|<)([^<>@\s]+)@([\w.-]+)>?$/i);
   if(!mailbox)return;
   const [,local,host]=mailbox;
   const words=name.replace(/@.*$/,'').match(/[\p{L}\p{N}]+/gu);
   if(!words || /^(gmail|outlook|hotmail|icloud|yahoo|live|protonmail)\.com$/i.test(host))return;
   const key=words.join('').toLowerCase();
-  const automated=/^(no[._-]?reply|alerts?|news(letter)?|updates?|notifications?|marketing|offers?|deals|orders?|rewards|support|info|sales|billing|team|hello|contact|promotions|receipts?)([.+_-]|$)/i.test(local);
-  if(!automated && !host.toLowerCase().split('.').some(part=>part.replaceAll('-','')===key))return;
-  return words.slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase();
+  const brand=mailAddressBrand(address);
+  const shared=/^(no[._-]?reply|alerts?|news(letter)?|updates?|notifications?|marketing|offers?|deals|orders?|rewards|support|info|sales|billing|team|hello|contact|promotions|receipts?|dispatch|digest|invitations?|inmail|messages-noreply|jobs?-noreply)([.+_-]|$)/i.test(local);
+  const organization=host.toLowerCase().split('.').some(part=>part.replaceAll('-','')===key) ||
+    (brand && (key.startsWith(brand) || mailBrandNames.get(name.toLowerCase())===brand));
+  // A work domain alone does not make an employee a corporate mailbox.
+  if(!shared && !organization){
+    const user=local.split('+')[0].replace(/[._-]/g,'').toLowerCase();
+    if(user===key || user===words[0].toLowerCase() ||
+      !/\b(newsletter|digest|weekly|bulletin|alerts|rewards|notifications|updates)\b/i.test(name))return;
+  }
+  return {brand,initials:words.slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase()};
 }
 // Spread consecutive companies around the color wheel. 137 and 360 are
 // coprime, so all hues are used before the sequence wraps.
@@ -769,17 +777,16 @@ function mailCompanyHue(name){
   return mailCompanyHues.get(key);
 }
 function mailProfile(address,name){
-  const brand=mailAddressBrand(address) || mailBrandNames.get(name.toLowerCase());
-  const profile=element('span',brand ? '' : Array.from(name)[0]?.toUpperCase() || '?','mail-profile');
+  const company=mailCompanyProfile(address,name);
+  const profile=element('span',Array.from(name)[0]?.toUpperCase() || '?','mail-profile');
   profile.setAttribute('aria-hidden','true');
-  if(brand)profile.dataset.brand=brand;
-  else{
-    const initials=mailCompanyInitials(address,name);
-    if(initials){
-      profile.dataset.tone=mailCompanyHue(name);
-      profile.style.setProperty('--company-hue',profile.dataset.tone);
-      profile.textContent=initials;
-    }
+  if(company?.brand){
+    profile.textContent='';
+    profile.dataset.brand=company.brand;
+  }else if(company){
+    profile.dataset.tone=mailCompanyHue(name);
+    profile.style.setProperty('--company-hue',profile.dataset.tone);
+    profile.textContent=company.initials;
   }
   return profile;
 }
@@ -1112,7 +1119,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
       row.setAttribute('aria-pressed', String(row.dataset.id === item.id && row.dataset.provider === item.provider && (row.dataset.connection || '') === (item.connectionId || '')));
     }
     split.classList.add('drill');
-    const back = ribbonTool('Back to messages', 'previous', () => {
+    const back = ribbonTool('Back to messages', 'back', () => {
       selectedMailMessage=null;workspaceNavigation.changed();
       resetReader();draw(false,inboxScrollTop);
       if(refreshOnBack){refreshOnBack=false;void load();}
@@ -1121,7 +1128,9 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     });
     back.classList.add('comm-back');
     const head = element('header', '', 'comm-reader-actions');
-    head.append(back,element('h1',item.subject || 'No subject'));
+    const title=element('div','','mail-reader-title');
+    title.append(element('h1',item.subject || 'No subject'),mailTimestamp(item));
+    head.append(back,mailProfile(item.from,mailSenderLabel(item)),title);
     const account=sources.find(a=>a.provider===item.provider && (!item.connectionId || a.connectionId===item.connectionId));
     const content = element('section', '', 'mail-detail');
     reader.replaceChildren(head,content);
@@ -1279,6 +1288,17 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
   let stride=0,gap=0,start=0,end=0,measuredRow;
   const dateText=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
   const timeText=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
+  function mailTimestamp(item){
+    const time = element('time');
+    if (item.date && Number.isFinite(Date.parse(item.date))) {
+      const date = new Date(item.date);
+      time.dateTime = date.toISOString();
+      time.title = date.toLocaleString();
+      time.append(element('span', date.toDateString() === new Date().toDateString()
+        ? timeText.format(date) : dateText.format(date)));
+    }
+    return time;
+  }
   const rowSize=new ResizeObserver(([entry])=>{
     if(!entry.target.isConnected || !entry.borderBoxSize[0]?.blockSize || list.classList.contains('record-grid'))return;
     if(!stride)gap=parseFloat(getComputedStyle(list).rowGap)||0;
@@ -1375,14 +1395,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
     row.append(sender,summary,mailProfile(address,labelName));
     const wrap=element('div','','mail-list-item');
     wrap.append(row);
-    const time = element('time');
-    if (item.date && Number.isFinite(Date.parse(item.date))) {
-      const date = new Date(item.date);
-      time.dateTime = date.toISOString();
-      time.title = date.toLocaleString();
-      time.append(element('span', date.toDateString() === new Date().toDateString()
-        ? timeText.format(date) : dateText.format(date)));
-    }
+    const time=mailTimestamp(item);
     if (folder === 'drafts') {
       const options=[['Open',()=>openMessage(item)]];
       if(item.record) options.push(['Create linked task',()=>sourceTaskDialog({kind:'record',id:item.record.id,name:item.subject||'Untitled draft'})]);
@@ -1705,10 +1718,10 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
   if(tag){
     const back=button('',()=>openMailFolder('tags',provider),'mail-tag-back');
     back.ariaLabel='Back to tags';
-    back.append(outlineIcon('previous'));
+    back.append(outlineIcon('back'));
     const label=element('span',tag,'mail-tag-label');
     showMailTagColor(label,tag);
-    locations.append(back,label);
+    locations.prepend(back);locations.append(label);
   }
   tools.append(create.trigger,create.panel,pageSearchToggle(search),more,menu);
   header.append(locations,accountMenu.panel,tools);
