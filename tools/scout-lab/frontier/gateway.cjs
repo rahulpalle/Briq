@@ -25,10 +25,13 @@ async function gateway(limit,floor,{timeout=65000,extended=false}={}){
   }
   // For short, single direct requests only. The catalog checks above cap
   // a 2,000-token prompt plus 384 completion tokens below five cents.
-  async function availableDirect(model,input){
-    price(model);
+  async function availableDirect(model,input,byRate=false){
+    const rate=price(model);
     assert(models.includes(model)&&Buffer.byteLength(input)<550);
-    return used+.05<=limit && (await balance())>=reserve+.05;
+    // For matched sets, reserve the same token bounds using this model's
+    // actual catalog rates, rounded up with a buffer to the next cent.
+    const hold=byRate&&!extended?Math.ceil((2000*rate.input+384*rate.output+.001)*100)/100:.05;
+    return used+hold<=limit && (await balance())>=reserve+hold;
   }
   async function answer(record,input){
     const {mode,model}=record;

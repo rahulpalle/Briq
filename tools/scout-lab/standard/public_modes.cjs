@@ -7,7 +7,12 @@ async function run(dir,name,output=name,streams='chat,call,meeting',select=()=>t
   const read=key=>JSON.parse(fs.readFileSync(path.join(dir,key+'.json'))).rows;
   const bank=read(name),modes=streams.split(',');
   const profile=process.env.SCOUT_LOCAL_PROFILE;
-  assert.equal(profile,'qwen35-9b-q6');
+  // The candidate has one inference slot. Isolate its answers from baseline
+  // grading and run one channel at a time against the same input manifest.
+  if(profile==='qwen36-27b-q3'){
+    assert.equal(output,name+'-27b','Choose a separate candidate log');
+    assert.equal(modes.length,1,'Use one channel with the candidate');
+  }else assert.equal(profile,'qwen35-9b-q6');
   assert(bank.length===new Set(bank.map(r=>r.id)).size);
   assert(modes.every(m=>['chat','call','meeting','spoken'].includes(m)));
   const {localMeetingAnswer}=await import('../../../server/meetings/scout-room.mjs');

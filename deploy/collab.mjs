@@ -1,3 +1,4 @@
+import {mediaService} from '../server/scout/scout-media.mjs';
 import {scoutVoice} from '../server/scout/scout-voice.mjs';
 import {waitUntil} from '@vercel/functions';
 import {createSimulationJobs} from './simulation-jobs.mjs';
@@ -1100,6 +1101,10 @@ export function createCollabApi(store=blobStore, options={}){
           await auth.meter('scout-'+sha(user),40);
           await auth.meter('scout-global',400);
         }
+        if(path==='/api/assistant/media'){
+          res.setHeader('Cache-Control','no-store');
+          return await scoutMedia(req,res,(status,value)=>{res.statusCode=status;json(res,value);});
+        }
         req.workspaceAccount=user;
         req.scoutJobStore=auth;
         req.scoutAccountUsage=scoutAccountUsage(auth,user);
@@ -1330,7 +1335,11 @@ export function createCollabApi(store=blobStore, options={}){
   return {handler,session:(req)=>session(req,localAuth),auth:localAuth,agentSchedules};
 }
 
+// Only enable reviewed media when a dedicated generation key is configured.
+const scoutMedia=mediaService(process.env.SCOUT_MEDIA_GEMINI_KEY);
 const scoutRoutes=new Map([
+  ['scout-media-status',['GET','/api/assistant/media']],
+  ['scout-media',['POST','/api/assistant/media']],
   ['scout-voice',['POST','/api/assistant/voice']],
   ['scout-jobs',['POST','/api/assistant/jobs']],
   ['scout-job',['GET','/api/assistant/job']],

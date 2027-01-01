@@ -145,8 +145,9 @@ const scoutMedia=(()=>{
     const {signal}=request;
     const kind=s.video?'video':'image';
     if(s.video && s.seconds && (s.seconds<3 || s.seconds>15))throw Error('Choose a video length between 3 and 15 seconds.');
-    const endpoint='/api/assistant/media';
-    if(workspaceStaticPreview || !workspaceHasServer || !await fetch(endpoint,{signal,cache:'no-store'})
+    const endpoint=scoutEndpoint('media');
+    const availability=workspaceStaticPreview?scoutEndpoint('media-status'):endpoint;
+    if(!workspaceHasProviderAPI || (workspaceStaticPreview && !request.submission?.voice?.live) || !await fetch(availability,{signal,cache:'no-store'})
         .then(r=>r.ok && r.json()).then(info=>info?.available===true))
       throw Error('Realistic media generation is unavailable here. I can make an illustration or an animated title card locally.');
     await scoutApprove(request,'Send this prompt to Google Gemini to generate a '+kind+'? Provider charges may apply.\n\n'+s.prompt,'Generate '+kind);

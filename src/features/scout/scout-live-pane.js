@@ -6,6 +6,7 @@ window.scoutDataChanged=change=>{
     const host=window.frameElement?.hasAttribute('data-scout-view')?parent:window;
     const panes=host.document.querySelectorAll('#scout-voice iframe[data-scout-view]');
     if(!panes.length)return;
+    if(change.app==='Sheets')Array.from(panes).find(f=>f.scoutRefreshSeries)?.scoutRefreshSeries();
     if(host===window)workspaceDashboard.refresh(change.app);
     for(const target of [host,...Array.from(panes,f=>f.contentWindow)]){
       if(!target || target===window)continue;
@@ -25,6 +26,7 @@ window.addEventListener('scout-data-changed',({detail})=>{
     if(view==='Scheduled' && !document.querySelector('dialog[open]'))render();
   }
   if(app==='Mail')document.querySelector('.comm-connected-mail')?.dispatchEvent(new CustomEvent('scout-mail-refresh',{detail}));
+  if(app==='Sheets')window.frameElement?.scoutRefreshSeries?.();
   if(app==='Sheets' && window.frameElement?.dataset.scoutView==='Charts'){
     scoutSyncFiles();
     document.querySelector('.report-editor,.scout-output-inline')?.dispatchEvent(new Event('scout-sheet-updated'));
@@ -38,11 +40,12 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
   window.installScoutPane=function(name){
     if(document.body.classList.contains('scout-pane'))return;
     document.body.classList.add('scout-pane');
+    const {scoutTemplate,dataset:{scoutWidget}}=window.frameElement;
     // Consume the new store snapshot without remounting unrelated editors
     // on every saved call transcript. Keep native filters and selection.
     window.scoutPaneStorage=(key,previous)=>{
       const records=key===recordsKey;
-      if(name==='Home' && document.querySelector('.workspace-hub')){
+      if((name==='Home' || scoutWidget) && document.querySelector('.workspace-hub')){
         workspaceDashboard.refresh(records?'Calendar':'Files');
         return true;
       }
@@ -64,6 +67,7 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
         return true;
       }
       if(records)return view!=='Meetings' && view!=='Scheduled';
+      window.frameElement?.scoutRefreshSeries?.();
       window.scoutRefreshPreview?.();
       if(name==='Charts' && scoutEditorHere()?.type==='Chart'){
         const report=scoutEditorHere().readFile().content;
@@ -76,10 +80,10 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
       const content=items=>items.filter(f=>!f.assistantChat);
       return JSON.stringify(content(previous))===JSON.stringify(content(files));
     };
-    if(name==='Mail')document.body.classList.add('scout-mail-surface');
+    if(name==='Mail' || name==='Drafts')document.body.classList.add('scout-mail-surface');
     // /home normally mounts through the tab launcher after account startup.
     // Call frames skip the launcher. /chats uses its own library route.
-    if(name==='Home' && workspaceRoute.paramsFromLocation(location).has('splitSearch')){
+    if((name==='Home' || scoutWidget) && workspaceRoute.paramsFromLocation(location).has('splitSearch')){
       document.body.classList.add('scout-hub-loading');
       document.addEventListener('DOMContentLoaded',async()=>{
         await window.workspaceShellReady;
@@ -148,7 +152,7 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
       const cal=header.matches('.calendar-workbar');
       const crm=header.matches('.crm-toolbar');
       const select=header.querySelector('select[aria-label="CRM collection"],select[aria-label="Calendar view"],select[aria-label="Show tasks"],select[aria-label="Mail folder"]');
-      const title=node('div','pane-name',name);
+      const title=node('div','pane-name',crm && name!=='Calls'?'CRM':mail?'Mail':name);
       const loc=node('div','pane-location');
       if(select){
         const label=node('span');
@@ -183,7 +187,7 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
       }
       if(cal)glyph(header.querySelector('.calendar-controls button'),'calendar','Today');
       if(crm)person(header);
-      if(header.matches('.hub-head'))glyph(header.querySelector('.hub-customize'),'sliders','Customize');
+      if(!scoutWidget && header.matches('.hub-head'))glyph(header.querySelector('.hub-customize'),'sliders','Customize');
       header.classList.add('pane-head');
       header.prepend(title,loc);
       for(const button of header.querySelectorAll('button[aria-label]')){
@@ -194,14 +198,31 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
     // Some pages already have a title and toolbar. Keep those controls in
     // place. File lists normally get their title from the hidden workspace tab.
     const nativeStrips='.messages-toolbar:not(.mail-toolbar),.tool-page > .tool-header,.bot-heading,.task-inspector-heading,#plugin-catalog:not([hidden]) > .catalog-toolbar,.activity-page > .inbox-title';
-    const fallbackNames=['Notes','Docs','Sheets','Slides','Files','Forms','Drawings','Charts','Databases',
+    const fallbackNames=['Scheduled','Notes','Docs','Sheets','Slides','Files','Forms','Drawings','Charts','Databases',
       'Snippets','PDFs','Space','Shared','Starred','Chats','Trash'];
-    if(fallbackNames.includes(name) || name==='Plugins'){
+    if(fallbackNames.includes(name) || name==='Plugins' || scoutTemplate){
       const strip=node('header','pane-head pane-fallback');
       strip.hidden=name==='Plugins';
       strip.append(node('div','pane-name',name));
       document.querySelector('body > main')?.prepend(strip);
       installCallFiles(name,strip);
+      if(scoutTemplate){
+        // Use the call's existing input, access scope and approval flow.
+        // Opening the picker never sends a search or overwrites typed text.
+        document.body.classList.add('scout-result-pane');
+        const start=node('section','scout-result-start');
+        const ask=button(window.frameElement.scoutDismiss?'Ask for a visual':name==='Web'?'Search the web':name==='Dashboard'?'Build a dashboard':'Choose stocks',()=>{
+          const call=window.frameElement?.closest('#scout-voice');
+          if(!call?.open)return;
+          const form=call.querySelector('footer form');
+          if(form.hidden)call.querySelector('.voice-key').click();
+          const input=form.querySelector('input');
+          if(!input.value)input.value=scoutTemplate;
+          input.focus();
+        });
+        start.append(ask);
+        document.body.append(start);
+      }
     }
     // Read each rendered day's key, including for occurrences spanning midnight.
     // The native time, accessible label and event link stay in the calendar.
@@ -279,7 +300,7 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
       });
       size.observe(document.documentElement);
     }
-    if(!['Mail','CRM','Calendar','Tasks','Meetings','Bots'].includes(name)){
+    if(!['Mail','Drafts','CRM','Companies','Deals','Reports','Lists','Directory','Calendar','Tasks','Meetings','Bots'].includes(name)){
       // Other libraries retain their own toolbar and native view picker.
       document.body.classList.add('pane-library');
     }
@@ -292,7 +313,10 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
 
 // Keep saved files inside their own same-origin call pane. The workbook
 // inspector never registers a second editing session or saves a preview.
-function installCallFiles(name,strip){
+function installCallFiles(name,strip,realm=globalThis){
+  const window=realm,document=realm.document;
+  const visualOnly=!!window.frameElement?.scoutDismiss;
+  const currentEditor=()=>visualOnly?null:scoutEditorHere();
   let output,refreshTimer,sequence=0;
   // Storage changes also arrive for every new chat turn. Refresh a
   // read-only preview only if its own saved file changed. Let the call's
@@ -330,6 +354,7 @@ function installCallFiles(name,strip){
     sequence++;
     clearTimeout(refreshTimer);
     output?.scoutGridSize?.disconnect();
+    output?.disposeVisual?.();
     output?.remove();
     output=null;
     strip.querySelector('.scout-output-tools')?.remove();
@@ -359,7 +384,7 @@ function installCallFiles(name,strip){
   }
   if(name==='Files' || name==='Space'){
     document.addEventListener('workspace-page-navigated',()=>{
-      if(!output && !scoutEditorHere())showLibrary();
+      if(!output && !currentEditor())showLibrary();
     });
     window.scoutOpenContainer=async(id,title,valid)=>{
       const ticket=++sequence;
@@ -396,24 +421,28 @@ function installCallFiles(name,strip){
     };
   }
   function safeToSwitch(){
-    const editor=scoutEditorHere();
+    const editor=currentEditor();
     return !document.querySelector('dialog[open]') && !editor?.dirty?.() && !editor?.busy?.() && !editor?.isNew?.();
   }
   window.scoutFileContext=()=>{
-    const id=scoutEditorHere()?.routeFile?.id || output?.dataset.fileId;
+    const id=currentEditor()?.routeFile?.id || output?.dataset.fileId;
     if(id && scoutStoredFile(id))return {id,worksheet:output?.dataset.sheet,cell:output?.dataset.cell};
   };
+  // Dedicated visual frames only render the already validated turn. They
+  // never need the file library or a provider connection to become ready.
+  if(visualOnly)window.scoutClearVisual=close;
   window.scoutShowOutput=async(data,valid)=>{
     const ticket=++sequence;
-    await window.workspaceShellReady;
+    if(visualOnly && !data.visual)return;
+    if(!visualOnly)await window.workspaceShellReady;
     // A linked report refresh uses normal autosave. Give it time to finish
     // before switching reports, without saving or discarding user changes.
-    const current=scoutEditorHere();
+    const current=currentEditor();
     if(current?.type==='Chart' && !current.isNew() && autosaveEnabled()){
       const until=Date.now()+autosaveDelay+750;
       while(current.dirty() && Date.now()<until){
         await new Promise(resolve=>setTimeout(resolve,100));
-        if(ticket!==sequence || !valid() || current!==scoutEditorHere() || !autosaveEnabled())return;
+        if(ticket!==sequence || !valid() || current!==currentEditor() || !autosaveEnabled())return;
       }
     }
     const available=()=>ticket===sequence && valid() && window.frameElement && !window.frameElement.hidden && safeToSwitch();
@@ -425,7 +454,7 @@ function installCallFiles(name,strip){
       scoutSyncFiles();
       file=scoutStoredFile(data.fileId);
       if(!file || file.type!==data.type || file.assistantChat || isContainer(file))return;
-      if(scoutEditorHere()?.routeFile?.id===file.id)return strip;
+      if(currentEditor()?.routeFile?.id===file.id)return strip;
     }
     const panel=element('section','','scout-output');
     if(data.preview){
@@ -454,14 +483,20 @@ function installCallFiles(name,strip){
         if(preview.note)panel.append(element('p',preview.note));
         if(!panel.childElementCount)panel.append(element('p','No results.'));
       }
+    }else if(data.visual){
+      panel.dataset.reply=data.id;
     }else if(data.inline){
-      const {text,kind,preview}=data.inline;
+      const {text,kind,preview,sources}=data.inline;
       function renderData(markdown){
-        const rendered=document.createElement('div');
-        scoutInline.append(rendered,markdown,kind);
-        const tables=rendered.querySelectorAll('.scout-data');
-        if(!tables.length)return false;
-        panel.replaceChildren(...tables);
+        const rendered=element('div','','scout-rich-reply');
+        scoutInline.append(rendered,markdown,kind,[],{previewOnly:true});
+        if(!rendered.childElementCount || preview && !rendered.querySelector('.scout-data'))return false;
+        const links=scoutInline.callSources(sources);
+        if(links.childElementCount){
+          links.prepend(element('strong','Sources'));
+          rendered.append(links);
+        }
+        panel.replaceChildren(rendered);
         return true;
       }
       if(!renderData(text))return;
@@ -503,9 +538,9 @@ function installCallFiles(name,strip){
       }
     }
     if(!available())return;
-    if(scoutEditorHere() && !closeEditor())return;
+    if(currentEditor() && !closeEditor())return;
     close();
-    if(!panel.childElementCount){
+    if(!panel.childElementCount && !data.visual){
       if(file)openWorkspaceFile(file,false,{nativeFileTab:true});
       return strip;
     }
@@ -514,19 +549,32 @@ function installCallFiles(name,strip){
       panel.dataset.fileId=file.id;
       panel.scoutSource=file;
     }
-    panel.ariaLabel=file?.name || data.preview?.title || name+' preview';
-    tools(file?.name || data.preview?.title || 'Preview',name==='Plugins'?()=>window.scoutOpenPlugin():showLibrary,file && (()=>{
+    if(data.visual){
+      const frame=window.frameElement;
+      frame.title=data.visual.name+' in Scout call';
+      strip.querySelector('.pane-name').textContent=data.visual.name;
+    }
+    const title=file?.name || data.preview?.title || data.inline?.title || data.visual?.title;
+    panel.ariaLabel=title || name+' preview';
+    tools(title || 'Preview',name==='Plugins'?()=>window.scoutOpenPlugin():window.frameElement.scoutDismiss || showLibrary,file && (()=>{
       const latest=scoutStoredFile(file.id);
       if(latest && safeToSwitch()){
         close();
         openWorkspaceFile(latest,false,{nativeFileTab:true});
       }
     }));
+    if(data.visual){
+      document.adoptNode(panel);
+      panel.disposeVisual=scoutVisuals.render(panel,data.visual,data.clock,data.channel,data.session);
+      const links=scoutInline.callSources(data.sources);
+      if(links.childElementCount)panel.append(links);
+    }
     document.body.append(panel);
     const selected=panel.querySelector('[aria-selected=true]');
     selected?.scrollIntoView({block:'nearest',inline:'nearest'});
-    return selected || panel.querySelector('.scout-data-title,td') || strip;
+    return panel.querySelector('[data-focus]') || selected || panel.querySelector('.scout-data-title,td') || strip;
   };
+  if(visualOnly)return;
   const editor=document.getElementById('editor');
   // The standard file path is hidden in a call. Keep its native Back action
   // available, including the existing save-before-leaving checks.

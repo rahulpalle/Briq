@@ -1,4 +1,4 @@
-// Optional single-device service. Never expose the key to the app, accept a
+// Optional service behind the local or authenticated workspace handler. Never expose the key to the app, accept a
 // caller-supplied URL, fetch a generated URL or replay a billable request.
 const endpoint='https://generativelanguage.googleapis.com/v1beta/interactions';
 const limit=32*1024*1024;
@@ -22,11 +22,17 @@ export function mediaService(key,query=fetch){
   let busy=false;
   return async (req,res,reply)=>{
     if(req.method==='GET')return reply(200,{available:Boolean(key)});
-    if(!key)return reply(503,{error:'No media provider is configured on this local server.'});
+    if(!key)return reply(503,{error:'No media provider is configured on this server.'});
     if(req.method!=='POST'||req.headers['x-scout-media']!=='reviewed'||!/^application\/json\b/i.test(req.headers['content-type']||''))
       return reply(400,{error:'Review a media prompt first.'});
     let data;
-    try{data=await readJson(req,12000);}catch{}
+    try{
+      if(req.body===undefined || req.body?.getReader)data=await readJson(req,12000);
+      else{
+        const bytes=Buffer.isBuffer(req.body)?req.body:Buffer.from(typeof req.body==='string'?req.body:JSON.stringify(req.body));
+        if(bytes.length<=12000)data=JSON.parse(bytes.toString('utf8'));
+      }
+    }catch{}
     if(!['image','video'].includes(data?.kind) || typeof data.prompt!=='string' ||
         !data.prompt.trim() || data.prompt.length>1500)return reply(400,{error:'Choose an image or video and a short prompt.'});
     if(busy)return reply(429,{error:'Wait for the current render to finish.'});

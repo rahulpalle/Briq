@@ -143,7 +143,10 @@ const {chromium}=require('playwright');
     await call.getByLabel('Message',{exact:true}).press('Enter');
     const meetingThinking=call.locator('#messages > .scout-thinking');
     await meetingThinking.waitFor();
-    assert.equal(await meetingThinking.evaluate(node=>node.textContent.trim()),'Thinking');
+    // The shared timeline also contains a hidden expanded-state heading
+    // and an elapsed timer. Verify exactly what the collapsed user sees.
+    assert.deepEqual(await meetingThinking.locator('[role=status]:visible').allInnerTexts(),['Thinking']);
+    assert.equal(await meetingThinking.locator('.st-working:visible').count(),0);
     assert.equal(await call.locator('#messages .scout-reply button',{hasText:'Thinking'}).count(),0);
     await call.locator('#messages').getByText('Hi! How can I help you today?').waitFor();
     await guest.locator('#messages').getByText('hi',{exact:true}).waitFor();

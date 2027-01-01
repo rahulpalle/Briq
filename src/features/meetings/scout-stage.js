@@ -1210,6 +1210,7 @@ function createRoomVisual({tile,node,button,cmd,host,workspace,review}){
     const title=node('h2','',v.title);
     head.append(node('i','ms-orb'),title,tool('Minimize',()=>{mini=true;expanded=false;draw();}),
       tool(expanded?'Restore':'Expand',()=>{expanded=!expanded;draw();}),tool('Dismiss',()=>{hidden=true;expanded=false;draw();}));
+    if(lookup||v.lookup)body.append(scoutTimeline.view(lookup||{...v.lookup,sources:v.stale?[]:v.sources}));
     if(v.sources){
       const line=node('div','rv-sources');
       const checked=new Date(v.checkedAt);
@@ -1227,7 +1228,8 @@ function createRoomVisual({tile,node,button,cmd,host,workspace,review}){
       body.append(line);
     }
     if(v.notice)body.append(node('p','rv-notice',v.notice));
-    if(v.kind==="canvas")body.append(roomBoard(v,node,button,cmd));
+    if(v.loading&&lookup){ /* The live timeline replaces the loading placeholder. */ }
+    else if(v.kind==="canvas")body.append(roomBoard(v,node,button,cmd));
     else if(v.panels){
       const tabs=node('div','rv-tabs');
       for(const style of v.style==='dashboard'?['dashboard','bar','line','table']:['bar','line','table']){
@@ -1290,9 +1292,18 @@ function createRoomVisual({tile,node,button,cmd,host,workspace,review}){
       draw();
     }
   });
+  let lookup;
   return state=>{
     const next=state?.visual;
-    if(next?.revision===view?.revision&&hint===state?.suggestion)return;
+    if(next?.revision===view?.revision&&hint===state?.suggestion&&lookup?.started===state?.lookup?.started){
+      if(lookup){
+        lookup=state.lookup;
+        const host=card.querySelector('.rv-body>.scout-worklog');
+        if(host)scoutTimeline.render(host,lookup);
+      }
+      return;
+    }
+    lookup=state?.lookup;
     const same=next&&next.id===view?.id;
     const scrollTop=same?card.querySelector('.rv-body')?.scrollTop:0;
     if(same&&next.style!==view.style)mode=next.style;

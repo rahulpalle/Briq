@@ -1,0 +1,101 @@
+const {readFileSync}=require('node:fs');
+const assert=require('node:assert/strict');
+const {runInThisContext}=require('node:vm');
+const {math,canvas,v}=runInThisContext('(()=>{'+['inline','live-workflows','canvas-math','film','canvas','visuals','media']
+  .map(n=>readFileSync(require.resolve('../src/features/scout/scout-'+n+'.js'),'utf8')).join('\n')+
+  ';return {math:scoutCanvasMath,canvas:scoutCanvas,v:scoutVisuals}})()');
+for(const expression of ['globalThis','location','constructor','1.foo','sin.__proto__','x[1]','x++','alert(1)','(2))','({})','x => x',
+  'fetch(2)','1;3','Math.exp(1)','1e999','sqrt()','a+','if(x,1)','abs(1,2)','a+'.repeat(200)+'1','('.repeat(80)+'a'+')'.repeat(80)])
+  assert.throws(()=>math.compile(expression,['x','a']),expression);
+assert.equal(math.compile('-2^2+2^3^2').at({}),508);
+assert.equal(math.compile('if(eq(a,0),0,1/a)',['a']).at({a:0}),0);
+assert(Number.isNaN(math.compile('sqrt(-1)').at({})));
+assert.equal(math.compile('2*x^3+4*x^2-5',['x']).derivative({}),'6x^2 + 8x');
+assert.equal(math.compile('sin(x)',['x']).derivative({}),undefined);
+const calc=math.compile('if(eq(rate,0),amount/n,amount*rate/(1-(1+rate)^(-n)))',['amount','rate','n']);
+let samples=0;
+for(let n=1;n<=60;n++)for(let j=0;j<=50;j++)for(const amount of [100,500,1000,10000]){
+  const rate=j/1000;
+  const v=calc.at({n,amount,rate});let remaining=amount;
+  for(let t=0;t<n;t++)remaining=remaining*(1+rate)-v;
+  assert(Math.abs(remaining)<1e-6);samples++;
+}
+console.log('PASS',samples,'formula evaluations against amortization, polynomial derivatives, precedence and rejection of unsafe expressions');
+const known=[{type:'canvas',name:'Rates',inputs:[{id:'y',label:'Value',value:2,min:1,max:8}],outputs:[{label:'Double',expr:'y*2'}]},
+ {type:'prototype',pages:[{label:'Home',title:'Home',body:'Sample',actions:[['Self',1]]}]},
+ {type:'lab',entry:'add',source:'function add(a,b){return a+b;}',tests:[{args:[1,2],expected:3}]},
+ {type:'film',scenes:[{title:'Take',caption:'Intro',seconds:2}]}];
+for(let n=1;n<=4;n++)for(let i=0;i<4;i++){
+  const pages=Array.from({length:n},(_,k)=>known[(i+k)%4]);
+  const result=v.prepare('Make a canvas',JSON.stringify(pages));
+  assert.equal(result.panels.length,n);assert.deepEqual(v.restore(v.plan(result.panels)),result.panels);
+}
+for(const bad of [{...known[0],outputs:[{label:'Bad',expr:'y.foo'}]},
+  {...known[0],scene:[['image','https://example.test']]},{...known[0],inputs:[{...known[0].inputs[0],id:'__proto__'}]},
+  {type:'prototype',pages:[{...known[1].pages[0],actions:[['Bad',2]]}]},{...known[2],entry:'open()'},
+  {type:'film',scenes:Array(10).fill({...known[3].scenes[0],seconds:30})},{type:'evidence',claims:[{claim:'Yes',finding:'No',sources:[0]}]}])
+  assert(!v.restore({panels:[bad]}));
+const group={...known[0],group:'a'};
+const states=canvas.sessions([group,group,{...group,inputs:[{...group.inputs[0],value:7}]},{...group,group:'b'}]);
+assert.equal(states[0].model,states[1].model);assert.notEqual(states[0].model,states[2].model);assert.notEqual(states[0].model,states[3].model);
+console.log('PASS 16 mixed-pane layouts, invalid specs, saved plan round trips and linked control isolation');
+for(const q of ['a calculator','an interactive canvas','a prototype','a design mockup','a landing page','a video editor','a code lab','an evidence map','a video with narration','a data explorer','a seasonal forecast','a storyboard','an interactive dashboard','an adjustable budget']){
+  for(const verb of ['Can you build','I need','Show me','Imagine','Give me','Could you make'])assert(v.requested(verb+' '+q),verb+' '+q);
+}
+for(const q of ['Email a prototype to Mae and send it','Schedule a video editor review','Delete the code lab','Open my calculator file','Edit this spreadsheet','Save a prototype as a PDF','Do not show a calculator','Set cell A2 to calculator'])assert(!v.requested(q),q);
+for(const q of ['Make a 60 second video about geology','Make a 2 minute video of mountains','Create a video with subtitles','Make a 2 minute narrated clip about bridges'])assert(v.requested(q),q);
+console.log('PASS 88 phrases, eight non-display and action paths');
+for(let period=2;period<=36;period++){
+  const n=period*4+1,h=22;
+  const data=t=>t*7+100+(t%period)*13;
+  const matrix=[['Week','Data'],...Array.from({length:n},(_,i)=>[i,data(i)])];
+  const req=v.wholeSheet('Forecast the next 22 periods with a '+period+' period cycle from this spreadsheet');
+  assert.equal(req.kind,'seasonal');
+  const result=v.fromSheet(matrix,'Weekly',req);
+  assert.equal(result.panels[0].observed,n);assert.equal(result.panels[1].rows.length,h);
+  for(let i=0;i<h;i++)assert.equal(result.panels[1].rows[i][2],data(n+i));
+  assert(Math.abs(result.panels[2].rows[0][1])<1e-8);
+  matrix.at(-1)[1]+=100;
+  const changed=v.fromSheet(matrix,'Weekly',req);
+  assert(Math.abs(changed.panels[2].rows[0][1]-100/period)<.00001);
+  assert(changed.panels[1].rows[0][3]<changed.panels[1].rows[0][4]);
+  matrix.at(-1)[0]+=3;
+  assert(!v.fromSheet(matrix,'Weekly',req).panels);
+}
+console.log('PASS 35 seasonalities with exact projections, held-out error, widening prediction ranges and uneven axis refusal');
+
+const surfaces=[...known,
+  {type:'app',initial:{state:0,heading:'Counter',buttons:['Increment']},source:'function update(n){return {state:n+1,heading:String(n+1)}}'},
+  {type:'evidence',claims:[{claim:'Sample',finding:'Check',sources:[1]}]},
+  {type:'explorer',columns:['Name','Count']}];
+let combos=0;
+for(let count=1;count<=4;count++)for(let k=0;k<surfaces.length**count;k++){
+  const input=Array.from({length:count},(_,i)=>surfaces[Math.floor(k/surfaces.length**i)%surfaces.length]);
+  const spec=v.restore({panels:input});
+  assert.deepEqual(spec.map(p=>p.type),input.map(p=>p.type));
+  assert.equal(canvas.sessions(spec).length,count);
+  assert.equal(v.link(spec).length,count);
+  assert.deepEqual(v.restore(JSON.parse(JSON.stringify(v.plan(spec)))),spec);
+  combos++;
+}
+console.log('PASS',combos,'ordered combinations of all seven new panel types at 1–4 panes, state initialization, links, persistence and restore');
+
+// An older call saved every expression as assistant text, in addition to the plan.
+{
+  const spec={type:'canvas',name:'Revenue',title:'Workshop',inputs:[{id:'qty',label:'Tickets',min:0,max:300,value:140}],
+    outputs:[{label:'Sales',expr:'qty*35',unit:'USD'},{label:'Remaining',expr:'qty*27-1200',unit:'USD'}]};
+  const lead='Ticket sales cover the costs.';
+  const result=v.prepare('Show a calculator',lead+'\n\n\x60\x60\x60scout-views\n'+JSON.stringify([spec])+'\n\x60\x60\x60');
+  const saved=v.restore(v.plan(result.panels));
+  const legacy='\n\nRevenue · Workshop\nTickets = 140\nSales = qty*35\nRemaining = qty*27-1200';
+  assert.equal(result.text,lead);
+  assert.equal(v.transcript(lead+legacy,saved),lead);
+  assert.equal(v.transcript('Here is an interactive example.'+legacy,saved),'Sales $4,900 · Remaining $2,580');
+  assert.equal(v.transcript(lead+'\n\nThe formula is qty*35.',saved),lead+'\n\nThe formula is qty*35.');
+  assert.equal(saved[0].outputs[0].expr,'qty*35');
+  const matrix=v.prepare('Show my data',JSON.stringify([{type:'matrix',name:'Data',title:'Records',headings:['X','Y'],
+    rows:Array.from({length:100},(_,i)=>[i,i+5])}]));
+  assert(matrix.text.length<100);
+  assert.equal(v.restore(v.plan(matrix.panels))[0].rows.length,100);
+  console.log('PASS concise replies, legacy formula cleanup, preserved explanations and complete saved rows');
+}

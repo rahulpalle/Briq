@@ -217,7 +217,7 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
     presented:()=>dialog.dispatchEvent(new Event('scout-output-shown')),canRead:()=>canRead() && !chat.status().away});
   function close(discard=false){
     ++turn;
-    workflow.reset();
+    workflow.reset(discard);
     if(job && !signal.aborted){stopSpeaking();status('');}
     stop();
     invalidate();
@@ -232,7 +232,11 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
     const note=views.apply(action);
     if(!note){
       if(!action.views.length)workflow.reset();
-      else workflow.changed(action.views.findLast(key=>!previous.includes(key)) || action.views[0]);
+      else {
+        const added=action.views.filter(key=>!previous.includes(key));
+        workflow.changed(added.at(-1) || action.views[0]);
+        for(const key of added)void workflow.restore(key);
+      }
     }
     frame=views.mail;
     if(!views.visible('Mail'))mentioned=null;
@@ -318,7 +322,7 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
     const locate=()=>{
       const r=el.getBoundingClientRect();
       const x=Math.max(4,Math.min(owner.clientWidth-72,r.x+Math.min(r.width*.53,375)));
-      const y=Math.max(4,Math.min(owner.clientHeight-43,r.y+Math.min(22,r.height*.58)));
+      const y=Math.max(4,Math.min(owner.clientHeight-43,r.y+Math.min(22,r.height*.58)+(el.hasAttribute('data-focus')?20:0)));
       pointer.style.transform='translate('+(owner.offsetLeft+x)+'px,'+(owner.offsetTop+y)+'px)';
     };
     locate();
@@ -721,20 +725,23 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
     }
     const command=scoutLiveWorkflows.normalize(text,views.displayed);
     const focused=shown() && workflow.focus()==='Mail';
-    const parsed=scoutMailIntent(command,shown());
+    const requestedLayout=views.parse(command);
+    const presentation=(!requestedLayout?.views || requestedLayout.review) &&
+      (scoutInline.callFormat(text) || scoutVisuals.requested(text,views.active.some(v=>scoutVisuals.slots.includes(v))));
+    const parsed=presentation?null:scoutMailIntent(command,shown());
     // Generic "find" belongs to the focused pane. Never send a second
     // instruction, a pronoun or a CRM lookup as a provider search string.
     const local=parsed?.kind==='search' && (
       !focused && !/\b(?:mail|inbox|gmail|outlook|emails?)\b/i.test(command) ||
       !/["“]/.test(command) && /\b(?:then|and (?:look up|send|show|open|check|create|draft|summari[sz]e|tell|find|see|write)|his|her|their|the sender)\b/i.test(parsed.term)
     )?null:parsed;
-    const named=local?.kind==='folder'?null:scoutMailOpenRequest(text,focused);
+    const named=presentation || local?.kind==='folder'?null:scoutMailOpenRequest(text,focused);
     const sequence=scoutLiveWorkflows.mailSequence(command);
-    const prepared=continueChat && !pending && !start.mail.approval && !start.work && !chat.status().work &&
+    const prepared=!presentation && continueChat && !pending && !start.mail.approval && !start.work && !chat.status().work &&
       !start.mail.draft && workflow.prepare(command);
     const navigation=prepared || sequence || workflow.plan(command);
     // An explicit layout such as “show only Mail” wins over a bare label.
-    const proposed=navigation || workflow.suggest(command,views.parse(command));
+    const proposed=presentation?null:navigation || workflow.suggest(command,requestedLayout);
     const layout=!navigation && named && (!named.match.label || proposed?.review)?null:proposed;
     // Two spoken commands may be captured before either transcript arrives.
     // Only a named addition can be rebased onto the preceding visible layout.
@@ -753,6 +760,26 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
     if(shown() && /^confirm (send|save draft|star|unstar|archive|unarchive|mark read|mark unread|delete|pin|unpin)$/.test(cmd)){
       status('Ask for the action again to review it first.');
       return true;
+    }
+    if(!pending && !busy && !start.work && !chat.status().work && !start.mail.draft && canRead() && !chat.status().away){
+      const answer=views.replay(cmd,()=>chat.visualHistory?.() || []);
+      if(answer!==undefined){
+        ++turn;stop();invalidate();hidePanel();workflow.changed();
+        frame=views.mail;
+        if(answer)void say(answer);
+        return true;
+      }
+    }
+    const returnTo=/^(?:(?:go |take me |come )?back|return)(?: to (?:the |my )?(inbox|mail|email list|emails|messages|conversations|chats|list|docs|charts|sheets))?$/.exec(cmd);
+    if(returnTo && !pending && !busy && !start.work && !chat.status().work && canRead() && !chat.status().away){
+      const target=returnTo[1];
+      const name=!target || target==='list'?workflow.focus():
+        /^(?:messages|conversations)$/.test(target)?'Messages':
+        /^(?:inbox|mail|email list|emails)$/.test(target)?'Mail':scoutLiveViews.identify(target);
+      if(views.back(name)){
+        ++turn;stop();hidePanel();status('');
+        return true;
+      }
     }
     if(navigation?.stop && !pending && !chat.status().work){
       stop();workflow.changed();status('');return true;
@@ -793,7 +820,7 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
     let intent=named || local;
     // A bare title is meaningful only in the current Mail view. Do not turn
     // unrelated navigation into an external search.
-    if(!intent && focused){
+    if(!intent && focused && !presentation){
       const direct=/^(open|read|click(?: on)?) (?:the |my )?(.+?)[.!?]*$/i.exec(scoutMailReadCommand(command));
       const label=direct?.[2].replace(/ one$/i,'');
       if(label && scoutMailMatches(box()?.messages || [],{label}).length)
@@ -859,7 +886,9 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
     const panes=views.displayed.map(name=>views.frame(name)?.contentWindow);
     const links=reply.links || [];
     if(!links.every(link=>!link.record && !link.taskId && panes.some(win=>win?.scoutFileContext?.()?.id===link.id)))return false;
-    return links.length>0 || !!reply.id && panes.some(win=>win?.document.querySelector('.scout-output-inline')?.dataset.reply===reply.id);
+    const inline=reply.id && panes.find(win=>win?.document.querySelector('.scout-output-inline')?.dataset.reply===reply.id);
+    if(reply.webCitations?.length)return !!inline?.document.querySelector('.scout-output-inline .voice-sources a');
+    return links.length>0 || !!inline;
   }
   return {route,stop,snapshot,close,sync,suspend,resume,resize,rememberMail,showing,
     exitFile:views.exitFile,restoreFile:views.restoreFile,get open(){return views.open;}};

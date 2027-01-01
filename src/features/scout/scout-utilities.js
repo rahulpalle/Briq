@@ -2574,7 +2574,7 @@ const scoutUtilities=(()=>{
     if(question?.role==='user' && reply?.role==='assistant')
       return followUp(prompt,reply.content,question.content);
   }
-  function routeOptions(model,options,complex,reasoningLevelsByModel,busyUntil=new Map()){
+  function routeOptions(model,options,complex,reasoningLevelsByModel,busyUntil=new Map(),task='general'){
     const provider=id=>/^claude-/.test(id)?'anthropic':/^gemini-/.test(id)?'google':
       /^(?:gpt-|o[134](?:-|$))/.test(id)?'openai':null;
     const family=provider(model);
@@ -2584,7 +2584,38 @@ const scoutUtilities=(()=>{
       /-(?:opus|pro)(?:-|$)/.test(id)||reasoningLevelsByModel[id]?.includes('xhigh')?2:1;
     const ready=options.filter(id=>!(busyUntil.get(id)>Date.now()));
     if(!ready.length)return [model];
-    return complex?ready.sort((a,b)=>capacity(b)-capacity(a)):ready.sort((a,b)=>capacity(a)-capacity(b));
+    // Never widen the model allowlist. Prefer native reasoning for tasks
+    // requiring verification and a coding variant only for code work.
+    const score=id=>{
+      const native=reasoningLevelsByModel[id]?.includes('high')?1:0;
+      const code=/-(?:codex|code)(?:-|$)/.test(id);
+      return (complex?1:-1)*capacity(id)*3+(complex?native:0)+(code?(task==='code'?3:-4):0);
+    };
+    return ready.sort((a,b)=>score(b)-score(a));
+  }
+  function taskKind(text,count=0){
+    if(/\b(?:screenshots?|camera frames?|screen captures?|before and after (?:pictures|images)|video frames?)\b/i.test(text))return 'visual';
+    if(/\b(?:javascript|typescript|python|unit tests?|debug|compile|sql|refactor|codebase|stack trace)\b|\w+\([^()\n]{0,150}\)\s*=>/i.test(text))return 'code';
+    if(/\b(?:citations?|corroborate|sources?|fact[- ]check|research|latest|as of|cross[- ]check)\b/i.test(text))return 'research';
+    if(/\b(?:spreadsheet|dashboard|slide deck|workbook|pivot table|deliverables?)\b/i.test(text)||count>1)return 'workspace';
+    if(/\b(?:sum|mean|percentage|calculate|ratio|solve)\b|\d\s*[+*×÷/=-]\s*\d/.test(text.toLowerCase()))return 'math';
+    if(/\b(?:who (?:first |originally )?(?:discovered|invented|wrote|published|founded|designed|won|introduced)|when (?:was|did|were)|where (?:was|did|were)|which (?:scientist|country|author|historian|court|year|artist|organization|company)|what (?:was|were) the (?:first|earliest|original)|etymology|attribution|primary evidence)\b/i.test(text))return 'knowledge';
+    return 'general';
+  }
+  async function parallelReads(items,read,signal){
+    let next=0,stopped=false;
+    const results=[];
+    async function lane(){
+      while(!stopped&&next<items.length){
+        signal?.throwIfAborted();
+        const index=next++;
+        try{results[index]=await read(items[index]);}
+        catch(error){stopped=true;throw error;}
+      }
+    }
+    await Promise.all([lane(),lane()]);
+    signal?.throwIfAborted();
+    return results;
   }
 
   // Route by the work requested, including dictated numbers and corrections.
@@ -2604,19 +2635,22 @@ const scoutUtilities=(()=>{
       (prompt.match(/\b(?:compare|analy[sz]e|calculate|extract|draft|build|create|schedule|verify|summari[sz]e|update|review)\b/gi)||[]).length>=3;
   }
 
-  function turnRoute(prompt,attachmentCount=0,prior){
+  function turnRoute(prompt,attachmentCount=0,prior,hasVisual=false){
     const continuation=prior && prompt.length<=320 &&
       /^(?:(?:please|actually|wait|okay|ok|so|no)[,. ]+)*(?:(?:do|run|try|calculate|use|check|revise|verify|recalculate|explain|compare|test) (?:it|this|that|those|them|the same|again|instead)|(?:and |now )?(?:what (?:if|about)|how about)|(?:now )?(?:redo|recalculate|recompute|recheck|rerun)|why (?:is that|did that)|same (?:thing|calculation)|(?:now |but )?(?:use|with|assuming|change)\b.*\binstead)\b/i.test(prompt);
     // Escalate explicit error reports in a continuous conversation. A
     // correction never grants permissions or implies consent to retry a write.
     const correction=Boolean(prior && /^\s*(?:(?:wait|no|sorry|actually|please)[,!.\s]+)*(?:(?:that|this|it|your (?:last )?(?:answer|calculation|result))(?:['’]s| (?:is|was)) (?:wrong|incorrect|inaccurate|not (?:right|correct))|you (?:missed|miscalculated|forgot|misheard|misunderstood)|i (?:meant|said)|check your (?:answer|work|math)|try again)\b/i.test(prompt));
-    const complex=correction || scoutNeedsReasoning(prompt,attachmentCount) || Boolean(continuation && scoutNeedsReasoning(prior));
+    const task=hasVisual?'visual':taskKind(continuation?prior+'\n'+prompt:prompt,attachmentCount);
+    const deep=['code','workspace','knowledge','visual','research'].includes(task)||
+      (task==='math'&&(prompt.match(/\d+/g)||[]).length>=3);
+    const complex=deep || correction || scoutNeedsReasoning(prompt,attachmentCount) || Boolean(continuation && scoutNeedsReasoning(prior));
     let index;
     if(complex)index=2;
     else if(!prompt.trim() || prompt.length>200 || attachmentCount || /\b(analy[sz]e|compare|research|plan|review|create|schedule|build|edit|convert|summari[sz]e)\b/i.test(prompt))index=1;
     else index=0;
-    return {complex,index,reasoningEffort:['low','medium','high'][index]};
+    return {task,complex,index,reasoningEffort:['low','medium','high'][index]};
   }
-  return {answer,followUp,concise,answerTurn,turnRoute,routeOptions};
+  return {answer,followUp,concise,answerTurn,turnRoute,routeOptions,taskKind,parallelReads,spokenNumbers};
 })();
 if(typeof module!=='undefined' && module.exports)module.exports=scoutUtilities;

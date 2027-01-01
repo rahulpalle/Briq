@@ -14,7 +14,7 @@ window.installScoutVoice=function(logo){
     <button class="voice-restore" title="Restore window" aria-label="Restore Scout window"><span class="voice-orb" aria-hidden="true"></span></button><time>00:00</time></header>
     <div class="voice-stage"><div class="voice-glow"><i></i><i></i><i></i></div>
       <section class="voice-panel" hidden></section></div>
-    <footer><div class="voice-caption" aria-live="polite"></div><output></output>
+    <footer><div class="scout-worklog"></div><div class="voice-caption" aria-live="polite"></div><output></output>
     <div class="voice-queue" hidden></div>
     <form hidden><input placeholder="Talk to Scout…" aria-label="Message Scout" maxlength="64000" autocomplete="off"><button aria-label="Send">${icon('M12 20V4M5 11l7-7 7 7')}</button></form>
     <div class="voice-buttons"><button class="voice-mic"></button>
@@ -161,7 +161,7 @@ window.installScoutVoice=function(logo){
       c.capture?.port.postMessage({playback:false})
     }
   }
-  function speak(c,text,answerText=false){
+  function speak(c,text,answerText=false,lead){
     const generation=c.generation
     const current=()=>c===active && generation===c.generation
     c.playback=c.playback.then(async()=>{
@@ -178,9 +178,20 @@ window.installScoutVoice=function(logo){
         const remaining=rest
         const speak=rest.slice(0,cut)
         rest=rest.slice(cut).trimStart()
-        const {sound}=await request({speak},controller.signal)
-        controller.signal.throwIfAborted()
-        const buffer=await c.ctx.decodeAudioData(Uint8Array.from(atob(sound),v=>v.charCodeAt(0)).buffer)
+        // Keep only a few short clips in this call's memory. Repeating an
+        // answer or resuming after an interruption can reuse decoded audio.
+        const clips=c.spokenClips??=new Map()
+        let buffer=answerText && clips.get(speak)
+        if(!buffer){
+          const {sound}=await request({speak},controller.signal)
+          controller.signal.throwIfAborted()
+          buffer=await c.ctx.decodeAudioData(Uint8Array.from(atob(sound),v=>v.charCodeAt(0)).buffer)
+          controller.signal.throwIfAborted()
+          if(buffer.duration<=16 && answerText){
+            if(clips.size>=6)clips.delete(clips.keys().next().value)
+            clips.set(speak,buffer)
+          }
+        }
         return {buffer,remaining}
       }
       try{
@@ -211,6 +222,7 @@ window.installScoutVoice=function(logo){
           audio=prepared.value
         }
       }catch{
+        if(lead)lead.failed=true
         // Keep the response or approval visible if speech is unavailable.
         if(current()){
           if(answerText && c.unheard && c.stream)
@@ -416,7 +428,7 @@ window.installScoutVoice=function(logo){
   }
   function answer(c,reply){
     if(c!==active)return
-    const body=(reply.text || '').replace(/\*\*([^*]+)\*\*/g,'$1')
+    const body=(reply.presentation?.speech || scoutInline.callText(reply)).replace(/\*\*([^*]+)\*\*/g,'$1')
     const {decision,parked,away}=c.chat.status()
     if(c.outside || c.recording || c.pending || (decision && !parked) || away){
       c.deferred.push(reply)
@@ -424,9 +436,12 @@ window.installScoutVoice=function(logo){
     }
     // Restore the card quietly so its readout never interrupts the side answer.
     review(c,decision,true)
+    c.lastWorklog=reply.worklog
+    c.finishedWork=c.chat.status().work
+    scoutTimeline.render(el('.scout-worklog'),decision?null:c.lastWorklog)
     const content=document.createElement('div')
     content.className='voice-content'
-    c.chat.preview(content,reply,()=>setView('Miniplayer'))
+    if(!reply.presentation)c.chat.preview(content,reply,()=>setView('Miniplayer'))
     const visual=!!content.childElementCount
     if(visual)panel.prepend(content)
     if(!decision && (visual || reply.deliveries?.length || reply.agentDelivery || reply.changes?.length || reply.webCitations?.length)){
@@ -444,7 +459,7 @@ window.installScoutVoice=function(logo){
           actions.prepend(back)
           // A receipt can arrive before the saved file loads. Keep its
           // controls available unless the exact results are visible.
-          if(!math && !reply.generatedMedia && !reply.deliveries?.length && !reply.webCitations?.length){
+          if(!math && !reply.generatedMedia && !reply.deliveries?.length){
             outputReady=()=>{
               if(c!==active || !back.isConnected)return
               if(c.live.showing(reply)){
@@ -463,10 +478,11 @@ window.installScoutVoice=function(logo){
     }
     const spoken=scoutMath.speech(body).replace(/\x60\x60\x60[\s\S]*?\x60\x60\x60/g,'')
       .replace(/^\s*\|.*\|\s*$/gm,'').replace(/!?\[([^\]]*)\]\([^)]+\)/g,'$1')
-      .replace(/^#{1,6}\s+/gm,'').replace(/\s+/g,' ').trim() || 'Your result is ready.'
-    listen(c,visual && panel.querySelector('.scout-rich-reply')?'':body)
+      .replace(/^\s*(?:#{1,6}|[-*+])\s+/gm,'').replace(/\s+/g,' ').trim() || 'Your result is ready.'
+    listen(c,visual && panel.querySelector('.scout-rich-reply')?'':reply.webCitations?.length?spoken:body)
     c.last=spoken
     c.live?.rememberMail(spoken)
+    if(reply.spokenLead?.text===spoken && !reply.spokenLead.failed)return
     c.unheard=spoken
     speak(c,spoken,true)
   }
@@ -528,6 +544,9 @@ window.installScoutVoice=function(logo){
       if(prev)interrupt(c)
       review(c,decision,!!state.parked)
     }
+    if(work && work!==c.finishedWork)c.lastWorklog=null
+    const trace=work && work!==c.finishedWork ? (!work.run && work.timeline?.steps.length ? work.timeline : null) : c.lastWorklog
+    scoutTimeline.render(el('.scout-worklog'),away||decision||c.recording||c.pending?null:trace)
     // Apply the new review visibility before an approved control is rechecked.
     c.live?.sync(state)
     const first=entries[0],steering=work?.directions?.has(first)
@@ -689,6 +708,7 @@ window.installScoutVoice=function(logo){
     dialog.removeAttribute('data-placed')
     active=null;c.attempt++;cancelAnimationFrame(c.animation)
     clearInterval(c.refresh)
+    scoutTimeline.render(el('.scout-worklog'),null)
     c.lifecycle.abort()
     interrupt(c);release(c);c.capture?.disconnect();c.ctx.close()
     hidePanel();queue.hidden=true;queue.replaceChildren()
@@ -705,8 +725,15 @@ window.installScoutVoice=function(logo){
     const ctx=new AudioContext({sampleRate:16000})
     const chatPane=scoutVisiblePanes().find(pane=>scoutIsChatPane(pane) && pane.scoutChatVisible?.())
     const lifecycle=new AbortController()
-    const session=owner=>owner.createScoutVoiceSession(lifecycle.signal,reply=>answer(c,reply),preview=>{
-      if(active===c && !c.pending && !c.recording && !c.displayed && !c.chat.status().away){
+    const session=owner=>owner.createScoutVoiceSession(lifecycle.signal,reply=>answer(c,reply),(preview,live)=>{
+      if(active===c && !c.outside && !c.pending && !c.recording && !c.displayed && !c.chat.status().away){
+        if(live && !live.spokenLead && live.current() && !c.speech && !c.player &&
+            !/https?:|[*#|_\\$]/.test(preview)){
+          const text=scoutMath.speech(preview).replace(/\s+/g,' ').trim()
+          const lead=live.spokenLead={text}
+          c.unheard=text
+          speak(c,text,true,lead)
+        }
         listen(c,preview)
         scoutMath.show(caption,scoutMath.preview(preview))
       }
@@ -723,7 +750,7 @@ window.installScoutVoice=function(logo){
       }).catch(()=>false).finally(()=>{opening=null})
     }
     c.live=window.createScoutLiveMail?.({
-      dialog,showReview:()=>setView('Window'),showFileMode:mode=>setView(mode,true),chat:{status:()=>c.chat.status(),mailAccess:()=>c.chat.mailAccess()},signal:lifecycle.signal,reduced,hidePanel,
+      dialog,showReview:()=>setView('Window'),showFileMode:mode=>setView(mode,true),chat:{status:()=>c.chat.status(),mailAccess:()=>c.chat.mailAccess(),visualHistory:()=>c.chat.visualHistory()},signal:lifecycle.signal,reduced,hidePanel,
       stopSpeaking:()=>{interrupt(c);listen(c)},
       say:line=>{c.last=line;listen(c,line);return speak(c,line)},
       status:line=>listen(c,line)
@@ -755,6 +782,7 @@ window.installScoutVoice=function(logo){
         refresh(c)
       }
     },()=>{if(active===c)end()})
+    scoutTimeline.render(el('.scout-worklog'),null)
     c.refresh=setInterval(()=>refresh(c),150)
     c.in.fftSize=c.out.fftSize=512
     c.out.connect(ctx.destination)

@@ -283,12 +283,20 @@ window.roomScout=(()=>{
   const syncVisual=createRoomVisual({tile,node,button,cmd,host,workspace,review:stage.review});
   const controls=meetingScoutControls({node,button,notify,host,workspace,addParticipants,stage,
     id:()=>current?.id??null,consent:sharing});
+  let directWork;
+  function updateActivity(){
+    const lookup=current?.lookup;
+    const v=current?.visual;
+    const last=v?.lookup&&!v.automatic?{...v.lookup,sources:v.stale?[]:v.sources}:null;
+    scoutTimeline.render(byId('room-scout-work'),current?.work || directWork || lookup || last);
+  }
   function sync(next){
     const before=sharing();
     const joining=next&&current?.id!==next.id;
     if(!next||current?.id!==next.id){stopAudio();tile.classList.remove("pinned");tile.remove();close();toast.hidden=true;}
     if(current&&next&&current.id===next.id&&next.version!==current.version)stopAudio();
     current=next;
+    updateActivity();
     stage.sync();
     syncVisual(current);
     controls.sync();
@@ -1053,12 +1061,15 @@ window.roomScout=(()=>{
       try{remember((await request('participant',undefined,session,{signal:AbortSignal.timeout(1500)})).recap);}catch{}
     },
     leave(){
+      directWork=null;
+      scoutTimeline.render(byId('room-scout-work'),null);
       controls.clear();
       if(current)sync(null);
       toast.hidden=true;close();recapButton.hidden=!latest;
     },
     event(e){
       if(e.type==='scout-control')return controls.propose(e);
+      if(e.type==='scout-progress'){directWork=e.work;updateActivity();return;}
       if(e.type==='scout-state')sync(e.value);
       if(e.type==='scout-request'&&host()&&!current){
         notify(e.name+' requested Scout.',button('Invite Scout',()=>invite('On demand')));
@@ -1144,7 +1155,8 @@ function meetingScoutControls({node,button,notify,host,workspace,addParticipants
       transcribe:[enabled?'Start transcription':'Stop transcription','Changes shared transcription for the whole room.'],
       end:['End meeting for everyone','The meeting will close for all participants.','Review ending'],
       chat:['Use private Scout',prompt||'Open your private chat. Review and send your request in Scout.','Open privately'],
-      vision:[camera?'Use one camera frame':'Choose a screen or tab',
+      vision:p.intent.compare?[camera?'Compare two camera frames':'Compare two screen snapshots',
+        'Capture two images about two seconds apart for private review. No audio. Nothing is sent until you submit the chat.','Capture two images']:[camera?'Use one camera frame':'Choose a screen or tab',
         'Preview one image in private Scout. Only include content you have permission to share. Nothing is sent until you submit the chat.','Choose image'],
       link:['Invite people','Open sharing options for this meeting.','Review options'],
       call:['Find '+name,'Look up this person in Briq Messages for a '+media+' call invitation to this meeting. Review before sending.','Find contact'],
@@ -1205,28 +1217,47 @@ function meetingScoutControls({node,button,notify,host,workspace,addParticipants
     }catch(error){dismiss();notify(error.message);}
   }
   async function snapshot(p){
-    let capture;
+    const {camera,compare}=p.intent;
+    let capture,video;
+    const stop=()=>capture?.getTracks().forEach(t=>t.stop());
+    p.signal.addEventListener('abort',stop,{once:true});
     try{
-      const camera=p.intent.camera;
       if(!camera){
         if(!navigator.mediaDevices?.getDisplayMedia)throw Error('Screen selection is unavailable in this browser.');
         capture=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
-        p.signal.addEventListener('abort',()=>capture.getTracks().forEach(t=>t.stop()),{once:true});
       }
       unchanged(p);
       const track=camera?localTrack('video'):capture.getVideoTracks()[0];
-      if(track?.readyState!=='live')throw Error('Turn on your camera first.');
-      const video=node('video','');video.muted=true;video.playsInline=true;
+      function validate(){
+        unchanged(p);
+        if(track?.readyState!=='live'||!track.enabled||track.muted||
+          camera&&(localTrack('video')!==track||!state().video))
+          throw Error(camera?'Turn on your camera and keep it on during capture.':'The selected screen is no longer available.');
+      }
+      validate();
+      video=node('video','');video.muted=true;video.playsInline=true;
       video.srcObject=new MediaStream([track]);
       await video.play();
-      unchanged(p);
-      const canvas=node('canvas','');
-      const ratio=Math.min(1,1600/Math.max(video.videoWidth,video.videoHeight));
-      canvas.width=video.videoWidth*ratio;canvas.height=video.videoHeight*ratio;
-      canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
-      video.srcObject=null;
-      return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('No frame available.')),'image/jpeg',0.9));
-    }finally{capture?.getTracks().forEach(track=>track.stop());}
+      const frame=async()=>{
+        validate();
+        if(!video.videoWidth||!video.videoHeight)throw Error('No frame available.');
+        const canvas=node('canvas','');
+        const ratio=Math.min(1,1600/Math.max(video.videoWidth,video.videoHeight));
+        canvas.width=video.videoWidth*ratio;canvas.height=video.videoHeight*ratio;
+        canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+        const blob=await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(Error('No frame available.')),'image/jpeg',0.9));
+        validate();
+        return blob;
+      };
+      const first=await frame();
+      if(!compare)return first;
+      await new Promise(resolve=>setTimeout(resolve,2000));
+      return [first,await frame()];
+    }finally{
+      p.signal.removeEventListener('abort',stop);
+      if(video)video.srcObject=null;
+      stop();
+    }
   }
   function makePanel(p){
     if(!panel){
@@ -1319,7 +1350,9 @@ function meetingScoutControls({node,button,notify,host,workspace,addParticipants
       await new Promise(resolve=>setTimeout(resolve,100));unchanged(p);
     }
     const context=p.context.checked?meetingScoutContext()?.text:'';
-    if(image||context||p.intent.prompt)await frame.contentWindow.prepareScoutMeetingTurn({prompt:p.intent.prompt,context,image});
+    unchanged(p);
+    const prompt=Array.isArray(image)?'Compare the first and second snapshots. Describe only visible changes. '+p.intent.prompt:p.intent.prompt;
+    if(image||context||prompt)await frame.contentWindow.prepareScoutMeetingTurn({prompt,context,image});
     check(p);
     dismiss();
   }

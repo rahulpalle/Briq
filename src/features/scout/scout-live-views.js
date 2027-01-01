@@ -1,6 +1,72 @@
 // Calls and meeting previews use route keys, never model-provided URLs,
 // HTML, message text or commands to run inside another workspace.
 const scoutLiveViews=(()=>{
+  // Static same-origin document for generated visuals. No prompt, provider
+  // text or file data enters srcdoc. The parent supplies the validated UI.
+  const visualDocument='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
+    '<script src="/theme.js" data-workspace></script>'+
+    ['theme','style','scout-math','preview-shell','scout-live-views'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">').join('')+
+    '</head><body class="workspace-shell scout-pane scout-result-pane pane-library scout-visual-document">'+
+    '<header class="pane-head pane-fallback"><div class="pane-name"></div></header></body></html>';
+  // Reuse the actual panel renderer for a saved answer. Opening an old
+  // canvas must not replace a live draft or start another voice session.
+  function review(message,panels){
+    const event=new CustomEvent('scout:reveal-canvas',{cancelable:true,detail:message.id});
+    if(!window.dispatchEvent(event))return;
+    const dialog=element('dialog','','scout-canvas-review');
+    dialog.ariaLabel='Saved canvas';
+    const header=element('header'),close=element('button');
+    close.ariaLabel='Close canvas';close.append(outlineIcon('close'));close.onclick=()=>dialog.close();
+    header.append(element('strong','Canvas'),element('span','Saved with this reply'),close);
+    const grid=element('div','','canvas-review-grid');
+    grid.dataset.views=panels.length;
+    const clock=panels[0].fall && scoutVisuals.clock(panels[0].fall);
+    const channels=scoutVisuals.link(panels),sessions=scoutCanvas.sessions(panels);
+    const frames=panels.map((p,i)=>{
+      const f=element('iframe');
+      f.title=p.name;f.srcdoc=visualDocument;
+      f.scoutDismiss=()=>dialog.close();
+      f.addEventListener('load',async()=>{
+        const win=f.contentWindow,doc=f.contentDocument;
+        if(!dialog.open || !doc?.querySelector('.pane-head'))return;
+        win.synchronousTheme?.follow(window.synchronousTheme.preference,true);
+        installCallFiles('chat',doc.querySelector('.pane-head'),win);
+        win.scoutToggleFile=()=>expand(grid.hasAttribute('data-focus')?null:f);
+        doc.addEventListener('keydown',escape);
+        try{
+          await win.scoutShowOutput({id:message.id,visual:p,clock,channel:channels[i],sources:message.webCitations,
+            session:{...sessions[i],sources:message.webCitations}},()=>dialog.open);
+          f.title=p.name+' in saved canvas';
+          if(panels.length===1)doc.querySelector('.scout-pane-expand')?.remove();
+        }catch{
+          doc.body.replaceChildren(element('p','This view could not be restored.'));
+        }
+      });
+      return f;
+    });
+    function expand(active){
+      grid.toggleAttribute('data-focus',!!active);
+      for(const frame of frames){
+        frame.hidden=!!active && frame!==active;
+        frame.toggleAttribute('data-file-expanded',frame===active);
+        frame.contentWindow?.scoutFileExpanded?.(frame===active);
+      }
+    }
+    function escape(e){
+      if(e.key!=='Escape'||e.defaultPrevented)return;
+      e.preventDefault();
+      if(grid.hasAttribute('data-focus'))expand(null);
+      else dialog.close();
+    }
+    dialog.addEventListener('keydown',escape);
+    dialog.addEventListener('close',()=>{
+      clock?.stop();
+      for(const f of frames)f.contentWindow?.scoutClearVisual?.();
+      dialog.remove();
+    },{once:true});
+    dialog.append(header,grid);document.body.append(dialog);dialog.showModal();
+    grid.append(...frames);
+  }
   const pages={
     Mail:{view:'Email'},CRM:{view:'CRM',crmKind:'person'},Calendar:{view:'Calendar',calendar:'listWeek'},
     Tasks:{view:'Tasks'},Meetings:{view:'Meetings'},Calls:{view:'CRM',crmKind:'call'},Notes:{view:'Notes'},Messages:{view:'Messages'},
@@ -12,7 +78,18 @@ const scoutLiveViews=(()=>{
     Snippets:{view:'Snippets'},PDFs:{view:'PDFs'},Space:{view:'Recent'},Shared:{view:'Shared'},
     Starred:{view:'Starred'},Chats:{view:'Chats'},Home:{splitSearch:''},Trash:{view:'Trash'}
   };
-  const names=Object.keys(pages),limit=4;
+  // Extra destinations are explicit picker / layout choices. Never infer a
+  // page switch from a word like "review" in a normal conversation.
+  const templates={Web:'Search the web for ',Dashboard:'Build a dashboard for ',Watchlist:'Show a stock list with current prices for '};
+  const widgets=['Review','Deadlines','Checklist','Usage'];
+  const extras={
+    Drafts:{view:'Drafts'},Scheduled:{view:'Scheduled'},
+    Companies:{view:'CRM',crmKind:'company'},Deals:{view:'CRM',crmKind:'deal'},
+    Reports:{view:'CRM',crmKind:'reports'},Lists:{view:'CRM',crmKind:'list'},Directory:{view:'CRM',crmKind:'directory'},
+    ...Object.fromEntries(widgets.map(name=>[name,{splitSearch:''}])),
+    Web:{view:'Docs'},Dashboard:{view:'Charts'},Watchlist:{view:'Sheets'}
+  };
+  const names=Object.keys(pages),choices=[...names,...Object.keys(extras)],limit=4;
   const grid=['Mail','Calendar','Bots','Tasks'];
   const aliases={dashboard:'Home',dashboards:'Home',inbox:'Mail',email:'Mail',emails:'Mail',mailbox:'Mail',agenda:'Calendar',schedule:'Calendar',
     contacts:'CRM',people:'CRM',task:'Tasks','to do list':'Tasks','to-do list':'Tasks',documents:'Docs',
@@ -25,7 +102,8 @@ const scoutLiveViews=(()=>{
     database:'Databases',chart:'Charts',slide:'Slides',snippet:'Snippets',pdf:'PDFs',recents:'Space','shared files':'Shared',
     'starred files':'Starred','chat history':'Chats','chat list':'Chats','recent chats':'Chats',
     hub:'Home','home hub':'Home','home dashboard':'Home','c r m':'CRM'};
-  const destinations=new Map([...names.map(name=>[name.toLowerCase(),name]),...Object.entries(aliases)]);
+  const destinations=new Map([...choices.map(name=>[name.toLowerCase(),name]),...Object.entries(aliases),
+    ['workflows','Automations'],['web results','Web'],['stock list','Watchlist'],['result dashboard','Dashboard']]);
   // Only match the names of known sections in questions. Singular nouns
   // like "file", "form" and "agent" are too ambiguous outside navigation.
   const questionPages=names.filter(name=>!['Home','Trash','Shared','Starred','Code','Space','Activity'].includes(name));
@@ -75,6 +153,7 @@ const scoutLiveViews=(()=>{
       if(index!==-1)return active[index];
       if(slot)return active[(Number(slot[1])||numbers.indexOf(slot[1]))-1];
       if(word==='last')return active.at(-1);
+      if(word==='dashboard' && active.includes('Dashboard') && !/\bmy dashboard\b/.test(text))return 'Dashboard';
       return destinations.get(word);
     };
     // A task still needs Scout's answer even when the pages are an exact match.
@@ -82,6 +161,7 @@ const scoutLiveViews=(()=>{
     const list=source=>{
       const parts=source.replace(/[,.;]? (?:and )?then (?:please )?/g,' and ').replace(/, (?:and|plus) /g,',').split(/\s*(?:,|&|\+|\/)\s*| (?:and|plus|with|alongside|next to|beside|as well as|together with|against|versus|vs\.?) /);
       const items=parts.flatMap(p=>{
+        if(label(p))return [label(p)];
         const part=p.replace(/^(?:also |show (?:me )?|open (?:up )?|add |pull up |bring up |check |look at |review |go over |put |display )+/,'').trim();
         const key=label(part);
         // Speech recognition can drop every comma between app names.
@@ -198,7 +278,10 @@ const scoutLiveViews=(()=>{
       Skills:['skill','#e5b670'],Automations:['workflow','#bf9cff'],Triggers:['bell'],
       Code:['code','#80adff'],Simulations:['simulation','#82bfff'],Organizations:['building','#ebb669'],
       Plugins:['plug'],Activity:['activity'],Space:['recent'],Shared:['link'],Starred:['star','#f3c563'],
-      Home:['home','#83b6ff'],Trash:['trash','#ef929c']
+      Home:['home','#83b6ff'],Trash:['trash','#ef929c'],Web:['link','#68b4fa'],Dashboard:['chart','#85b9ff'],
+      Reports:['chart','#85b9ff'],Lists:['folder','#ebb669'],Directory:['people','#7dbaff'],
+      Watchlist:['sheet','#65c993'],Review:['review','#b897ed'],Drafts:['draft','#ef91b8'],Scheduled:['scheduled','#b897ed'],
+      Companies:['building','#ebb669'],Deals:['people','#65c993'],Deadlines:['deadline','#efae84'],Checklist:['form','#79cdb5'],Usage:['chart','#72bfee']
     };
     const [glyph,color]=apps[name] || [];
     const type={PDFs:'PDF',Databases:'Database',Snippets:'Snippet',Chats:'Chat'}[name];
@@ -214,7 +297,7 @@ const scoutLiveViews=(()=>{
     const frames=new Map();
     let active=[],recent=[],previous=[],displayed=[],promoted,suspended=false;
     let expanded;
-    const fileViews=new Set(['Docs','Sheets','Charts','Slides','Notes','Snippets','Forms','PDFs','Drawings','Databases']);
+    const fileViews=new Set([...scoutVisuals.slots,'Docs','Sheets','Charts','Slides','Notes','Snippets','Forms','PDFs','Drawings','Databases']);
     // Expansion is a presentation change. Never rebuild the layout, unload
     // another editor, or change the user's previous-layout history.
     function exitFile(){
@@ -240,6 +323,85 @@ const scoutLiveViews=(()=>{
       if(expanded.origin!=='Fullscreen')showFileMode('Fullscreen');
       resize();
     }
+    const visual=name=>scoutVisuals.slots.includes(name);
+    // Keep only the current set of visual results. A user can bring back a
+    // removed panel or replace an app from Manage views without asking again.
+    let visuals=new Map();
+    const label=name=>visuals.get(name)?.visual.name || name;
+    function paint(name,frame){
+      const data=visuals.get(name),win=frame.contentWindow;
+      if(!data || frame.hidden || !win?.scoutShowOutput || frame.painting===data ||
+          frame.contentDocument.querySelector('.scout-visual')?.dataset.reply===data.id)return;
+      const valid=()=>!signal.aborted && !suspended && visuals.get(name)===data &&
+        frames.get(name)===frame && frame.contentWindow===win && !frame.hidden;
+      frame.painting=data;
+      win.scoutShowOutput(data,valid).then(anchor=>{
+        if(anchor && valid())data.ready(anchor,frame);
+      }).catch(()=>{}).finally(()=>{if(frame.painting===data)delete frame.painting;});
+    }
+    // The parent owns links to saved sheets. A visual frame never opens
+    // storage, starts an Office engine, or requests workspace credentials.
+    window.addEventListener('storage',()=>queueMicrotask(refreshSeries),{signal});
+    let reading;
+    function refreshSeries(){
+      const open=visuals,first=open.values().next().value;
+      const link=first?.sheet;
+      if(!link || signal.aborted || suspended || !active.some(visual))return;
+      const file=scoutStoredFile(link.id);
+      const stamp=file?.type==='Sheet'?(file.officeBlob || file.updated):null;
+      if(stamp===link.stamp || reading?.link===link && reading.stamp===stamp)return;
+      const ticket=reading={link,stamp};
+      const update=async()=>{
+        if(!file || file.type!=='Sheet')return;
+        const book=await chartWorkbook(file,undefined,scoutCallCalculate);
+        return scoutVisuals.fromSheet(book.read(link.tab),file.name+' · '+link.tab,link.request);
+      };
+      update().catch(()=>null).then(result=>{
+        if(reading!==ticket)return;
+        reading=null;
+        if(open!==visuals || signal.aborted || suspended)return;
+        const panels=result?.panels || Array.from(open.values(),v=>({name:v.visual.name,title:'Source changed',
+          type:'text',text:result?.text || 'This range is no longer available. Check the source worksheet.'}));
+        const channels=scoutVisuals.link(panels);
+        channels[0]?.select(first.channel?.x);
+        const id=crypto.randomUUID();
+        link.stamp=stamp;
+        visuals=new Map([...open].map(([key,data],i)=>[key,{...data,visual:panels[i],session:{},channel:channels[i],id,ready:()=>{}}]));
+        for(const key of displayed)if(visual(key))paint(key,frames.get(key));
+      });
+    }
+    window.addEventListener('scout:reveal-canvas',event=>{
+      if(!event.detail || suspended || !['Miniplayer','Minimize'].includes(dialog.dataset.view) ||
+         !displayed.some(k=>visuals.get(k)?.messageId===event.detail))return;
+      event.preventDefault();
+      showFileMode('Window');
+    },{signal});
+    function present({id,presentation:{panels,sheet},webCitations},ready,layout){
+      const native=layout || active.filter(v=>!visual(v));
+      const clock=panels[0].fall && scoutVisuals.clock(panels[0].fall);
+      const channels=scoutVisuals.link(panels);
+      const sessions=scoutCanvas.sessions(panels);
+      const next=visuals.size && visuals.values().next().value.id===id?visuals:
+        new Map(panels.map((visual,i)=>[scoutVisuals.slots[i],{visual,id,messageId:id,clock,sheet,session:{...sessions[i],sources:webCitations},channel:channels[i],sources:webCitations,ready}]));
+      const available=[...next.keys()].slice(0,limit-native.length);
+      const old=visuals;
+      visuals=next;
+      const error=available.length && apply({views:[...native,...available]});
+      if(error){visuals=old;return error;}
+      if(old!==next)old.values().next().value?.clock?.stop();
+      const keep=name=>!visual(name) || next.has(name);
+      previous=previous.filter(keep);
+      recent=recent.filter(keep);
+      // Keep empty visual frames warm when a lesson shrinks and expands.
+      // apply() still evicts them for any new app at the four-frame limit.
+      for(const name of old.keys())if(!next.has(name)){
+        const f=frames.get(name);
+        if(f?.hidden)f.contentWindow?.scoutClearVisual?.();
+      }
+      if(available.length && available.length<next.size)return 'I kept the open apps. The remaining visuals are in Manage views.';
+      if(!available.length)return 'All four views are in use. Choose a visual in Manage views to replace one.';
+    }
+    const menuIcon=name=>viewIcon(visual(name)?'Dashboard':name);
     const header=dialog.querySelector('header');
     const options=dialog.querySelector('.voice-options');
     const modes=dialog.querySelector('#voice-views');
@@ -255,14 +417,30 @@ const scoutLiveViews=(()=>{
     dialog.querySelector('.voice-view').append(panel);
     switcher.setAttribute('aria-expanded','false');
     signal.addEventListener('abort',()=>{switcher.remove();panel.remove();},{once:true});
-    function toggle(open){
+    // Use the mounted reader's own return action. This preserves scroll,
+    // filters and drafts and never navigates the parent tab's history.
+    function returnControl(name){
+      if(!displayed.includes(name) || surface.inert)return;
+      const doc=frames.get(name)?.contentDocument;
+      if(!doc || doc.querySelector('dialog[open]'))return;
+      const controls=doc.querySelectorAll('.comm-mail-surface.drill .comm-back,.conversation-open .slack-header .chat-header-back,.messages-thread:not([hidden]) .messages-thread-header > button:first-child,.scout-output-tools button[aria-label^="Back to "]');
+      return [...controls].find(button=>!button.disabled && button.getClientRects().length);
+    }
+    function back(name){
+      const control=returnControl(name);
+      if(!control)return false;
+      interact(name);
+      control.click();
+      return true;
+    }
+    function toggle(open,replacing){
       panel.hidden=!open;
       switcher.setAttribute('aria-expanded',String(open));
       if(!open)return;
       const title=document.createElement('div');
       title.className='live-picker-title';
       const heading=document.createElement('strong');
-      heading.textContent='Manage views';
+      heading.textContent=replacing?'Replace a view with '+label(replacing):'Manage views';
       const dismiss=document.createElement('button');
       dismiss.type='button';
       dismiss.ariaLabel='Close Manage views';
@@ -277,26 +455,58 @@ const scoutLiveViews=(()=>{
         button.onclick=()=>{toggle(false);options.focus();change(action);};
         return button;
       };
-      for(const name of [...active,...names.filter(p=>!active.includes(p))]){
+      if(replacing){
+        for(const name of active){
+          const action=row('Replace '+label(name),{views:active.map(v=>v===name?replacing:v),drop:[name]});
+          action.prepend(menuIcon(name));
+          panel.append(action);
+        }
+        const cancel=row('Cancel',null);
+        cancel.onclick=()=>toggle(true);
+        panel.append(cancel);
+        panel.querySelector(':scope > button').focus({preventScroll:true});
+        return;
+      }
+      const filter=document.createElement('input');
+      filter.type='search';
+      filter.ariaLabel=filter.placeholder='Find a view';
+      filter.oninput=()=>{
+        const term=filter.value.trim().toLowerCase();
+        for(const group of panel.querySelectorAll('.live-choice'))group.hidden=!group.dataset.terms.includes(term);
+        panel.scrollTop=0;
+      };
+      panel.append(filter);
+      for(const name of displayed){
+        if(visual(name) || !returnControl(name))continue;
+        const action=row('Back to '+(name==='Mail'?'email list':name==='Messages'?'conversations':name),null);
+        action.prepend(outlineIcon('previous'));
+        action.onclick=()=>{toggle(false);options.focus();back(name);};
+        panel.append(action);
+      }
+      for(const name of [...active,...[...visuals.keys(),...choices].filter(p=>!active.includes(p))]){
         const group=document.createElement('div');
         group.className='live-choice';
+        group.dataset.terms=[label(name).toLowerCase(),name.toLowerCase(),...[...destinations].filter(([,v])=>v===name).map(([key])=>key)].join(' ');
         const selected=active.includes(name);
         const action=selected?{views:active.filter(p=>p!==name),drop:[name]}:{views:[...active,name]};
-        const main=row(name,selected?{views:[name,...active.filter(p=>p!==name)]}:action);
-        main.prepend(viewIcon(name));
-        if(selected)main.title='Move '+name+' first';
+        const main=row(label(name),selected?{views:[name,...active.filter(p=>p!==name)]}:action);
+        main.prepend(menuIcon(name));
+        if(selected)main.title='Move '+label(name)+' first';
         const control=row('',action);
-        control.ariaLabel=control.title=(selected?'Remove ':'Add ')+name;
+        control.ariaLabel=control.title=(selected?'Remove ':'Add ')+label(name);
         control.setAttribute('aria-pressed',String(selected));
         control.append(document.createElement('span'));
-        main.disabled=control.disabled=!selected && active.length>=limit;
+        if(!selected && active.length>=limit){
+          main.onclick=control.onclick=()=>toggle(true,name);
+          control.ariaLabel=control.title='Replace a view with '+label(name);
+        }
         group.append(main,control);
         panel.append(group);
       }
-      if(active.length>1)panel.append(row('Only '+active[0],{views:[active[0]]}));
+      if(active.length>1)panel.append(row('Only '+label(active[0]),{views:[active[0]]}));
       if(previous.length)panel.append(row('Previous layout',{views:previous}));
       panel.scrollTop=0;
-      panel.querySelector('.live-choice button')?.focus({preventScroll:true});
+      dismiss.focus({preventScroll:true});
     }
 
     switcher.onclick=()=>{
@@ -343,9 +553,11 @@ const scoutLiveViews=(()=>{
       for(const [name,f] of frames){
         const slot=displayed.indexOf(name);
         const returning=f.hidden && slot>=0;
+        if(slot<0 && !f.hidden && visual(name))f.contentDocument?.querySelector('video.call-media,.canvas-film video')?.pause();
         f.hidden=slot<0;
         f.inert=slot<0;
         if(returning)f.contentWindow?.scoutRefreshPreview?.();
+        if(slot>=0 && visual(name))paint(name,f);
         f.style.order=String(slot);
         f.dataset.slot=String(slot+1);
         // The tall pane in a three-way split cannot infer the height of
@@ -372,9 +584,16 @@ const scoutLiveViews=(()=>{
       const frame=document.createElement('iframe');
       frame.title=name+' in Scout call';
       frame.dataset.scoutView=name;
-      const params={...pages[name]};
+      if(widgets.includes(name))frame.dataset.scoutWidget=name;
+      if(templates[name])frame.scoutTemplate=templates[name];
+      if(visual(name)){
+        frame.scoutRefreshSeries=refreshSeries;
+        frame.scoutTemplate='Explain visually ';
+        frame.scoutDismiss=()=>change({views:active.filter(v=>v!==name),drop:[name]});
+      }
+      const params={...(pages[name] || extras[name] || {view:'Docs'})};
+      if(name==='Mail' || name==='Drafts')frame.dataset.scoutMail='';
       if(name==='Mail'){
-        frame.dataset.scoutMail='';
         Object.assign(params,{mailFolder:initial?.folder || 'inbox',mailAccount:initial?.provider || '',mailConnection:initial?.connectionId || ''});
       }
       // Install the bridge as soon as the native pane is interactive.
@@ -384,15 +603,22 @@ const scoutLiveViews=(()=>{
         if(frames.get(name)!==frame || !frame.contentDocument)return;
         const doc=frame.contentDocument,win=frame.contentWindow;
         if(mounted.has(doc))return;
+        if(visual(name)){
+          const strip=doc.querySelector('.pane-fallback');
+          if(!strip)return;
+          installCallFiles(name,strip,win);
+        }
         mounted.add(doc);
         doc.documentElement.toggleAttribute('data-scout-three',displayed.length===3);
         win.scoutToggleFile=()=>toggleFile(name,frame);
         win.scoutFileExpanded?.(expanded?.name===name);
         doc.addEventListener('keydown',e=>{
-          if(e.key==='Escape' && !e.defaultPrevented && expanded?.name===name &&
-              !doc.querySelector('dialog[open],:popover-open')){
+          if(e.key!=='Escape' || e.defaultPrevented || doc.querySelector('dialog[open],:popover-open'))return;
+          if(expanded?.name===name){
             e.preventDefault();
             restoreFile();
+          }else if(!e.target.closest?.('input,textarea,[contenteditable=true],form') && back(name)){
+            e.preventDefault();
           }
         });
         win.synchronousTheme?.follow(window.synchronousTheme.preference,true);
@@ -400,13 +626,16 @@ const scoutLiveViews=(()=>{
           doc.addEventListener(type,event=>{toggle(false);interact(name,event);},{capture:true,passive:true});
         }
         win.installScoutPane?.(name);
+        if(visual(name))paint(name,frame);
       };
       frame.addEventListener('load',frame.scoutPaneReady);
-      frame.src=workspaceRoute.hrefFromParams(params);
+      if(visual(name))frame.srcdoc=visualDocument;
+      else frame.src=workspaceRoute.hrefFromParams(params);
       frames.set(name,frame);
       surface.insertBefore(frame,pointer);
     }
     function protectedPage(frame){
+      if(frame.scoutDismiss)return false;
       const doc=frame.contentDocument;
       const editor=doc?.defaultView?.scoutEditorHere?.();
       return editor?.dirty?.() || editor?.busy?.() || editor?.isNew?.() ||
@@ -414,6 +643,7 @@ const scoutLiveViews=(()=>{
         doc?.activeElement?.matches('input:not([type=search]),textarea');
     }
     function remove(key){
+      frames.get(key)?.contentDocument?.querySelector('.scout-visual')?.disposeVisual?.();
       frames.get(key)?.remove();
       frames.delete(key);
       discarded(key);
@@ -431,14 +661,14 @@ const scoutLiveViews=(()=>{
       dialog.removeAttribute('data-live-mail');
       for(const [key,f] of frames)if(discard || !protectedPage(f))remove(key);
       if(!frames.size)surface.remove();
-      if(discard){recent=[];previous=[];}
+      if(discard){recent=[];previous=[];visuals.values().next().value?.clock?.stop();visuals.clear();}
       else if(active.length)previous=active;
       active=[];displayed=[];
     }
     function apply({views,drop=[],notice},initial){
       if(!panel.hidden)toggle(false);
       if(notice)return notice;
-      if(views.length>limit || !views.every(v=>names.includes(v)) || new Set(views).size!==views.length)return capacity;
+      if(views.length>limit || !views.every(v=>choices.includes(v) || visual(v)) || new Set(views).size!==views.length)return capacity;
       if(!views.length){clear(false);return '';}
       // Reject the whole change before evicting anything if it would destroy
       // a dialog or editor. A hidden editor uses one of the four frame slots.
@@ -457,13 +687,14 @@ const scoutLiveViews=(()=>{
       surface.hidden=false;
       if(!surface.isConnected){surface.append(pointer);stage.prepend(surface);}
       if(!closeButton.isConnected)header.append(closeButton);
-      closeButton.ariaLabel=closeButton.title=active.length===1?'Close '+active[0]:'Close all views';
+      closeButton.ariaLabel=closeButton.title=active.length===1?'Close '+label(active[0]):'Close all views';
       surface.ariaLabel=views.join(', ');
       dialog.dataset.liveMail='';
       for(const name of needed)mount(name,initial);
       resize();
       // Observe the available space, not the grid resized by the callback.
       size.observe(stage);
+      if(added.some(visual))refreshSeries();
       return '';
     }
     function ensureMail(initial){
@@ -477,6 +708,7 @@ const scoutLiveViews=(()=>{
     function suspend(){
       if(!active.length || suspended)return;
       exitFile();
+      for(const name of displayed)if(visual(name))frames.get(name)?.contentDocument?.querySelector('video.call-media,.canvas-film video')?.pause();
       suspended=true;
       toggle(false);
       size.disconnect();
@@ -488,6 +720,7 @@ const scoutLiveViews=(()=>{
       if(!suspended)return;
       suspended=false;
       apply({views:active});
+      refreshSeries();
     }
     function reveal(name){
       if(!active.includes(name) || suspended)return false;
@@ -495,12 +728,138 @@ const scoutLiveViews=(()=>{
       if(!displayed.includes(name)){promoted=name;resize();}
       return displayed.includes(name);
     }
-    return {clear,apply,ensureMail,suspend,resume,reveal,resize,exitFile,restoreFile,
+    function visualContext(){
+      if(suspended)return;
+      const data=displayed.flatMap(key=>{
+        const item=visuals.get(key);
+        if(!item)return [];
+        const {visual:p,channel,clock}=item;
+        const i=channel?.values.indexOf(channel.x);
+        const selected=i>=0?{columns:p.columns || [p.x,p.y],values:(p.points || p.rows)[i],unit:p.unit}:undefined;
+        const interaction=frames.get(key)?.contentDocument?.querySelector('.scout-visual')?.scoutContext?.();
+        return [{pane:key,name:p.name,title:p.title,type:p.type,selected,interaction,
+          ...(p.fall?{height:p.fall.h,gravity:p.fall.g,seconds:clock.time}:{})}];
+      });
+      return data.length?data:undefined;
+    }
+    function replay(cmd,history){
+      // A bookmark stores numeric control positions only. Reopen through the
+      // conversation's existing authorized history, never from a cached plan.
+      if(/^(?:bookmark (?:this|the) canvas|(?:restore|reopen|load|show) (?:my |the )?bookmarked canvas|(?:remove|forget|clear) (?:my |the )?canvas bookmark)$/.test(cmd)){
+        const list=history();
+        const key='synchronous.scoutCanvasBookmarks';
+        try{
+          const entries=JSON.parse(workspaceStorage.getItem(key)||'[]');
+          const saved=entries.find(entry=>list.some(m=>m.id===entry.id));
+          const remaining=entries.filter(entry=>!list.some(m=>m.id===entry.id)).slice(0,49);
+          if(cmd.startsWith('bookmark')){
+            const current=[...visuals.values()];
+            const result=list.find(r=>r.id===current[0]?.messageId);
+            if(!result || !displayed.some(k=>visuals.get(k)?.visual.type==='canvas'))return 'Open an adjustable canvas first.';
+            const values=current.map(v=>v.session?.model?.values||null);
+            workspaceStorage.setItem(key,JSON.stringify([{id:result.id,values},...remaining]));
+            return 'Bookmarked this canvas and its controls for this chat on this device.';
+          }
+          if(!saved)return 'No canvas bookmark in this chat.';
+          if(/^(remove|forget|clear)/.test(cmd)){
+            workspaceStorage.setItem(key,JSON.stringify(remaining));return 'Removed the canvas bookmark.';
+          }
+          const result=list.find(m=>m.id===saved.id);
+          const panels=scoutVisuals.restore(result.visualPlan);
+          if(!panels)return 'The saved canvas is unavailable.';
+          for(const [i,p] of panels.entries()){
+            if(p.type!=='canvas')continue;
+            const values=saved.values[i];
+            if(!Array.isArray(values) || values.length!==p.inputs.length)return 'The canvas controls changed.';
+            const updated=scoutCanvas.panel({...p,inputs:p.inputs.map((f,j)=>({...f,value:values[j]}))},p);
+            if(!updated)return 'The canvas controls changed.';
+            panels[i]=updated;
+          }
+          const issue=present({...result,id:crypto.randomUUID(),presentation:{panels}},()=>{});
+          if(!issue)for(const v of visuals.values())v.messageId=result.id;
+          return issue||'Restored the bookmarked canvas.';
+        }catch{return 'The canvas bookmark is unavailable on this device.';}
+      }
+      const saved=/^(?:(?:please|can you|could you|can u|would you) )*(?:(?:go |take me )?back to|show|bring back|reopen|restore|return to|load|pull up)(?: me)? (?:(?:my|the|our) )?(last|previous|latest|prior|earlier|first) (?:visuals?|canvas|explanation|lesson|simulation|diagram|generated (?:views?|screens?)|visual layout)(?: again)?$/.exec(cmd);
+      const visible=displayed.map(k=>visuals.get(k)).filter(Boolean);
+      if(saved){
+        const list=history();
+        const current=list.findIndex(m=>m.id===visible[0]?.messageId);
+        const index=saved[1]==='first'?list.length-1:/previous|prior|earlier/.test(saved[1])?current+1:0;
+        const result=list[index],panels=scoutVisuals.restore(result?.visualPlan);
+        if(!panels)return 'I couldn’t find that visual in this chat.';
+        const restoreLayout=cmd.includes('visual layout') && Array.isArray(result.visualLayout);
+        const layout=restoreLayout?unique(result.visualLayout.filter(v=>choices.includes(v))).slice(0,limit-1):undefined;
+        const issue=present({...result,presentation:{panels}},()=>{},layout);
+        return issue || 'Showing '+panels.slice(0,active.filter(visual).length).map(p=>p.name).join(', ')+'.';
+      }
+      if(!visible.length)return;
+      const controls=displayed.filter(visual).map(k=>frames.get(k)?.contentDocument?.querySelector('.scout-visual')).filter(Boolean);
+      const interactions=new Map();
+      for(const c of controls){
+        const action=c.scoutCommand?.(cmd);
+        if(action)interactions.set(c.scoutModel || c,action);
+      }
+      if(interactions.size>1)return 'Expand the pane you want to control first.';
+      if(interactions.size===1)return interactions.values().next().value();
+      const rotate=/^(?:please )?(?:rotate|turn) (?:the )?(?:3d )?(model|globe|map) (left|right|up|down)$/.exec(cmd);
+      const zoom=/^(?:please )?(zoom in|zoom out|reset)(?: on)? (?:the )?(?:3d )?(model|globe|map)$/.exec(cmd);
+      const center=/^(?:please )?(?:center|centre|focus) (?:the )?(?:globe|map) on (.+)$/.exec(cmd);
+      if(rotate || zoom || center){
+        const target=(rotate?.[1] || zoom?.[2])==='model'?'model':'map';
+        const matches=controls.filter(c=>c.scoutOrbit && c.dataset.spatial===target);
+        if(matches.length>1)return 'Which '+target+' should I move?';
+        if(matches.length===1){
+          const key=rotate?'Arrow'+rotate[2][0].toUpperCase()+rotate[2].slice(1):zoom?
+            ({'zoom in':'+','zoom out':'-',reset:'Home'})[zoom[1]]:'center';
+          if(matches[0].scoutOrbit(key,center?.[1]))return '';
+        }
+        return;
+      }
+      const timelines=[...new Set(controls.map(c=>c.scoutTimeline).filter(Boolean))];
+      const timeline=timelines.length===1 && timelines[0];
+      if(timeline && /^(?:please )?(?:play|pause|resume|restart|reset|replay)(?: the)? (?:simulation|animation|motion|drop)$/.test(cmd)){
+        if(/\b(?:restart|reset|replay)\b/.test(cmd))timeline.seek(0);
+        if(/\bpause\b/.test(cmd))timeline.stop();
+        else if(!/\breset\b/.test(cmd) && !timeline.running)timeline.play();
+        return '';
+      }
+      const seek=/^(?:please )?(?:jump to|go to|show|pause at|scrub to|set (?:the )?time to) (\d+(?:\.\d+)?) (?:s|secs?|seconds?)$/.exec(cmd);
+      if(timeline && seek){
+        if(+seek[1]>timeline.duration)return 'That time is past the end of the simulation.';
+        timeline.seek(+seek[1]);return 'At '+seek[1]+' seconds.';
+      }
+      const point=/^(?:please )?(?:highlight|select|focus on|inspect|jump to|show me|show|compare at|go to)(?: the)?(?: point (?:at|for)| year| value (?:at|for))? (-?\d+(?:\.\d+)?|first|last|next|previous)(?: (?:on (?:the )?(?:graph|chart|plot)|point|observation|year))?$/.exec(cmd);
+      const linked=visible.filter(d=>d.channel);
+      if(!linked.length || !point || (displayed.length!==visible.length && !/\b(?:point|observation|graph|chart|plot|year)\b/.test(cmd)))return;
+      const matches=linked.filter(d=>!Number.isFinite(+point[1]) || d.channel.values.includes(+point[1]));
+      if(!matches.length)return 'That value isn’t in the displayed data.';
+      if(new Set(matches.map(d=>d.channel.axis.toLowerCase())).size>1)return 'Which graph should I use?';
+      const {channel,visual:p}=matches[0],v=channel.values;
+      const cur=v.includes(channel.x)?v.indexOf(channel.x):Math.floor(v.length/2);
+      const x=({first:v[0],last:v.at(-1),next:v[cur+1],previous:v[cur-1]})[point[1]] ?? Number(point[1]);
+      if(!channel.select(x))return 'There are no more points in that direction.';
+      const row=(p.points || p.rows)[v.indexOf(x)];
+      const labels=p.columns || [p.x,p.y];
+      return row.map((n,i)=>labels[i]+' '+n).join(', ')+'.';
+    }
+    return {visualContext,replay,back,clear,apply,present,ensureMail,suspend,resume,reveal,resize,exitFile,restoreFile,
       get active(){return active.slice();},get displayed(){return suspended?[]:displayed.slice();},
       get suspended(){return suspended;},frame:name=>frames.get(name),get mail(){return frames.get('Mail');},
       visible:name=>!suspended && displayed.includes(name),get open(){return active.length>0;},
-      parse:text=>plan(text,active,recent,previous)};
+      parse:text=>{
+        // Only treat a generated heading as a target in a layout command.
+        // It is a label, never a route or an instruction.
+        const cmd=/^(?:please )?(remove|close|hide|show only|keep only|focus on|just show|only show|bring back|add|reopen|restore) (?:the )?(.+?)(?: (?:pane|view|screen))?[.?!]*$/i.exec(text.trim());
+        if(cmd){
+          const matches=[...visuals.keys()].filter(v=>label(v).toLowerCase()===cmd[2].toLowerCase());
+          if(matches.length===1 && !destinations.has(cmd[2].toLowerCase()))return /^(remove|close|hide)$/i.test(cmd[1])?
+            {views:active.filter(v=>v!==matches[0]),drop:matches}:/^(bring back|add|reopen|restore)$/i.test(cmd[1])?
+            {views:unique([...active,...matches])}:{views:matches};
+        }
+        return plan(text,active,recent,previous);
+      }};
   }
-  return {plan,create,names:names.slice(),identify:word=>destinations.get(word.toLowerCase()),
-    params:name=>Object.hasOwn(pages,name)?{...pages[name]}:null};
+  return {plan,create,review,names:names.slice(),choices:choices.slice(),identify:word=>destinations.get(word.toLowerCase()),
+    params:name=>choices.includes(name)?{...(pages[name] || extras[name])}:null};
 })();

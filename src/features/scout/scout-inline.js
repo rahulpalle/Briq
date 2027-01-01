@@ -48,6 +48,113 @@ const scoutInline=(()=>{
       /\b(?:write|draft|make|create|prepare|generate|give me|suggest)\b.*\b(?:brief|summary|report|plan|steps|ideas|examples?|recommendations?|agenda|itinerary|timeline|strategy|list)\b/.test(text))return 'answer';
     return null;
   }
+  // Only explicit, display-only call requests bypass app navigation. "Open
+  // my dashboard" still means Home. Saved files keep their normal tools.
+  function callFormat(prompt){
+    const text=prompt.toLowerCase().trim();
+    if(/\b(?:save|export|attach|send|publish|share(?! prices?)|edit|update|delete|schedule|download|editable|write to|add to|insert|append|rename|open|switch to|split screen|chat only|no screens?)\b/.test(text) ||
+        /\b(?:file|workbook|spreadsheet|sheet|document|doc|slides?|deck|pdf|xlsx|csv|folder|task|event|note|email|message)s?\b/.test(text) ||
+        /\b(?:how (?:can|do|to|would)|explain how|what is a|don['’]t|do not)\b/.test(text))return;
+    const kind=intent(prompt);
+    const create=/\b(?:make|build|generate|create|prepare|design|draw|put together|turn .+ into)\b/.test(text);
+    const display=/\b(?:show|display|give|pull|bring up|render|plot|list|find|get|fetch|compare|look up|search)\b/.test(text);
+    if(/\bdashboard\b/.test(text) && (create || display && /\b(?:a|an|new|stock|market|financial|web|custom|live|data) dashboard\b|\bdashboard (?:of|for|with|comparing)\b/.test(text)))return 'dashboard';
+    if(isData(kind) && !/^(?:show |view |my )?(?:my |the )?(?:charts?|tables?)[.!?]*$/.test(text))return kind;
+    if((create || display || /\b(?:latest|current|today|live|recent|now)\b/.test(text)) &&
+        /\b(?:watch ?list|stock list|stocks|stock prices?|share prices?|stock quotes?|tickers?|market movers|stock watch ?list|market prices?)\b/.test(text))return 'watchlist';
+    if((create || display) && /\b(?:brief|report|itinerary|timeline|comparison|pros and cons|recommendations|rankings)\b/.test(text))return 'brief';
+    if(/\b(?:search (?:the )?(?:web|internet)|look (?:up .+ )?online|from (?:the )?(?:web|internet)|web results)\b/.test(text))return 'web';
+  }
+  function needsMarketSources(prompt){
+    const current=/\b(?:stocks?|tickers?|share prices?|watch ?list|market movers|stock quotes?)\b/i.test(prompt) &&
+      /\b(?:live|current|today|now|latest|recent|real[ -]?time|web|online)\b/i.test(prompt);
+    const performance=/\b(?:returns?|cagr|adjusted close|total shareholder return|stock performance|stock price history)\b/i.test(prompt) &&
+      /\b(?:past|over|last|since|yearly|annual(?:i[sz]ed)?|historical|\d+\s*[- ]?\s*(?:years?|yrs?|y|months?)|(?:19|20)\d\d)\b/i.test(prompt) &&
+      /\b(?:stocks?|tickers?|shares?|etfs?|funds?|indices|index|market|spy|qqq|googl?|meta|apple|google|microsoft|nvidia)\b/i.test(prompt);
+    return (current || performance) &&
+      !/\b(?:mock|demo|sample|example|simulated|hypothetical|fictional|my data|using these|from this)\b/i.test(prompt);
+  }
+  function callIntent(prompt,live){
+    if(live?.visual)return 'answer';
+    const format=callFormat(prompt);
+    return format==='watchlist'?'table':isData(format)?format:format?'answer':intent(prompt);
+  }
+
+  // Provider offsets refer to the original answer. Remove only annotated
+  // markers so they cannot turn a numeric value into a link or break a plot.
+  function callText(reply){
+    const body=reply.text || '';
+    let start=0,text='';
+    for(const cite of Array.isArray(reply.webCitations)?reply.webCitations:[]){
+      if(!Number.isInteger(cite?.before) || !Number.isInteger(cite.after) ||
+         cite.before<start || cite.after<cite.before || cite.after>body.length)continue;
+      text+=body.slice(start,cite.before);
+      start=cite.after;
+    }
+    return text+body.slice(start);
+  }
+  function callSources(citations){
+    const sources=element('div','','voice-sources'),seen=new Set();
+    for(const cite of Array.isArray(citations)?citations:[]){
+      let url;
+      try{url=new URL(cite?.url);}catch{continue;}
+      if(!['http:','https:'].includes(url.protocol) || seen.has(url.href))continue;
+      seen.add(url.href);
+      const link=element('a',cite.title || url.hostname);
+      link.href=url.href;
+      link.target='_blank';
+      link.rel='noopener noreferrer';
+      link.title=url.hostname;
+      sources.append(link);
+    }
+    return sources;
+  }
+  function callResult(prompt,reply){
+    if(!reply.id || !reply.text || reply.generatedMedia || reply.deliveries?.length || reply.inlineKind==='draft')return;
+    const text=callText(reply).trim(),format=callFormat(prompt);
+    const sources=Array.isArray(reply.webCitations)?reply.webCitations:[];
+    const fenced=/^\s*\x60{3}(chart|bar|table)\b/m.exec(text)?.[1];
+    const lines=text.split('\n');
+    const table=lines.some((line,i)=>line.includes('|') && readTable(lines,i,'table'));
+    const kind=isData(reply.inlineKind)?reply.inlineKind:fenced || (table?'table':reply.inlineKind);
+    const structured=table || fenced || rich(text,kind);
+    const requested=format || /\b(?:show|display|make|build|generate|give|create|write|prepare|put together|render|list)\b/i.test(prompt) &&
+      ['checklist','code','answer'].includes(kind);
+    if(!text || !sources.length && !table && !fenced && !(structured && requested))return;
+    const dashboard=format==='dashboard';
+    const plot=dashboard || kind==='chart' || kind==='bar';
+    const page=dashboard?'Dashboard':format==='watchlist'?'Watchlist':plot?'Charts':
+      sources.length || format==='web'?'Web':table?'Sheets':'Docs';
+    const title=dashboard?'Dashboard':format==='watchlist'?'Watchlist':plot?'Preview':table?'Table':
+      sources.length?'Web results':kind==='checklist'?'Checklist':kind==='code'?'Code':'Brief';
+    return {page,title,text,kind,id:reply.id,sources};
+  }
+  // A direct replot is a change of representation, not a new lookup. Only
+  // accept one previous dataset and an unambiguous, complete numeric series.
+  function replot(prompt,reply){
+    const request=prompt.trim().replace(/^(?:please )?(?:turn|make|convert) (.+) into (?:a )?(?:bar )?(?:chart|graph)[.!?]*$/i,'chart $1');
+    const match=/^(?:(?:please|now|can you|could you) )*(?:(?:chart|graph|plot|visuali[sz]e) |(?:make|show|draw|create)(?: me)? (?:a )?(?:bar )?(?:chart|graph) (?:of|from|for) )(?:(?:these|the|those|that|this) )?(prices?|changes?|values?|data|list|results?|stocks?|watch ?list|it|this|that|those|these)[.!?]*$/i.exec(request);
+    if(!match || !reply?.webCitations?.length || reply.role!=='assistant')return;
+    const text=callText(reply),lines=text.split('\n');
+    const tables=lines.map((_,i)=>readTable(lines,i,'table')).filter(Boolean);
+    if(tables.length!==1)return;
+    const {header,rows}=tables[0];
+    if(rows.length<2 || rows.length>200)return;
+    const prices=/^price/i.test(match[1]) || /^(?:list|stocks?|watch ?list)$/i.test(match[1]) && header.some(h=>/\bprice\b/i.test(h));
+    const metric=prices?/\bprice\b/i:/^change/i.test(match[1])?/\bchange\b/i:null;
+    const columns=header.map((name,i)=>i && (!metric || metric.test(name)) &&
+      rows.every(row=>Number.isFinite(number(row[i])))?i:0).filter(Boolean);
+    if(columns.length!==1)return;
+    const i=columns[0];
+    const units=new Set(rows.map(row=>row[i].replace(/[-+−.,0-9]/g,'')));
+    const currency=header.findIndex(h=>/\bcurrency\b/i.test(h));
+    if(units.size!==1 || currency>=0 && new Set(rows.map(row=>row[currency])).size!==1 ||
+       !rows.every(row=>row[0]) || new Set(rows.map(row=>row[0])).size!==rows.length)return;
+    const source=lines.find(line=>!line.includes('|') && /\bas of\b/i.test(line));
+    const label=prices && currency>=0 && rows[0][currency]?header[i]+' ('+rows[0][currency]+')':header[i];
+    return {text:(source?source+'\n\n':'')+markdown([[header[0],label],...rows.map(row=>[row[0],row[i]])]),
+      citations:reply.webCitations.map(({url,title})=>({url,title}))};
+  }
   function markdown(rows){
     const lines=rows.map(row=>'| '+row.map(x=>String(x??'').replace(/\r?\n/g,' ').replaceAll('|','\\|')).join(' | ')+' |');
     lines.splice(1,0,'|'+rows[0].map(()=>' --- ').join('|')+'|');
@@ -107,7 +214,7 @@ const scoutInline=(()=>{
     return kind==='draft' || text.includes('|') || /^\s*(?:```|>|#{1,6}\s|[-*+]\s|\d+[.)]\s)/m.test(text);
   }
   function snippet(language,source,context){
-    if(language.toLowerCase()==='draft')return scoutDraftPreview(source,context);
+    if(language.toLowerCase()==='draft' && !context?.previewOnly)return scoutDraftPreview(source,context);
     const box=element('div','','scout-snippet');
     const bar=element('div','','scout-snippet-bar');
     const md=/^(md|markdown)$/i.test(language);
@@ -671,5 +778,5 @@ const scoutInline=(()=>{
     frame.setAttribute('height',top+h+60);
     return reportPng(new XMLSerializer().serializeToString(frame));
   }
-  return {pasteStructured,renderPastePreviews,intent,mixedOutput,isData,rich,append,growth,fromSource,markdown,chartImages};
+  return {needsMarketSources,replot,callFormat,callIntent,callResult,callSources,callText,pasteStructured,renderPastePreviews,intent,mixedOutput,isData,rich,append,growth,fromSource,markdown,chartImages};
 })();
