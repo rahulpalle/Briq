@@ -114,7 +114,78 @@ const scoutLiveViews=(()=>{
   const ordinal=['first','second','third','fourth'];
   const unique=list=>[...new Set(list)];
   const capacity='Up to four views fit at once. Which view should I replace?';
-  function plan(input,active=[],recent=[],previous=[]){
+  // Resolve the whole instruction against one snapshot. A partial or
+  // ambiguous match must never rearrange the other panes.
+  function screenAction(text,active,previous,{shown=active,stacked=false,focus,visuals=new Map()}={}){
+    if(/^(?:restore|reopen|bring back|undo)(?: the| my)? (?:previous |last |closed )?(?:layout|split|screens|views|screen layout|screen change)$|^(?:bring (?:them|the screens|the views) back|show (?:my |the )?(?:views|screens) again|undo (?:that |the )?close)$/.test(text))
+      return previous.length?{views:previous}:null;
+    if(!active.length)return;
+    if(/^(?:go |take me |return |switch )?(?:back )?to (?:just )?(?:the |my )?(?:orb|call|scout)(?: only)?$|^clear (?:my |the )?screen$|^(?:no (?:more )?(?:screens|views)|put (?:them|those|these) away|close (?:all )?(?:the )?screens and (?:go )?back to (?:the )?(?:orb|call))$/.test(text))
+      return {views:[],drop:active};
+    const dismiss=/^(?:close(?: out(?: of)?)?|shut(?: down)?|dismiss|clear|hide|drop|remove|get rid of|take away|put away|stop showing|exit) (.+)$/.exec(text)
+      || /^take (.+?) (?:away|down|off(?: (?:the |my )?screen)?)$/.exec(text);
+    const keep=/^(?:leave only|keep (?:only|just)|only keep|show only|only show|just show|focus on) (.+)$/.exec(text);
+    if(!dismiss && !keep)return;
+    let what=(dismiss||keep)[1].replace(/ (?:from|off) (?:my |the |this )?(?:screen|call|layout|grid)$/,'');
+    const except=/^(?:everything|all|all (?:the )?(?:views|screens|panes|panels)) (?:but|except(?: for)?) (.+)$/.exec(what);
+    if(dismiss && /^(?:all )?(?:the )?others?(?: screens| views| panes| panels)?$/.test(what)){
+      const selected=shown.length===1?shown[0]:focus;
+      if(!shown.includes(selected))return {notice:'Which screen should I keep?'};
+      return {views:[selected],drop:active.filter(k=>k!==selected)};
+    }
+    if(except)what=except[1];
+    else if(dismiss && /^(?:(?:all |both )?(?:(?:of )?(?:my|the|these|those|your|open|current) )*(?:panels|screens|views|windows|panes|them)|all|everything|all of (?:them|these|those)|both)$/.test(what))
+      return {views:[],drop:active};
+    if(dismiss && /^(?:all )?(?:the )?(?:generated (?:screens|views|panels)|visuals|canvases)$/.test(what))
+      return {views:active.filter(k=>visuals.has(k)===!!except),drop:active.filter(k=>visuals.has(k)!==!!except)};
+    const normalize=s=>s.toLowerCase().replace(/[-–—]/g,' ').replace(/\s+/g,' ').trim();
+    const unknown={notice:'Which screen? You can use its name or number.'};
+    const resolve=part=>{
+      const key=normalize(part).replace(/^(?:(?:my|the|your|our) )+/,'')
+        .replace(/^(?:screens?|panes?|panels?|views?|ones?) (?:on (?:the )?|in (?:the )?|number )?/,'')
+        .replace(/ (?:side|corner|one|pane|screen|window|panel|view|tab)s?$/,'');
+      const slot=ordinal.indexOf(key);
+      if(slot>=0)return shown[slot];
+      if(/^(?:[1-4]|one|two|three|four)$/.test(key))return shown[(Number(key)||numbers.indexOf(key))-1];
+      if(key==='last')return shown.at(-1);
+      if(/^(?:this|that|current|selected|focused|it|screen|view|pane|panel)$/.test(key))
+        return shown.length===1?shown[0]:shown.includes(focus)?focus:undefined;
+      const corner=key.replace(/^upper /,'top ').replace(/^lower /,'bottom ');
+      const positions=shown.length===4?['top left','top right','bottom left','bottom right']:
+        shown.length===3?['left','top right','bottom right']:stacked?['top','bottom']:['left','right'];
+      if(positions.includes(corner))return shown[positions.indexOf(corner)];
+      const native=destinations.get(key);
+      const matches=active.filter(k=>{
+        const p=visuals.get(k)?.visual;
+        return p?[p.name,p.title].some(s=>s && normalize(s)===key):k===native||normalize(k)===key;
+      });
+      if(matches.length)return matches.length===1?matches[0]:undefined;
+      const byType=active.filter(k=>{
+        const p=visuals.get(k)?.visual;
+        if(!p)return false;
+        if(/^(graph|plot|chart)$/.test(key))return p.plot || ['plot','curve','series'].includes(p.type);
+        if(key==='calculator')return p.type==='canvas';
+        if(key==='model'||key==='3d model')return p.space || p.type==='model';
+        if(key==='simulation')return p.scene || p.type==='fall';
+        return p.type===key;
+      });
+      if(byType.length===1)return byType[0];
+      return byType.length?undefined:native;
+    };
+    const whole=resolve(what);
+    const targets=whole?[whole]:unique(what.replace(/, and /g,', ').split(/\s*(?:,|&|\+)\s*| (?:and|plus) /).map(resolve));
+    if(!targets.every(Boolean)){
+      if(dismiss && (targets.some(Boolean)||/\b(?:screens?|views?|panes?|panels?|left|right)\b/.test(what) ||
+        /^(this|that|it)$/.test(what)||[...visuals.values()].some(({visual:p})=>normalize(p.name)===normalize(what))))return unknown;
+      return;
+    }
+    if(keep || except){
+      if(except && targets.some(k=>!active.includes(k)))return unknown;
+      return targets.length>limit?{notice:capacity}:{views:targets};
+    }
+    return {views:active.filter(k=>!targets.includes(k)),drop:targets};
+  }
+  function plan(input,active=[],recent=[],previous=[],context){
     // Voice transcripts often lose spaces, add punctuation, or split a request
     // into sentences. Keep the split instruction separate from the app names.
     let text=input.toLowerCase().trim().replace(/\s+/g,' ').replace(/[.?!]+$/,'')
@@ -132,6 +203,8 @@ const scoutLiveViews=(()=>{
       .replace(/^(?:go |switch |change |move )?from (?:\d+|one|two|three|four)(?: views?| screens?)? to /,'switch to ')
       .replace(/^(?:open|add|bring up|show) (?:me )?(?:a |the )?(?:new|another|second|third|fourth) (?:screen|view|pane) (?:for|with|showing) /,'add ')
       .replace(/^switch from (.+) to (.+)$/,'replace $1 with $2').trim();
+    const direct=screenAction(text,active,previous,context);
+    if(direct)return direct;
     // A grid can be requested before or after the app list. Keep any
     // history when filling empty slots, but explicit lists always win.
     const fill=count=>unique([...active,...recent,...(count===limit?grid:names)]).slice(0,count);
@@ -296,6 +369,7 @@ const scoutLiveViews=(()=>{
   function create({dialog,surface,stage,pointer,closeButton,signal,change,interact,discarded,showFileMode}){
     const frames=new Map();
     let active=[],recent=[],previous=[],displayed=[],promoted,suspended=false;
+    const canvasHistory={};
     let expanded;
     const fileViews=new Set([...scoutVisuals.slots,'Docs','Sheets','Charts','Slides','Notes','Snippets','Forms','PDFs','Drawings','Databases']);
     // Expansion is a presentation change. Never rebuild the layout, unload
@@ -342,32 +416,41 @@ const scoutLiveViews=(()=>{
     // The parent owns links to saved sheets. A visual frame never opens
     // storage, starts an Office engine, or requests workspace credentials.
     window.addEventListener('storage',()=>queueMicrotask(refreshSeries),{signal});
-    let reading;
+    const readings=new WeakMap();
     function refreshSeries(){
-      const open=visuals,first=open.values().next().value;
-      const link=first?.sheet;
-      if(!link || signal.aborted || suspended || !active.some(visual))return;
+      if(signal.aborted || suspended)return;
+      for(const link of new Set(displayed.map(k=>visuals.get(k)?.sheet).filter(Boolean)))refreshLink(link);
+    }
+    function refreshLink(link){
+      const reading=readings.get(link);
       const file=scoutStoredFile(link.id);
       const stamp=file?.type==='Sheet'?(file.officeBlob || file.updated):null;
-      if(stamp===link.stamp || reading?.link===link && reading.stamp===stamp)return;
-      const ticket=reading={link,stamp};
+      if(stamp===link.stamp){readings.delete(link);return;}
+      if(reading && reading.stamp===stamp)return;
+      const ticket={stamp};
+      readings.set(link,ticket);
       const update=async()=>{
         if(!file || file.type!=='Sheet')return;
         const book=await chartWorkbook(file,undefined,scoutCallCalculate);
         return scoutVisuals.fromSheet(book.read(link.tab),file.name+' · '+link.tab,link.request);
       };
       update().catch(()=>null).then(result=>{
-        if(reading!==ticket)return;
-        reading=null;
-        if(open!==visuals || signal.aborted || suspended)return;
-        const panels=result?.panels || Array.from(open.values(),v=>({name:v.visual.name,title:'Source changed',
-          type:'text',text:result?.text || 'This range is no longer available. Check the source worksheet.'}));
+        if(readings.get(link)!==ticket)return;
+        readings.delete(link);
+        if(signal.aborted || suspended || !displayed.some(k=>visuals.get(k)?.sheet===link))return;
+        const group=[...visuals].filter(([,data])=>data.sheet===link);
+        const panels=result?.panels || [];
         const channels=scoutVisuals.link(panels);
-        channels[0]?.select(first.channel?.x);
+        channels[0]?.select(group[0][1].channel?.x);
         const id=crypto.randomUUID();
         link.stamp=stamp;
-        visuals=new Map([...open].map(([key,data],i)=>[key,{...data,visual:panels[i],session:{},channel:channels[i],id,ready:()=>{}}]));
-        for(const key of displayed)if(visual(key))paint(key,frames.get(key));
+        for(const [key,data] of group){
+          const i=data.sourceIndex;
+          const panel=panels[i] || {name:data.visual.name,title:'Source changed',
+            type:'text',text:result?.text || 'This range is no longer available. Check the source worksheet.'};
+          visuals.set(key,{...data,visual:panel,session:{},channel:channels[i],id,ready:()=>{}});
+          if(displayed.includes(key))paint(key,frames.get(key));
+        }
       });
     }
     window.addEventListener('scout:reveal-canvas',event=>{
@@ -376,19 +459,45 @@ const scoutLiveViews=(()=>{
       event.preventDefault();
       showFileMode('Window');
     },{signal});
-    function present({id,presentation:{panels,sheet},webCitations},ready,layout){
+    function present({id,presentation:{panels,sheet},webCitations},ready,layout,append=false){
       const native=layout || active.filter(v=>!visual(v));
+      // Adding an independent tool must not reconstruct the existing panels
+      // from the model's reply. Keep their exact sessions, ordering and sources.
+      const adding=append && active.some(visual) && panels.length===1;
+      if(adding && active.length>=limit)return capacity;
+      const slots=adding?scoutVisuals.slots.filter(k=>!active.includes(k)):scoutVisuals.slots;
       const clock=panels[0].fall && scoutVisuals.clock(panels[0].fall);
       const channels=scoutVisuals.link(panels);
       const sessions=scoutCanvas.sessions(panels);
-      const next=visuals.size && visuals.values().next().value.id===id?visuals:
-        new Map(panels.map((visual,i)=>[scoutVisuals.slots[i],{visual,id,messageId:id,clock,sheet,session:{...sessions[i],sources:webCitations},channel:channels[i],sources:webCitations,ready}]));
+      // Follow a generated numeric readout as the user adjusts a calculator.
+      // Never overwrite spoken prose, chat history or a subsequent reply.
+      panels.forEach((p,i)=>{
+        if(p.type!=='canvas')return;
+        const caption=dialog.querySelector('.voice-caption');
+        let last,prior;
+        sessions[i].readout=(line,results)=>{
+          const reply=canvasHistory.reply,index=reply?p.outputs.indexOf(reply.output):-1;
+          // A live answer can replace the default totals. Resume tracking
+          // when its value changes, including on a slider drag or undo.
+          if(visuals===next && caption && prior && index>=0 && caption.textContent===reply.text &&
+              !Object.is(prior[index],results[index])){
+            caption.textContent=line;
+            canvasHistory.reply=null;
+          }else if(last && last!==line && caption?.textContent===last && visuals===next)caption.textContent=line;
+          last=line;
+          prior=results;
+        };
+      });
+      const next=!adding && visuals.size && [...visuals.values()].every(v=>v.id===id)?visuals:
+        new Map(panels.map((visual,i)=>[slots[i],{visual,id,messageId:id,sourceIndex:i,clock,sheet,session:{...sessions[i],sources:webCitations},channel:channels[i],sources:webCitations,ready}]));
       const available=[...next.keys()].slice(0,limit-native.length);
       const old=visuals;
+      if(adding)for(const [k,v] of old)if(!next.has(k))next.set(k,v);
       visuals=next;
-      const error=available.length && apply({views:[...native,...available]});
+      const error=available.length && apply({views:[...(adding?active:native),...available]});
       if(error){visuals=old;return error;}
-      if(old!==next)old.values().next().value?.clock?.stop();
+      for(const v of old.values())if(v.clock && ![...next.values()].some(n=>n.clock===v.clock))v.clock.stop();
+      if(adding)return;
       const keep=name=>!visual(name) || next.has(name);
       previous=previous.filter(keep);
       recent=recent.filter(keep);
@@ -661,7 +770,11 @@ const scoutLiveViews=(()=>{
       dialog.removeAttribute('data-live-mail');
       for(const [key,f] of frames)if(discard || !protectedPage(f))remove(key);
       if(!frames.size)surface.remove();
-      if(discard){recent=[];previous=[];visuals.values().next().value?.clock?.stop();visuals.clear();}
+      if(discard){
+        recent=[];previous=[];
+        for(const clock of new Set([...visuals.values()].map(v=>v.clock)))clock?.stop();
+        visuals.clear();
+      }
       else if(active.length)previous=active;
       active=[];displayed=[];
     }
@@ -694,7 +807,7 @@ const scoutLiveViews=(()=>{
       resize();
       // Observe the available space, not the grid resized by the callback.
       size.observe(stage);
-      if(added.some(visual))refreshSeries();
+      if(active.some(visual))refreshSeries();
       return '';
     }
     function ensureMail(initial){
@@ -742,7 +855,52 @@ const scoutLiveViews=(()=>{
       });
       return data.length?data:undefined;
     }
-    function replay(cmd,history){
+    function replay(cmd,history,spoken){
+      const save=/^save (?:this |the )?canvas (?:locally )?as (.{1,60})$/.exec(cmd);
+      const load=/^(resume|restore|reopen|load|open|forget|remove) (?:my |the )?saved canvas (.{1,60})$/.exec(cmd);
+      if(save || load || cmd==='list saved canvases'){
+        const key='synchronous.scoutCanvasVersions',name=(save?.[1]||load?.[2])?.trim();
+        const list=history();
+        try{
+          const all=JSON.parse(workspaceStorage.getItem(key)||'[]');
+          const versions=all.filter(v=>list.some(m=>m.id===v.id));
+          if(!name)return versions.length?'Saved here: '+versions.map(v=>v.name).join(', ')+'.':'No saved canvases here.';
+          const saved=versions.find(v=>v.name===name);
+          const rest=all.filter(v=>v!==saved);
+          if(save){
+            const current=active.filter(visual).map(k=>visuals.get(k));
+            const id=current[0]?.messageId;
+            if(!id || !list.some(m=>m.id===id))return 'Open a canvas from this conversation first.';
+            if(current.some(v=>v.messageId!==id))return 'Save the panels from one answer at a time.';
+            const edits=current.map(v=>({index:v.sourceIndex,data:scoutCanvas.edits(v.visual,v.session)}));
+            if(edits.some(v=>!v.data))return 'Save just the editable panels. Local files, imported clips and live data are excluded.';
+            if(!scoutVisuals.restore({panels:current.map((v,i)=>({...v.visual,...edits[i].data}))}))
+              return 'Check the edits or save fewer panels.';
+            const json=JSON.stringify([{name,id,edits},...rest]);
+            if(json.length>400000)return 'Remove an older saved canvas first.';
+            workspaceStorage.setItem(key,json);
+            return 'Saved '+name+' in this chat on this device.';
+          }
+          if(!saved)return 'No saved canvas with that name in this chat.';
+          if(load[1]==='forget'||load[1]==='remove'){
+            workspaceStorage.setItem(key,JSON.stringify(rest));return 'Removed the local copy of '+name+'.';
+          }
+          const message=list.find(m=>m.id===saved.id),original=scoutVisuals.restore(message.visualPlan);
+          const panels=scoutVisuals.restore({panels:saved.edits.map(({index,data})=>{
+            const p=original[index];
+            return {...p,...data,type:p.type,name:p.name,title:p.title};
+          })});
+          if(!panels)return 'These saved edits are unavailable.';
+          const native=active.filter(k=>!visual(k));
+          if(native.length+panels.length>limit)return 'Close another screen first to fit this canvas.';
+          const issue=present({...message,id:crypto.randomUUID(),presentation:{panels}},()=>{},native);
+          if(issue)return issue;
+          for(const [i,v] of Array.from(visuals.values()).entries()){
+            v.messageId=message.id;v.sourceIndex=saved.edits[i].index;
+          }
+          return 'Restored '+name+'.';
+        }catch{return 'The local canvas is unavailable.';}
+      }
       // A bookmark stores numeric control positions only. Reopen through the
       // conversation's existing authorized history, never from a cached plan.
       if(/^(?:bookmark (?:this|the) canvas|(?:restore|reopen|load|show) (?:my |the )?bookmarked canvas|(?:remove|forget|clear) (?:my |the )?canvas bookmark)$/.test(cmd)){
@@ -753,10 +911,11 @@ const scoutLiveViews=(()=>{
           const saved=entries.find(entry=>list.some(m=>m.id===entry.id));
           const remaining=entries.filter(entry=>!list.some(m=>m.id===entry.id)).slice(0,49);
           if(cmd.startsWith('bookmark')){
-            const current=[...visuals.values()];
+            const source=visuals.get(displayed.find(k=>visuals.get(k)?.visual.type==='canvas'));
+            const current=[...visuals.values()].filter(v=>v.messageId===source?.messageId);
             const result=list.find(r=>r.id===current[0]?.messageId);
             if(!result || !displayed.some(k=>visuals.get(k)?.visual.type==='canvas'))return 'Open an adjustable canvas first.';
-            const values=current.map(v=>v.session?.model?.values||null);
+            const values=result.visualPlan.panels.map((p,i)=>current.find(v=>v.sourceIndex===i)?.session?.model?.values || p.inputs?.map(f=>f.value)||null);
             workspaceStorage.setItem(key,JSON.stringify([{id:result.id,values},...remaining]));
             return 'Bookmarked this canvas and its controls for this chat on this device.';
           }
@@ -795,10 +954,12 @@ const scoutLiveViews=(()=>{
       }
       if(!visible.length)return;
       const controls=displayed.filter(visual).map(k=>frames.get(k)?.contentDocument?.querySelector('.scout-visual')).filter(Boolean);
+      const answer=scoutCanvas.adjust(cmd,controls.map(c=>c.scoutCalculator).filter(Boolean),canvasHistory);
+      if(answer!==undefined)return answer;
       const interactions=new Map();
       for(const c of controls){
-        const action=c.scoutCommand?.(cmd);
-        if(action)interactions.set(c.scoutModel || c,action);
+        const action=c.scoutCommand?.(cmd,spoken);
+        if(action)interactions.set(action.control || c.scoutModel || c,action);
       }
       if(interactions.size>1)return 'Expand the pane you want to control first.';
       if(interactions.size===1)return interactions.values().next().value();
@@ -843,21 +1004,22 @@ const scoutLiveViews=(()=>{
       const labels=p.columns || [p.x,p.y];
       return row.map((n,i)=>labels[i]+' '+n).join(', ')+'.';
     }
-    return {visualContext,replay,back,clear,apply,present,ensureMail,suspend,resume,reveal,resize,exitFile,restoreFile,
+    return {visualContext,replay,back,clear,apply,present,ensureMail,suspend,resume,reveal,resize,exitFile,restoreFile,label,
       get active(){return active.slice();},get displayed(){return suspended?[]:displayed.slice();},
       get suspended(){return suspended;},frame:name=>frames.get(name),get mail(){return frames.get('Mail');},
       visible:name=>!suspended && displayed.includes(name),get open(){return active.length>0;},
-      parse:text=>{
+      parse:(text,focus)=>{
         // Only treat a generated heading as a target in a layout command.
         // It is a label, never a route or an instruction.
         const cmd=/^(?:please )?(remove|close|hide|show only|keep only|focus on|just show|only show|bring back|add|reopen|restore) (?:the )?(.+?)(?: (?:pane|view|screen))?[.?!]*$/i.exec(text.trim());
         if(cmd){
           const matches=[...visuals.keys()].filter(v=>label(v).toLowerCase()===cmd[2].toLowerCase());
-          if(matches.length===1 && !destinations.has(cmd[2].toLowerCase()))return /^(remove|close|hide)$/i.test(cmd[1])?
-            {views:active.filter(v=>v!==matches[0]),drop:matches}:/^(bring back|add|reopen|restore)$/i.test(cmd[1])?
-            {views:unique([...active,...matches])}:{views:matches};
+          if(matches.length===1 && /^(bring back|add|reopen|restore)$/i.test(cmd[1]))
+            return {views:unique([...active,...matches])};
+          if(matches.length===1 && !active.includes(matches[0]) && !destinations.has(cmd[2].toLowerCase()) &&
+             /^(?:show only|keep only|focus on|just show|only show)$/i.test(cmd[1]))return {views:matches};
         }
-        return plan(text,active,recent,previous);
+        return plan(text,active,recent,previous,{shown:displayed,stacked:surface.classList.contains('stacked'),focus,visuals});
       }};
   }
   return {plan,create,review,names:names.slice(),choices:choices.slice(),identify:word=>destinations.get(word.toLowerCase()),

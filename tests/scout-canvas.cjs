@@ -65,6 +65,7 @@ for(let period=2;period<=36;period++){
 console.log('PASS 35 seasonalities with exact projections, held-out error, widening prediction ranges and uneven axis refusal');
 
 const surfaces=[...known,
+  {type:'board',lanes:['To do','Done'],items:[{title:'Design',lane:1}]},
   {type:'app',initial:{state:0,heading:'Counter',buttons:['Increment']},source:'function update(n){return {state:n+1,heading:String(n+1)}}'},
   {type:'evidence',claims:[{claim:'Sample',finding:'Check',sources:[1]}]},
   {type:'explorer',columns:['Name','Count']}];
@@ -78,7 +79,24 @@ for(let count=1;count<=4;count++)for(let k=0;k<surfaces.length**count;k++){
   assert.deepEqual(v.restore(JSON.parse(JSON.stringify(v.plan(spec)))),spec);
   combos++;
 }
-console.log('PASS',combos,'ordered combinations of all seven new panel types at 1–4 panes, state initialization, links, persistence and restore');
+console.log('PASS',combos,'ordered combinations of eight panel types at 1–4 panes, state initialization, links, persistence and restore');
+{
+  const a={id:'length',label:'Length',min:1,max:50,value:8},b={id:'height',label:'Height',min:1,max:20,value:10};
+  const mesh={type:'canvas',group:'room',inputs:[a,b],space:{points:[[0,0,0],['length',0,0],[0,'height',1]],radius:30,edges:[[0,1]],faces:[[0,1,2]]}};
+  const panels=v.restore({panels:[mesh,{...mesh,inputs:[b,a]},{...mesh,inputs:[a,{...b,value:5}]}]});
+  const models=canvas.sessions(panels).map(s=>s.model);
+  models[0].values[1]=13;models[1].values[1]=4;
+  assert.deepEqual(models.map(m=>[...m.values]),[[4,13],[13,4],[4,5]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(models[0].values)),[4,13]);
+  for(const bad of [{radius:0},{radius:-1},{edges:[[1,12]]},{faces:[[1,2,2]]},{points:[[0,1,2],['location',1,0]]}])
+    assert(!v.restore({panels:[{...mesh,space:{...mesh.space,...bad}}]}));
+  for(const bad of [{lanes:['To do','TO DO']},{items:[{title:'Lost',lane:4}]},{items:[{title:'',lane:1}]}])
+    assert(!v.restore({panels:[{type:'board',lanes:['One','Two'],...bad}]}));
+  for(const q of ['Create a production board','Make an interactive itinerary','Show unit economics','Build a scenario planner','Make a what-if analysis','Build a capacity planner','Open a blank kanban board'])assert(v.requested(q),q);
+  for(const q of ['Email this planning board to Meg','Delete this production board','Do not show a planning board','Archive an interactive itinerary'])assert(!v.requested(q),q);
+  for(const q of ['Open a blank kanban board','Open a capacity planner','Make me a budget calculator'])assert(v.restore({panels:[canvas.local(q)]}),q);
+  console.log('PASS editable plans, general work routing, partial linked inputs, 3D geometry and invalid payload rejection');
+}
 
 // An older call saved every expression as assistant text, in addition to the plan.
 {
@@ -98,4 +116,83 @@ console.log('PASS',combos,'ordered combinations of all seven new panel types at 
   assert(matrix.text.length<100);
   assert.equal(v.restore(v.plan(matrix.panels))[0].rows.length,100);
   console.log('PASS concise replies, legacy formula cleanup, preserved explanations and complete saved rows');
+}
+
+{
+  const inputs=[{id:'count',label:'Seats',min:0,max:200,value:86},{id:'cost',label:'Fee',unit:'EUR',min:0,max:50,value:10}];
+  const view={type:'canvas',name:'Break-even',title:'Class fees',inputs,outputs:[
+    {label:'Seats needed',expr:'if(gt(cost,10),ceil(500/(cost-10)),0)'},
+    {label:'Net',expr:'count*(cost-10)-500',unit:'EUR'}],
+    plot:{xLabel:'Seats sold',min:0,max:200,yUnit:'EUR',curves:[{label:'Fees',expr:'cost*x'}]}};
+  const [restored]=v.restore({panels:[view]});
+  assert.equal(restored.plot.xInput,'count');
+  assert.equal(restored.outputs[0].targetFor,'count');
+  assert.deepEqual(canvas.totals(restored),[{label:'Net',value:'−€500'}]);
+  restored.inputs[1].value=20;
+  assert.deepEqual(canvas.totals(restored),[{label:'Seats needed',value:'50'},{label:'Net',value:'€360'}]);
+  const spec={...view,plot:{...view.plot,xLabel:'Personas',xInput:'count'},
+    outputs:[{label:'Objetivo',expr:'10',targetFor:'count'},{label:'Total',expr:'cost*count',unit:'EUR'}]};
+  const [linked]=v.restore({panels:[spec]});
+  assert.equal(linked.plot.xInput,'count');assert.equal(linked.outputs[0].targetFor,'count');
+  assert.deepEqual(v.restore(v.plan([linked])),[linked]);
+  assert.equal(v.restore({panels:[{...spec,plot:{...spec.plot,xInput:'missing'}}]})[0].plot.xInput,undefined);
+  const diagram={type:'film',title:'Balance',scenes:[{title:'Inputs',caption:'Incoming energy',seconds:4,
+    shapes:[['circle',120,110,60],['arrow',200,110,300,110],['text',120,110,'Light']]}]};
+  const valid=v.restore({panels:[diagram]});
+  assert.deepEqual(v.restore(v.plan(valid))[0].scenes,diagram.scenes);
+  diagram.scenes[0].shapes=[['image','https://example.test']];
+  assert(!v.restore({panels:[diagram]})[0].scenes[0].shapes);
+  console.log('PASS saved thresholds, impossible contribution, multilingual labels, explicit axis, validated film drawings');
+}
+{
+  const base={type:'canvas',name:'Budget',title:'Event spending',group:'event'};
+  const inputs=[
+    {id:'ticketPrice',label:'Price',unit:'USD',min:1,max:8000,value:40},
+    {id:'qty',label:'Tickets',value:100,min:1,max:500},
+    {id:'fee',label:'Fees',unit:'%',value:10,min:0,max:100},
+    {id:'plan',label:'Plan',options:['Basic','Premium'],value:0}
+  ];
+  const specs=[{...base,inputs,outputs:[{id:'gross',label:'Revenue',unit:'USD',expr:'ticketPrice*qty'},
+    {label:'Net',expr:'gross*(1-fee/100)-plan*200',unit:'USD'}]},
+    {...base,name:'Inventory',inputs:[inputs[1],inputs[0]],outputs:[{label:'Unsold',expr:'500-qty'}]}];
+  const panels=v.restore({panels:specs}),states=canvas.sessions(panels);
+  const visible=panels.map((p,i)=>({p,...states[i]}));
+  const history={},run=s=>canvas.adjust(s,visible,history);
+  let paints=0;
+  states[0].model.paint.add(()=>paints++);
+  const values=()=>Array.from(states[0].model.values);
+  assert.equal(run('What is the net now?'),'Net $3,600.');
+  assert.equal(run('What would the net be if I set price to $50 and plan to premium?'),'Net would be $4,300 (currently $3,600).');
+  assert.equal(run('How much would net be if price was $50 and tickets were 140?'),'Net would be $6,300 (currently $3,600).');
+  assert.deepEqual(values(),[40,100,10,0]);
+  assert.equal(paints,0);
+  assert.equal(run('Please double the tickets, then raise ticket price by 10 percent and tell me the net'),'Net $7,920.');
+  assert.deepEqual(values(),[44,200,10,0]);
+  assert.deepEqual(Array.from(states[1].model.values),[200,44]);
+  assert.equal(paints,1);
+  for(const rest of ['set ticket price to 0','set plan to unknown','divide tickets by 0','set price to €100',
+    'set fees to $5','increase planned sales by 10','close mail','send to Helen','set price to $4,00']){
+    assert.notEqual(run('Halve tickets and '+rest),'',rest);
+    assert.deepEqual(values(),[44,200,10,0]);
+  }
+  assert.equal(run("Don't double tickets"),undefined);
+  assert.equal(run('Double tickets and tell me an unknown metric'),undefined);
+  assert.equal(paints,1);
+  assert.equal(run('Undo the last canvas change'),'');
+  assert.deepEqual(values(),[40,100,10,0]);
+  assert.equal(run('Set Price to $1,200, tickets to 10, and plan to Premium, then tell me net'),'Net $10,600.');
+  assert.equal(run('Raise fees by 10% then lower fees by 2 percentage points'),'');
+  assert.equal(values()[2],9);
+  states[0].model.values[2]=8;
+  assert.match(run('Undo the last canvas edit'),/no matching/);
+  assert.equal(values()[2],8);
+  const other={...panels[0],name:'Alternative',group:'other'};
+  visible.push({p:other,...canvas.sessions([other])[0]});
+  assert.match(run('Set price to $60'),/Which pane/);
+  assert.match(run('What is net?'),/Which pane/);
+  assert.equal(run('In the Alternative pane, set price to $60 and tell me the net'),'Net $5,400.');
+  assert.equal(values()[0],1200);
+  assert.equal(run('In Budget, tell me the net'),'Net $10,840.');
+  assert.equal(run('On the alternative panel what is the net?'),'Net $5,400.');
+  console.log('PASS atomic edits, linked controls, comparisons, current answers, unit validation, scoped selection and guarded undo');
 }

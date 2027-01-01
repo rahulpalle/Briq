@@ -829,7 +829,7 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
           if(!file||file.updated!==fileVersions.get(file.id))throw Error('The file changed. Reopen the preview.');
         }
         if(!valid()||signature()!==reviewed)throw Error('The preview changed. Review it again.');
-        await cmd('stage',{action:'start',content,revision:expected});
+        await cmd('stage',{action:'start',content,revision:expected,editing:existing?.id});
         if(editor===d)closeEditor();
       }catch(err){error(err);}finally{send.disabled=false;}
     },'ms-primary');
@@ -1048,7 +1048,7 @@ function createScoutStage({node,button,notify,toast,host,workspace,cmd,current,s
       if(displayed?.id!==s.id)throw Error('The presentation has changed.');
       const body=sheet?s.rows.map(r=>r.join('\t')).join('\n'):
         doc?s.rows.map(([heading,text])=>heading+'\n'+text).join('\n\n'):undefined;
-      w.saveScoutArtifact(room,s.drawing?'drawing':deck?'slide':sheet?'sheet':doc?'doc':'chart',{title:s.title,presentation:s,body},'Created',null,null,s.id);
+      w.saveScoutArtifact(room,s.drawing?'drawing':deck?'slide':sheet?'sheet':doc?'doc':'chart',{title:s.title,presentation:s,body},'Presented',null,null,s.id);
       saved.add(s.id);save.textContent='Saved to Artifacts';
     });
     foot.append(button(s.drawing?'Download drawing':deck?'Download slides':doc?'Download text':'Download CSV',()=>download(s)),save);
@@ -1132,7 +1132,7 @@ function createRoomVisual({tile,node,button,cmd,host,workspace,review}){
     const data=single?{title:v.title,presentation:{metric:panel.name+(panel.unit?' ('+panel.unit+')':''),rows:panel.rows,style:mode}}:
       {title:v.title,body:cells(v).map(row=>row.map(x=>typeof x==='number'?x:clean(x)).join('\t')).join('\n')};
     if(single&&v.sources)data.body=cells(v).slice(panel.rows.length+2).map(row=>row.join('\t')).join('\n');
-    w.saveScoutArtifact(room,single?'chart':'sheet',data,'Created',null,null,v.revision);
+    w.saveScoutArtifact(room,single?'chart':'sheet',data,'Presented',null,null,v.id);
     saved.add(v.revision);draw();
   }
   const selections=new WeakMap();

@@ -1,3 +1,4 @@
+import {mailIcon} from '../server/integrations/mail-icons.mjs';
 import {mediaService} from '../server/scout/scout-media.mjs';
 import {scoutVoice} from '../server/scout/scout-voice.mjs';
 import {waitUntil} from '@vercel/functions';
@@ -551,6 +552,23 @@ export function createCollabApi(store=blobStore, options={}){
       }catch(e){if(e.status===404)return null;throw e;}
     })));
     return result.filter(Boolean).sort((a,b)=>b.updated-a.updated);
+  }
+  // Private Mail matches never enter shared workspace profiles or directory responses.
+  async function mailMatches(user,data){
+    const path='mail-matches/'+sha(JSON.stringify([workspaceId(),user]));
+    const entries=new Map((await read(path))?.value || []);
+    if(data){
+      check(data.owner===user && Array.isArray(data.entries) && data.entries.length<=2000,400,'Invalid contact matches.');
+      for(const entry of data.entries){
+        check(Array.isArray(entry) && entry.length===2 && typeof entry[0]==='string' && entry[0].length>0 &&
+          entry[0].length<=200 && typeof entry[1]==='string' && /^(?:[a-f0-9]{64})?$/.test(entry[1]),400,'Invalid contact match.');
+        // Import old device-only contacts once. Only an explicit edit replaces a match.
+        if(!entries.has(entry[0]) || data.edit===true)entries.set(...entry);
+      }
+      check(entries.size<=10000,400,'Too many contact matches.');
+      await write(path,[...entries]);
+    }
+    return {entries:[...entries]};
   }
   async function directory(user){
     const members=(await listAll('workspace/'+workspaceId()+'/members/')).map(b=>b.pathname.split('/').pop());
@@ -1174,6 +1192,7 @@ export function createCollabApi(store=blobStore, options={}){
           }
           return json(res,{ok:true});
         }
+        if(!workspace && action==='mail-matches')return json(res,await mailMatches(user,data));
         if(action==='conversation-block'){
           check(typeof data.blocked==='boolean',400,'Choose whether to block this contact.');
           const {key}=await directContact(user,await openRoom(user,id));
@@ -1265,6 +1284,8 @@ export function createCollabApi(store=blobStore, options={}){
         }
         if(action==='read-receipts')return json(res,{enabled:(await receiptSettings(user)).enabled});
         if(action==='inbox')return json(res,{rooms:await inbox(user)});
+        if(!workspace && action==='mail-icon')return json(res,{icon:await mailIcon(url.searchParams.get('domain'))});
+        if(!workspace && action==='mail-matches')return json(res,await mailMatches(user));
         if(action==='directory')return json(res,await directory(user));
         if(action==='channels')return json(res,{channels:await browseChannels(user)});
         if(action==='search')return json(res,await searchMessages(user,String(url.searchParams.get('q') || '').trim()));

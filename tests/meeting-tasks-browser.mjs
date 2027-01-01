@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {createWorkspaceHandler} from '../server.mjs';
+import {createMeetingArchive,rememberScoutArtifact} from '../server/meetings/meeting-archive.mjs';
 
 
 const directory=await mkdtemp(join(tmpdir(),'briq-meeting-tasks-'));
@@ -62,7 +63,11 @@ try{
       localStorage.setItem('synchronous.records',JSON.stringify([record]));
       window.synchronousStaticPreview=true;window.briqNativeMeetings=true;
       const source={kind:'record',id:record.id,name:record.title};
-      const tasks=withTasks?[
+      const tasks=withTasks==='review'?[{
+        id:crypto.randomUUID(),title:'Budget for finance',assignee:'Maya',due:'2027-01-05',priority:'High',
+        status:'To do',description:'Keep my changes',workedAt:Date.now(),fileId:null,
+        source:{...source,suggestion:'maya|send the budget',suggestedDue:'2027-01-05'}
+      }]:withTasks?[
         {id:crypto.randomUUID(),title:'Update the release checklist',description:'Add mobile sign-in testing to the release checklist.',assignee:'Alex',due:'2027-01-05',priority:'Medium',status:'To do',source,fileId:null,workedAt:Date.now()},
         {id:crypto.randomUUID(),title:'Send the revised brief',description:'Send the revised launch brief to the team.',assignee:'Maya',due:'2027-01-05',priority:'Medium',status:'To do',source,fileId:null,workedAt:Date.now()},
         {id:crypto.randomUUID(),title:'Finalize the launch deck',description:'Review slides for Thursday’s rollout.',assignee:'Maya',due:'2027-01-04',priority:'Medium',status:'Done',source,fileId:null,workedAt:Date.now()}
@@ -216,6 +221,75 @@ try{
   await fresh.waitForFunction(()=>JSON.parse(localStorage.getItem('synchronous.files')).some(f=>
     f.type==='Note' && f.meetingId && f.content.includes('agreed to launch') && f.content.includes('mobile test results')));
   await fresh.close();
+  // Reopen a transcript-only meeting with a correction made after Create.
+  const archive=createMeetingArchive(directory),roomKey=randomUUID(),access=randomUUID();
+  const start=new Date(2027,0,4,9).getTime();
+  const room={archiveRun:randomUUID(),startedAt:start,endedAt:start+90000,chat:[],
+    transcript:['We agreed to launch on Thursday.','I will send the budget Tuesday.',
+      'Actually, I’ll send the budget Friday instead.'].map((text,i)=>({
+        id:'maya',name:'Maya',text,at:start+i*15000,scoutSession:'shared'
+      }))};
+  await archive.reserve(roomKey,access);
+  archive.begin(roomKey,room);
+  for(let i=1;i<=33;i++)rememberScoutArtifact(room,{sourceId:randomUUID(),kind:'doc',state:'Presented',
+    data:{title:'Review '+i,body:'Chapter '+i+' of the shared launch review.'}});
+  await archive.finalize(roomKey,room);
+  const privatePage=origin+'/api/meetings/'+roomKey+'/archive/'+room.archiveRun+'/scout-1';
+  assert.equal((await fetch(privatePage)).ok,false);
+  const reader=await review(roomKey,access,'Budget review',start,'review');
+  await reader.setViewportSize({width:1456,height:1240});
+  const open=name=>reader.getByRole('tab',{name,exact:true}).click();
+  const click=name=>reader.getByRole('button',{name,exact:true}).click();
+  const stored=()=>reader.evaluate(()=>files.flatMap(f=>f.tasks||[]));
+  async function capture(name,selector='.meeting-review-materials'){
+    if(!out)return;
+    for(const mode of ['light','dark']){
+      await reader.evaluate(mode=>window.synchronousTheme.set(mode),mode);
+      await reader.mouse.move(1,5);
+      await reader.waitForTimeout(300);
+      await reader.locator(selector).screenshot({path:join(out,name+'-'+mode+'.png'),animations:'disabled'});
+    }
+  }
+  await open('Summary');
+  await reader.getByText('We agreed to launch on Thursday.',{exact:true}).first().waitFor();
+  await open('Chat');
+  await click('Ask Scout');
+  await reader.getByLabel('Ask about this meeting').waitFor();
+  await open('Tasks');
+  await capture('review');
+  await click('Review Send the budget');
+  const native=reader.locator('#file-action-dialog[open]');
+  assert.equal(await native.getByLabel('Task name',{exact:true}).inputValue(),'Budget for finance');
+  assert.equal(await native.getByLabel('Due date',{exact:true}).inputValue(),'2027-01-08');
+  await capture('review-editor','#file-action-dialog[open]');
+  await byName('Cancel',native).click();
+  assert.equal((await stored())[0].due,'2027-01-05');
+  await click('Review Send the budget');
+  await byName('Save task',native).click();
+  await native.waitFor({state:'hidden'});
+  const updated=await stored();
+  assert.equal(updated.length,1);
+  assert.equal(updated[0].due,'2027-01-08');
+  assert.equal(updated[0].description,'Keep my changes');
+  assert.equal(await reader.locator('.meeting-task-suggestion').count(),0);
+  await open('Artifacts');
+  const panelArchive=reader.locator('[data-material=artifacts]');
+  await panelArchive.getByText('Review 32',{exact:true}).waitFor();
+  const cardWidth=el=>el.closest('.attachment-group').firstElementChild.getBoundingClientRect().width;
+  const firstWidth=await panelArchive.getByText('Review 1',{exact:true}).evaluate(cardWidth);
+  assert.ok(firstWidth>0);
+  await panelArchive.evaluate(el=>el.scrollTop=el.scrollHeight);
+  const finalCard=panelArchive.getByText('Review 33',{exact:true});
+  await finalCard.waitFor();
+  await finalCard.scrollIntoViewIfNeeded();
+  assert.equal(await finalCard.evaluate(cardWidth),firstWidth);
+  await capture('archive-page');
+  assert.equal(await finalCard.count(),1);
+  await panelArchive.evaluate(el=>el.scrollTop=0);
+  await panelArchive.getByText('Review 1',{exact:true}).waitFor();
+  assert.equal(await reader.evaluate(()=>files.filter(f=>f.scoutArtifact).length),0);
+  await reader.close();
+  console.log('Passed consented speech, transcript-only Ask, date review, cancellation, single-task update and paged artifacts.');
   assert.deepEqual(errors,[]);
   console.log('Passed meeting tasks, native editor, responsive layout, suggestions, persistence and live task links.');
 } finally {

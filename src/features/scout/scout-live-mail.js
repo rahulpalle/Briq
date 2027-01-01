@@ -719,13 +719,13 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
   }
   function route(text,start,continueChat){
     if(!inCall() || !start.mail || start.decision || chat.status().decision)return false;
-    if(scoutLiveWorkflows.noScreens(text)){
+    if(scoutLiveWorkflows.noScreens(text) && !(views.open && /^(?:(?:please|scout|hey scout)[, ]+)*no (?:more )?screens(?: please)?[.!?]*$/i.test(text.trim()))){
       ++turn;stop();invalidate();workflow.changed();
       return false;
     }
     const command=scoutLiveWorkflows.normalize(text,views.displayed);
     const focused=shown() && workflow.focus()==='Mail';
-    const requestedLayout=views.parse(command);
+    const requestedLayout=views.parse(command,workflow.focus());
     const presentation=(!requestedLayout?.views || requestedLayout.review) &&
       (scoutInline.callFormat(text) || scoutVisuals.requested(text,views.active.some(v=>scoutVisuals.slots.includes(v))));
     const parsed=presentation?null:scoutMailIntent(command,shown());
@@ -739,10 +739,10 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
     const sequence=scoutLiveWorkflows.mailSequence(command);
     const prepared=!presentation && continueChat && !pending && !start.mail.approval && !start.work && !chat.status().work &&
       !start.mail.draft && workflow.prepare(command);
-    const navigation=prepared || sequence || workflow.plan(command);
+    const navigation=requestedLayout?.drop?null:prepared || sequence || workflow.plan(command);
     // An explicit layout such as “show only Mail” wins over a bare label.
     const proposed=presentation?null:navigation || workflow.suggest(command,requestedLayout);
-    const layout=!navigation && named && (!named.match.label || proposed?.review)?null:proposed;
+    const layout=requestedLayout?.drop?requestedLayout:!navigation && named && (!named.match.label || proposed?.review)?null:proposed;
     // Two spoken commands may be captured before either transcript arrives.
     // Only a named addition can be rebased onto the preceding visible layout.
     // Never carry an approval, ordinal or edit across turns.
@@ -762,7 +762,7 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
       return true;
     }
     if(!pending && !busy && !start.work && !chat.status().work && !start.mail.draft && canRead() && !chat.status().away){
-      const answer=views.replay(cmd,()=>chat.visualHistory?.() || []);
+      const answer=views.replay(cmd,()=>chat.visualHistory?.() || [],text.trim().replace(/^(?:hey )?scout,? /i,''));
       if(answer!==undefined){
         ++turn;stop();invalidate();hidePanel();workflow.changed();
         frame=views.mail;
@@ -784,11 +784,14 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
     if(navigation?.stop && !pending && !chat.status().work){
       stop();workflow.changed();status('');return true;
     }
-    if(layout && !navigation?.stop && !canRead() && !chat.status().away && !layout.review){
+    // Dismissing a pane revokes pending approval through changeViews.
+    // The unsent editor stays protected and can be reopened in this call.
+    if(layout && !layout.drop && !navigation?.stop && !canRead() && !chat.status().away && !layout.review){
       status('To open workspace views, choose Entire workspace and current page in Scout.');
       return true;
     }
-    if(layout && !navigation?.stop && canRead() && !chat.status().away && (!layout.review || (!start.work && !chat.status().work))){
+    if(layout && !navigation?.stop && (canRead() || layout.drop && layout.views.every(v=>views.active.includes(v))) &&
+        !chat.status().away && (!layout.review || (!start.work && !chat.status().work))){
       if(busy){status('Waiting for Mail to confirm the change.');return true;}
       const note=changeViews(layout);
       if(!note && layout.search){
@@ -814,7 +817,7 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
         follow(start,text);
         return false;
       }
-      if(!note && layout.views?.length)void say('Showing '+new Intl.ListFormat('en').format(layout.views)+'.');
+      if(!note && layout.views?.length)void say('Showing '+new Intl.ListFormat('en').format(layout.views.map(views.label))+'.');
       return true;
     }
     let intent=named || local;

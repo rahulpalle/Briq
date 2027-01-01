@@ -21,22 +21,28 @@ async function verify(browser,base,colorScheme){
     ['Charles Schwab & Co., Inc.','Charles Schwab'],
     ['Wall Street Oasis via Newsletter','Wall Street Oasis'],
     ['www.ExampleShop.com Weekly','ExampleShop'],
-    ['Steve Jobs','Steve Jobs'],
+    ['Steve Jobs','Steve Jobs','steve@abercrombie.com','SJ'],
     ['José.com Updates','José'],
     ['léa.müller@example.com','Léa Müller'],
-    ['Jane Doe','Jane Doe'],
+    ['Jane Doe','Jane Doe','jane@work.example','JD'],
     ['Eric @ Jobright','Eric'],
     ['Jane Doe @ Example Inc.','Jane Doe'],
     ['Shop.computer','Shop.computer'],
     ['Example - Recruiting','Example'],
     ['Zoë García','Zoë García'],
     ['The New York Times','The New York Times'],
-    ['Michael Yan','Michael Yan'],
+    ['Michael Yan','Michael Yan','stranger@gmail.com','MY'],
     ['jane.doe@example.com','Jane Doe'],
-    ['alerts@stocknews.com','Stocknews']
+    ['alerts@stocknews.com','Stocknews'],
+    ['Abercrombie & Fitch','Abercrombie & Fitch','Abercrombie@em.abercrombie.com','brand:abercrombie'],
+    ['Abercrombie & Fitch','Abercrombie & Fitch','promos@abercrombie.com','brand:abercrombie'],
+    ['Maya Chen','Maya Chen','maya.chen@abercrombie.com',null],
+    ['Abercrombie & Fitch','Abercrombie & Fitch','abercrombie@abercrombie.com.example.org','AF'],
+    ['Acme & Partners','Acme & Partners','acme@mail.acme.example','AP'],
+    ['Acme & Partners','Acme & Partners','maya@acme.example','AP'],
   ];
   const itemsFor=provider=>examples.map(([name],i)=>{
-    const address='sender'+i+'@example.com';
+    const address=examples[i][2] || 'sender'+i+'@example.com';
     return {...message,id:'sample'+i,subject:i===0?'OUR BEST OFFER EVER: Earn up to 50K bonus miles — make the holidays count':i===1?'Sale is here: up to 50% off':'Test message '+(i+1),body:'',preview:i===1?"Save on the styles you've been watching":'Updates and reminders for the week ahead',unread:i%2===0,
       from:/^[^@\s]+@[^@\s]+$/.test(name)?name:provider==='gmail'?'"'+name+'" <'+address+'>':address,
       fromName:provider==='outlook'?name:''};
@@ -57,12 +63,29 @@ async function verify(browser,base,colorScheme){
     const status=Object.fromEntries(providers.map(key=>[key,{connected:true,configured:true,email:key+'@example.test',connectionId:connectionId+key}]));
     return r.fulfill({json:{status,list:{items},message:items.find(item=>item.id===params.get('id')) || items[0]}[action]||{}});
   });
-  await page.goto(base+'/mail');
+  await page.addInitScript(()=>{
+    if(window!==top)return;
+    localStorage.setItem('briq.messageContacts.["default","owner"]',JSON.stringify([
+      {id:'maya',email:'Maya.Chen@abercrombie.com'},
+      {id:'brand',email:'abercrombie@em.abercrombie.com'}
+    ]));
+    localStorage.setItem('briq.messageContacts.["other","owner"]',JSON.stringify([{id:'taylor',email:'steve@abercrombie.com'}]));
+  });
+  await page.route('**/api/collab?*',route=>route.fulfill({json:{
+    workspace:'default',user:'owner',members:[{id:'kim',email:'jane@work.example'}],rooms:[],channels:[]
+  }}));
+  await page.goto(base+'/mail',{timeout:30000});
   await page.evaluate(mode=>window.synchronousTheme.set(mode),colorScheme);
   const rows=page.locator('.mailbox-row');
   await rows.first().waitFor();
   for(const provider of providers)for(const [i,item] of itemsFor(provider).entries()){
     const label=page.locator('.mailbox-row[data-provider="'+provider+'"][data-id="'+item.id+'"] .mail-sender-name');
+    if(examples[i][2]){
+      const avatar=page.locator('.mailbox-row[data-provider="'+provider+'"][data-id="'+item.id+'"] .mail-profile');
+      if(examples[i][3]===null)await avatar.and(page.locator(':not([data-tone])')).waitFor({state:'attached'});
+      assert.equal(await avatar.evaluate(el=>el.dataset.brand?'brand:'+el.dataset.brand:
+        el.hasAttribute('data-tone')?el.textContent:null),examples[i][3],item.from);
+    }
     if(i>=4 && i<=7)assert.equal(await label.getAttribute('data-full-text'),examples[i][0]);
     else assert.equal(await label.innerText(),examples[i][1]);
     assert.ok((await label.getAttribute('title')).includes(item.from));

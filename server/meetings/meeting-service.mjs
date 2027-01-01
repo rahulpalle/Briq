@@ -178,7 +178,10 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
     const history = room[key] ||= [];
     if(bot&&key==='chat'){entry.messageId=randomUUID();bot.retain(room,entry);}
     history.push(entry);
-    if (history.length > limit) history.shift();
+    if(history.length>limit){
+      const oldest=history.shift();
+      if(key==='chat')room.scoutStore?.retainMessage(oldest);
+    }
     broadcast(room,null,entry);
   }
   function notifyHost(room) {
@@ -273,7 +276,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       session.startedAt===attendance.startedAt && session.endedAt===attendance.endedAt);
     if(sessions.length!==1)return unavailable();
     const [session]=sessions;
-    if(!run)return reply(res,200,{sessions});
+    if(!run)return reply(res,200,{sessions:sessions.map(({scoutPages,scoutCount,materialsSize,...publicInfo})=>publicInfo)});
     if(run!==session.id)return unavailable();
     if(file==='summary'){
       const saved=await archive.summary(key,run);
@@ -338,6 +341,11 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
         const live=liveAttendance(current);
         if(live)live.participants=[...current.values()].map(peer=>peer.attendee);
         return reply(res,200,{sessions,activeRun:current?.archiveRun || null,live});
+      }
+      const page=/^scout-(\d+)$/.exec(downloadFile||'');
+      if(page){
+        const items=await archive.artifacts(key,assetId,Number(page[1]));
+        return items?reply(res,200,items):reply(res,404,{error:'Meeting artifacts unavailable.'});
       }
       if(downloadFile==='summary'){
         const summary=await archive.summary(key,assetId);
@@ -443,6 +451,7 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       members.waitingRoom=organizer && data.access!=='public';
       if(reservation){
         members.archiveRun=randomUUID();
+        archive.begin(key,members);
         members.attendanceToken=randomUUID();
         archiveSweep ||= setInterval(reapRooms,15000).unref();
       }

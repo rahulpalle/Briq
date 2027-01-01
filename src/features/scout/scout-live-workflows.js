@@ -907,6 +907,8 @@ const scoutLiveWorkflows=(()=>{
           // Display-only answers use the existing safe chat renderer. No
           // workspace file is created from a preview or from reply text.
           if(result.presentation?.panels && valid()){
+            const append=/^(?:(?:please|hey scout|now|also|and|then)[, ]+|(?:can|could|would) (?:you|u) )*add (?:a |an |another |one more |the )?(?:[\w-]+ ){0,4}(?:screen|view|pane|panel|planner|board|dashboard|chart|graph|calculator|tool|lab|map|app|prototype|table|simulator|simulation|preview|editor|explorer)\b/.test(request) ||
+              /\b(?:alongside|next to|beside) (?:it|this|these|that|those|the other (?:views|screens))\b/.test(request);
             const issue=views.present(result,(anchor,frame)=>{
               if(!valid())return;
               presented?.();
@@ -914,7 +916,7 @@ const scoutLiveWorkflows=(()=>{
                 const check=()=>{if(!valid() || frame.hidden)throw Error('View changed');};
                 void point(anchor,check,false,frame,false).catch(()=>{});
               }
-            });
+            },undefined,append);
             if(issue)status(issue);
             return;
           }

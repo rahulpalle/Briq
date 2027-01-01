@@ -472,7 +472,8 @@ window.roomScout=(()=>{
           conflict=false;
           throw Error('Review the latest draft and try again.');
         }
-        await change('claim');
+        // Freeze the exact reviewed fields, including locally resolved dates.
+        await change('claim',{fields:Object.fromEntries(Object.entries(fields).map(([k,el])=>[k,el.value]))});
         if(reviewed!==snapshot()||session!==owner||!card.isConnected){
           await change('finish',{result:'Draft'});return;
         }
@@ -544,6 +545,7 @@ window.roomScout=(()=>{
   function artifactControl(card,footer,submit,kind,read,shared){
     const owner=session;
     let previous,state='Draft',target,finalData,timer,pending;
+    let sourceId=shared?.id;
     const info=node('div','ms-feedback ms-artifact');
     info.setAttribute('role','status');footer.before(info);
     const save=button('Save',store,'ms-save');
@@ -582,10 +584,10 @@ window.roomScout=(()=>{
         const w=await workspace();
         if(!card.isConnected||owner!==session)throw Error('Meeting ended.');
         if(card.dataset.locked&&!finalData)return;
-        saved(w.saveScoutArtifact(room,kind,finalData||read(),state,previous,target));
+        saved(w.saveScoutArtifact(room,kind,finalData||read(),state,previous,target,sourceId));
       }catch(e){
         info.textContent=e.message;save.hidden=false;
-        if(e.message.includes('File changed')){previous=null;save.textContent='Save copy';}
+        if(e.message.includes('File changed')){previous=null;sourceId=null;save.textContent='Save copy';}
       }
     }
     return {
@@ -862,7 +864,7 @@ window.roomScout=(()=>{
         else{
           const w=await workspace();
           if(!card.isConnected||owner!==session)throw Error('Meeting ended. Nothing saved.');
-          const result=w.commitMeetingDraft(kind,data,room,archive.previous);
+          const result=w.commitMeetingDraft(kind,data,room,archive.previous,shared?.id);
           if(typeof result==='object')ref=result;
           card.dataset.saved=ref?.id||result;
         }
@@ -987,7 +989,7 @@ window.roomScout=(()=>{
   }
   const recapButton=button('Meeting recap',showRecap,'ms-wide');recapButton.hidden=true;lobby.after(recapButton);
   try{if(organizer)remember(JSON.parse(sessionStorage.getItem(historyKey)));}catch{}
-  function renderReport(line,{chart,rows,title},sourceId){
+  function renderReport(line,{chart,rows,title,visualId},sourceId){
     const box=node('div','ms-report');
     if(chart){
       const tally=new Map();
@@ -1026,7 +1028,7 @@ window.roomScout=(()=>{
       const store=async()=>{
         const w=await workspace();
         if(owner!==session)return;
-        w.saveScoutArtifact(room,chart?'chart':'sheet',data,'Created',null,null,sourceId);
+        w.saveScoutArtifact(room,chart?'chart':'sheet',data,visualId?'Presented':'Created',null,null,visualId||sourceId);
         save.textContent='Saved to Artifacts';
       };
       const save=button('Save to Artifacts',store);

@@ -1,3 +1,5 @@
+import artifacts from '../../src/features/meetings/scout-artifacts.js';
+import {rememberScoutArtifact} from './meeting-archive.mjs';
 import {designRequest,designProcess} from './process-visual.mjs';
 import {automaticVisual,conversationalCue,acknowledgement} from './visual-director.mjs';
 import {sourceRequest,fetchVisual,sourceFormat,publicSlideRequest} from './web-visual.mjs';
@@ -275,6 +277,10 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     s.autoTimer.unref?.();
   }
   function retain(room,entry){
+    if(room.archiveRun&&entry.scout){
+      if(entry.draft)rememberScoutArtifact(room,artifacts.draft(entry));
+      if(entry.report&&!entry.report.visualId)rememberScoutArtifact(room,artifacts.report(entry.report,entry.messageId));
+    }
     const s=rooms.get(room);
     if(!s||entry.scout||entry.scoutPrompt)return;
     automaticTurn(room,s,entry);
@@ -335,17 +341,21 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       if(result==='Draft')delete d.actor;
     }else{
       if(d.status!=='Draft')return {conflict:true,draft:d};
-      if(change==='claim'){d.actor=peer.id;d.status='Working';}
-      else if(change==='convert'&&!d.kind&&!d.email&&['email','task','event','doc','sheet','slide','chart','note','message'].includes(kind))d.kind=kind;
+      if(change==='edit'||change==='claim'){
+        if(change==='edit'||fields!==undefined){
+          if(!fields||typeof fields!=='object'||Array.isArray(fields))return {error:'Invalid draft fields.'};
+          const patch=Object.entries(fields);
+          if(!patch.length||patch.some(([k,v])=>!editable.has(k)||typeof v!=='string'||v.length>(k==='body'?30000:2000)))
+            return {error:'Invalid draft fields or draft too long.'};
+          Object.assign(d.fields,fields);
+        }
+        if(change==='claim'){d.actor=peer.id;d.status='Working';}
+      }else if(change==='convert'&&!d.kind&&!d.email&&['email','task','event','doc','sheet','slide','chart','note','message'].includes(kind))d.kind=kind;
       else if(change==='cancel')d.status='Cancelled';
-      else if(change==='edit'&&fields&&typeof fields==='object'&&!Array.isArray(fields)){
-        const patch=Object.entries(fields);
-        if(!patch.length||patch.some(([k,v])=>!editable.has(k)||typeof v!=='string'||v.length>(k==='body'?30000:2000)))
-          return {error:'Invalid draft fields or draft too long.'};
-        Object.assign(d.fields,fields);
-      }else return {error:'Invalid draft update.'};
+      else return {error:'Invalid draft update.'};
     }
     d.revision++;
+    if(peer.room.archiveRun)rememberScoutArtifact(peer.room,artifacts.draft(entry),messageId);
     broadcast(peer.room,null,{type:'scout-draft',messageId,draft:d});
     return {draft:d};
   }
@@ -370,10 +380,19 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     if(data.revision!==s.stageRevision)return {error:'The presentation changed. Review the current version.'};
     let next;
     try{next=changeStage(s.stage,data);}catch(error){return {error:error.message};}
+    // Bind edits to the current stage only, never an arbitrary client file ID.
+    if(data.action==='start'&&data.editing){
+      if(data.editing!==s.stage?.id)return {error:'The presentation changed. Review the current version.'};
+      next.id=s.stage.id;
+    }
     const now=Date.now();
     s.stageTurns=(s.stageTurns||[]).filter(t=>now-t<60000);
     if(s.stageTurns.length>=120)return {error:'Please slow down and try again.'};
     s.stageTurns.push(now);
+    // Only capture the validated shared view. Navigation and narration
+    // must not generate additional artifacts.
+    if(next&&room.archiveRun&&['start','refresh','style'].includes(data.action))
+      rememberScoutArtifact(room,artifacts.presentation(next));
     cancel(room,s,false);
     if(next){
       clearTimeout(s.autoTimer);stopData(s);s.recent=[];
@@ -440,6 +459,11 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         if(rows.length){
           answer='Meeting '+topic+(chart?' by speaker':'');
           report={chart,rows,title:answer};
+          // One request can render both a tile and an inline report. Keep the
+          // live tile snapshot as the single source for subsequent updates.
+          if(s.spec?.meeting&&s.spec.prompt===question&&s.visual&&!s.visual.example&&
+             (chart?s.visual.panels?.length===1:s.visual.kind==='timeline'))
+            report.visualId=s.visual.id;
         }else answer='No '+topic+' captured yet.';
       }else if(action.test(question)){
         review(room,room.get(s.requestedBy),question,entries);
@@ -463,6 +487,8 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         }
       }
       if(!current())return;
+      if(!report&&computed===undefined&&room.archiveRun)
+        rememberScoutArtifact(room,artifacts.written(question,answer));
       answer=answer||fallback(question,entries);
       s.histories.set(s.requestedBy,[...history,{role:'user',content:question},{role:'assistant',content:clip(answer,12000)}].slice(-8));
       message(room,answer,report,completed(s.work));
@@ -501,6 +527,10 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     s.projection=JSON.stringify(projection);
     s.visual={...projection,id,revision:randomUUID(),...(spec.lookup?{lookup:spec.lookup}:{})};
     if(projection.example&&(!spec.raw||projection.question))s.visual.example=projection.question||questions[spec.style]||projection.example;
+    if(room.archiveRun){
+      const item=artifacts.visual(s.visual);
+      if(item||s.visual.style==='board')rememberScoutArtifact(room,item,id);
+    }
     publish(room);
   }
   function visualTurn(peer,s,question,ambient){
@@ -788,7 +818,10 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(meetingAnswerTimeoutMs)]);
         deliver(peer,{type:'scout-progress',work});
         void askShared({question,history,entries,signal}).catch(()=>null).then(answer=>{
-          if(!controller.signal.aborted&&room.get(peer.id)===peer)finish(answer||fallback(question,entries));
+          if(!controller.signal.aborted&&room.get(peer.id)===peer){
+            if(room.archiveRun)rememberScoutArtifact(room,artifacts.written(question,answer));
+            finish(answer||fallback(question,entries));
+          }
         }).finally(()=>{
           if(peer.scoutQuestion===controller){
             delete peer.scoutQuestion;

@@ -25,6 +25,7 @@ const scoutVisuals=(()=>{
   }
   function requested(input,active=false){
     const s=input.trim().toLowerCase().replaceAll('’',"'").replace(/\s+/g,' ');
+    if(/^(?:(?:please|hey scout|scout)[, ]+|(?:can|could|would|will) (?:you|u) )*(?:e-?mail|message|text|dm) .+\bto\b/.test(s))return false;
     if(!scoutLiveWorkflows.noScreens(s) && scoutCanvas.local(s))return true;
     // Route longer or narrated movies to the editor instead of the short
     // silent clip renderer. Requests with external actions keep normal review.
@@ -309,7 +310,7 @@ const scoutVisuals=(()=>{
     if(!raw || typeof raw!=='object')return;
     const type=raw.type;
     const base={type,name:text(raw.name,32) || 'Visual',title:text(raw.title,90) || 'Overview',note:text(raw.note,300)};
-    if(scoutCanvas.types.includes(type))return scoutCanvas.panel(raw,base);
+    if(scoutCanvas.types.includes(type))return scoutCanvas.panel(raw,base,shape);
     if(type==='practice')return practice(raw,base);
     if(type==='matrix')return matrix(raw,base);
     if(type==='forecast')return forecast(raw,base);
@@ -820,18 +821,18 @@ const scoutVisuals=(()=>{
   }
   // Orthographic projection with depth sorting. A map uses the same
   // sphere at unit radius with great-circle segments between waypoints.
-  function spatialView(host,p){
+  function spatialView(host,p,parent=host){
     const map=p.type==='map',rad=Math.PI/180;
     host.dataset.spatial=p.type;
     const box=node('div','spatial');
     const art=svg('svg',{viewBox:'0 0 640 320',role:'img','aria-label':p.title});
     const controls=node('div','spatial-controls');
     box.tabIndex=0;box.ariaLabel='Rotate '+p.name+' with arrow keys';
-    box.append(art,controls);host.append(box);
+    box.append(art,controls);parent.append(box);
     const sphere=(a,b)=>[Math.cos(a*rad)*Math.sin(b*rad),Math.sin(a*rad),Math.cos(a*rad)*Math.cos(b*rad)];
     const center=[0,1,2].map(i=>p.vertices.reduce((s,v)=>s+v[i],0)/p.vertices.length);
     const vectors=p.vertices.map(v=>map?sphere(...v.slice(0,2)):center.map((c,i)=>v[i]-c));
-    const scale=map?1:Math.max(...vectors.map(v=>Math.hypot(...v))) || 1;
+    const scale=map?1:p.radius || Math.max(...vectors.map(v=>Math.hypot(...v))) || 1;
     const vertices=vectors.map(v=>v.map(n=>n/scale));
     const initial=map?[-p.vertices[0][1],p.vertices[0][0]]:[-26,18];
     let [yaw,pitch]=initial,zoom=1,drag;
@@ -851,7 +852,7 @@ const scoutVisuals=(()=>{
       });
     });
     function draw(){
-      const size=(map?140:128)*zoom;
+      const size=(map?140:p.radius?150:128)*zoom;
       const c=Math.cos(yaw*rad),s=Math.sin(yaw*rad),d=Math.cos(pitch*rad),f=Math.sin(pitch*rad);
       function project([x,y,z]){
         const depth=c*z-s*x;
@@ -872,13 +873,31 @@ const scoutVisuals=(()=>{
       }
       grid.forEach(v=>trace(v,'var(--line-strong)',1));
       coastline.forEach(v=>trace(v,'var(--soft)',.85));
-      paths.forEach(v=>trace(v,map?swatch(1):'var(--soft)',map?3:2.5));
+      if(p.faces?.length){
+        const faces=p.faces.map(indices=>{
+          const points=indices.map(i=>project(vertices[i]));
+          const depth=points.reduce((sum,v)=>sum+v[2],0)/points.length;
+          const [a,b,c]=points;
+          const u=b.map((v,i)=>v-a[i]),v=c.map((n,i)=>n-a[i]);
+          // Convert projected pixel axes back to world scale for a stable
+          // directional light, independent of zoom and polygon winding.
+          u[2]*=size;v[2]*=size;
+          const x=u[1]*v[2]-u[2]*v[1],y=u[2]*v[0]-u[0]*v[2],z=u[0]*v[1]-u[1]*v[0];
+          const light=Math.abs(-.36*x-.8*y+.48*z)/(Math.hypot(x,y,z)||1);
+          return {points,depth,light};
+        });
+        for(const face of faces.sort((a,b)=>a.depth-b.depth)){
+          scene.append(svg('polygon',{points:face.points.map(([x,y])=>x+','+y).join(' '),
+            fill:'var(--text)','fill-opacity':.06+face.light*.3,stroke:'var(--soft)','stroke-width':1.6}));
+        }
+      }
+      paths.forEach(v=>trace(v,map?swatch(0):'var(--soft)',map?3:2.5));
       const placed=[];
       const items=vertices.map((v,i)=>[...project(v),i]).sort((a,b)=>a[2]-b[2]);
       for(const [x,y,z,i] of items){
         if(map && z<-.001)continue;
-        const title=p.vertices[i].at(-1),r=map?6:7+z*3;
-        const dot=svg('circle',{cx:x,cy:y,r,fill:map?swatch(2):swatch(0),stroke:'var(--bg)','stroke-width':1.5});
+        const title=p.vertices[i].at(-1),r=map?6:p.faces?.length?4:7+z*3;
+        const dot=svg('circle',{cx:x,cy:y,r,fill:swatch(0),stroke:'var(--bg)','stroke-width':1.5});
         dot.append(svg('title',{},title));scene.append(dot);
         if(!title)continue;
         const w=title.length*8.4+8,tx=Math.max(w/2,Math.min(640-w/2,x));
@@ -935,6 +954,14 @@ const scoutVisuals=(()=>{
       }).catch(()=>{art.dataset.coastlines='unavailable';});
     }
     draw();
+    // Dynamic models keep one camera, one set of controls and a stable
+    // world scale. Edges reference the same vertices throughout playback.
+    if(!map)return positions=>{
+      box.hidden=!positions;
+      if(!positions)return;
+      positions.forEach((xyz,i)=>xyz.forEach((v,j)=>{vertices[i][j]=v/scale;}));
+      draw();
+    };
   }
   function action(label,run,kind=''){
     const button=node('button',kind,label);
@@ -1284,5 +1311,5 @@ const scoutVisuals=(()=>{
     if(p.note)(host.querySelector('.explanation') || host).append(node('div','visual-note',p.note));
     return cleanup;
   }
-  return {requested,publicResearch,project,slots,prepare,transcript,render,clock,plan,restore,link,fromSheet,wholeSheet};
+  return {requested,publicResearch,project,slots,prepare,transcript,render,clock,plan,restore,link,fromSheet,wholeSheet,spatialView};
 })();

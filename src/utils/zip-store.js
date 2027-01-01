@@ -1,10 +1,5 @@
 function writeStoredZip(parts, type, asBytes = false) {
   const encoder = new TextEncoder();
-  const crcTable = Uint32Array.from({length:256},(_, index)=>{
-    let crc=index;
-    for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
-    return crc;
-  });
   const local = [];
   const central = [];
   let offset = 0;
@@ -12,9 +7,7 @@ function writeStoredZip(parts, type, asBytes = false) {
   for (const [path, content] of Object.entries(parts)) {
     const name = encoder.encode(path);
     const data = content instanceof Uint8Array ? content : encoder.encode(content);
-    let crc = -1;
-    for (const byte of data) crc=(crc>>>8)^crcTable[(crc^byte)&255];
-    crc ^= -1;
+    const crc = writeStoredZip.crc32(data);
     const header = new DataView(new ArrayBuffer(30));
     header.setUint32(0, 0x04034b50, true);
     header.setUint16(4, 20, true);
@@ -53,5 +46,18 @@ function writeStoredZip(parts, type, asBytes = false) {
   }
   return new Blob(chunks, {type});
 }
+
+// Allow the server to checksum a stored ZIP member as its pages arrive.
+writeStoredZip.crc32=(()=>{
+  const table=Uint32Array.from({length:256},(_,crc)=>{
+    for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+    return crc;
+  });
+  return (bytes,previous=0)=>{
+    let crc=previous^-1;
+    for(const byte of bytes)crc=(crc>>>8)^table[(crc^byte)&255];
+    return (crc^-1)>>>0;
+  };
+})();
 
 if(typeof module!=='undefined')module.exports=writeStoredZip;

@@ -469,6 +469,13 @@ main:has(>#workspace-content:not([hidden]) .reading-meeting){overscroll-behavior
 .meeting-review-tab-panel{max-height:clamp(240px,55vh,480px);overflow:auto;margin-top:12px}
 .meeting-review-tab-panel .meeting-section-body{padding:0 0 12px}
 .meeting-review-tab-panel .meeting-section-body[hidden]{display:none}
+/* A final single card still belongs to the same grid as the preceding batch. */
+.reading-meeting .meeting-scout-pages:not(:only-child)>.attachment-group:has(>:only-child){
+  width:min(100%,510px);grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr))
+}
+.reading-meeting .meeting-agenda .call-inspector .meeting-scout-pages button.scout-file-footer{
+  display:flex;align-items:center;padding:8px 42px 8px 11px;margin:0;font-size:var(--ui-detail-size,11px);line-height:1.45
+}
 .meeting-review-tab-panel .meeting-section-body > div{justify-self:stretch}
 .meeting-review-tab-panel :is(.meeting-transcript-review,.meeting-section-body pre){max-height:none;overflow:visible;line-height:1.5}
 .meeting-review-empty{margin:0;padding:8px 0;color:var(--muted)}

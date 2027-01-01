@@ -139,9 +139,15 @@ const {join} = require('node:path');
       ready();
     }));
     await row.click();
-    await hub.locator('[data-material=chat] pre').filter({hasText:'Recording indicator is visible'}).waitFor({state:'attached'});
+    await hub.locator('[data-material=chat]').getByText('Recording indicator is visible',{exact:true}).waitFor({state:'attached'});
     await hub.getByRole('tab',{name:/^Chat/}).click();
     await hub.getByRole('tabpanel',{name:/^Chat/}).getByText(/Recording indicator is visible/).waitFor();
+    if(process.env.SHOTS)for(const mode of ['light','dark']){
+      await page.evaluate(mode=>window.synchronousTheme.set(mode),mode);
+      await page.mouse.move(5,8);
+      await page.waitForTimeout(300);
+      await hub.locator('.meeting-review-materials').screenshot({path:join(process.env.SHOTS,'recording-chat-'+mode+'.png'),animations:'disabled'});
+    }
 
     await alice.close();await bobContext.close();
     await nav('Notes');
