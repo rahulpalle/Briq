@@ -897,8 +897,32 @@ function mailProfileTone(email,name,company){
   return {hue:hash%360,saturation:76+(hash>>>12)%21,lightness:82+(hash>>>20)%8};
 }
 
-// Verify each local asset once, including logos supplied by CSS. Do not make
-// network requests based on a sender's address. Failed images use initials.
+// Keep the bundled logos first. Only send company hosts to Briq.
+const mailRemoteIcons=new Map();
+async function loadMailIcon(profile,domain){
+  if(!domain || typeof collabRequest!=='function')return;
+  let entry=mailRemoteIcons.get(domain);
+  if(!entry || entry.expires<Date.now()){
+    if(mailRemoteIcons.size>=256)mailRemoteIcons.delete(mailRemoteIcons.keys().next().value);
+    const value=collabRequest('mail-icon',{domain},undefined,AbortSignal.timeout(6500))
+      .then(async ({icon})=>{
+        if(!/^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(icon))return;
+        const image=new Image();
+        image.src=icon;
+        await image.decode();
+        return icon;
+      }).catch(()=>null);
+    entry={value,expires:Date.now()+300000};
+    mailRemoteIcons.set(domain,entry);
+  }
+  const icon=await entry.value;
+  if(!icon)return;
+  delete profile.dataset.tone;
+  profile.dataset.siteIcon='';
+  profile.style.backgroundImage='url("'+icon+'")';
+  profile.textContent='';
+}
+
 const mailLogoChecks=new Map();
 function checkMailLogo(profile,brand){
   if(!mailLogoChecks.has(brand)){
@@ -965,6 +989,7 @@ function mailProfile(address,name,contacts){
       }
     }
     setTone();
+    if(company)loadMailIcon(profile,email.split('@')[1]);
     if(!company && email && contacts){
       profile.updateContactTone=setTone;
       contacts().then(setTone);

@@ -1,3 +1,4 @@
+import {mailIcon} from '../server/integrations/mail-icons.mjs';
 import {mediaService} from '../server/scout/scout-media.mjs';
 import {scoutVoice} from '../server/scout/scout-voice.mjs';
 import {waitUntil} from '@vercel/functions';
@@ -1283,6 +1284,7 @@ export function createCollabApi(store=blobStore, options={}){
         }
         if(action==='read-receipts')return json(res,{enabled:(await receiptSettings(user)).enabled});
         if(action==='inbox')return json(res,{rooms:await inbox(user)});
+        if(!workspace && action==='mail-icon')return json(res,{icon:await mailIcon(url.searchParams.get('domain'))});
         if(!workspace && action==='mail-matches')return json(res,await mailMatches(user));
         if(action==='directory')return json(res,await directory(user));
         if(action==='channels')return json(res,{channels:await browseChannels(user)});
