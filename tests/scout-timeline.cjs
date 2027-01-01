@@ -84,6 +84,32 @@ async function main(){
           }
         }
       };
+      if(!voice){
+        // A plain inference turn has no tool detail to expand. The room,
+        // chat and call all use this renderer.
+        await page.evaluate(()=>{
+          const item=document.createElement('div');
+          item.id='plain-turn';
+          item.className='scout-worklog scout-chat-work';
+          document.querySelector('#assistant-thread').append(item);
+          scoutTimeline.render(item,{started:Date.now(),steps:[{label:'Thinking'}]});
+        });
+        const plain=page.locator('#plain-turn');
+        assert.equal(await plain.innerText(),'Thinking');
+        assert.equal(await plain.locator('.st-up,.st-clock,.st-logo').count(),0);
+        assert.equal(await plain.locator('summary').getAttribute('aria-disabled'),'true');
+        await plain.locator('summary').click();
+        assert.equal(await plain.locator('details').getAttribute('open'),null);
+        for(const theme of ['light','dark']){
+          await page.evaluate(theme=>synchronousTheme.set(theme),theme);
+          assert.ok(await plain.locator('.st-label').evaluate(node=>{
+            const style=getComputedStyle(node),ink=getComputedStyle(node.closest('.scout-worklog')).color;
+            return style.color!==ink&&!style.backgroundImage.includes(ink);
+          }),'Thinking must stay softer than body text in '+theme);
+          if(proof)await plain.screenshot({path:join(proof,'thinking-'+theme+'.png'),animations:'disabled'});
+        }
+        await plain.evaluate(node=>node.remove());
+      }
       push=null;
       await field.fill(prompt);
       await field.press('Enter');

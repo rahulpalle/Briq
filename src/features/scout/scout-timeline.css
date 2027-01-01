@@ -19,13 +19,14 @@
 .scout-worklog .st-query,.scout-worklog .st-sources {display:flex;align-items:center}
 .scout-worklog .st-heading {gap:8px;flex-wrap:wrap;font-size:14px;font-weight:455;min-height:24px}
 .scout-worklog .st-label {min-width:0;flex:0 1 auto;line-height:1.5}
-.scout-worklog .st-live .st-label {font-weight:455;font-size:inherit}
+.scout-worklog .st-live .st-label {font-weight:455;font-size:inherit;color:var(--st-secondary)}
 .scout-worklog .st-live .assistant-progress {padding:0;min-height:0;margin:0;display:block}
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
   @supports (background-clip:text) or (-webkit-background-clip:text) {
     .scout-worklog .st-live .assistant-progress {
-      color:transparent;
-      background-image:linear-gradient(100deg,var(--st-secondary) 35%,var(--text) 50%,var(--st-secondary) 65%);
+      color:transparent;background-size:260% 100%;background-clip:text;
+      background-image:linear-gradient(100deg,var(--st-secondary) 35%,
+        color-mix(in srgb,var(--text) 58%,var(--bg)) 50%,var(--st-secondary) 65%);
     }
   }
 }
@@ -88,13 +89,4 @@ html[data-theme=dark] .scout-worklog .st-check svg {color:#56d5aa}
 }
 @media (prefers-reduced-motion: reduce) {
   .scout-worklog .assistant-progress {animation:none}
-}
-
-@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
-  @supports (background-clip:text) {
-    .scout-worklog .st-live .assistant-progress {
-      background-image:linear-gradient(100deg,var(--text) 36%,var(--muted) 50%,var(--text) 64%);
-      background-size:260% 100%;background-clip:text;color:transparent;
-    }
-  }
 }
