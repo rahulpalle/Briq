@@ -1605,7 +1605,12 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       if(m.quote)bubble.append(element('blockquote',displayName(m.quote.author)+' · '+m.quote.message,'messages-quote'));
       if(m.deleted)bubble.append(element('p','This message was deleted.','messages-note'));
       else if(m.call && meetingLinks.encode(m.call.room))bubble.append(messageCallCard(m.call,own,displayName(m.author),m.id));
-      else if(m.message){const p=element('p');p.innerHTML=slackMarkdown(m.message);bubble.append(p);}
+      else if(m.message){
+        const p=element('p');
+        if(scout && typeof scoutMath!=='undefined' && scoutMath.formulas(m.message).length)scoutMath.show(p,m.message);
+        else p.innerHTML=slackMarkdown(m.message);
+        bubble.append(p);
+      }
       const attachments=element('div','','attachment-group');
       if(!m.deleted)for(const f of m.files || (m.file?[m.file]:[])){
         const href=collabUrl('file',{room:conversation.id,key:f.key,name:f.name});

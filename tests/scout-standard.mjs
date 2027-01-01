@@ -199,3 +199,73 @@ test('an unquantified removal or category code must not become an invented quant
   check('A table has 99 rows, remove 6 invalid rows then merge 3 equivalent rows to one. How many rows remain?',91);
   assert.equal(utilities.answerTurn('Delete some rows then email the updated copy.'),undefined);
 });
+
+test('short facts retain evidence checks without changing user text or escalating to actions',async()=>{
+  const {localReasoning}=await import('../server/scout/local-reasoning.mjs');
+  for(const [q,check] of [
+    ['Whose drawing did the editor submit?',/original author/],
+    ['Who is next in the queue if the first applicant is blocked?',/eligibility rules/],
+    ['What was the effective date of this release?',/first applicable release/],
+    ['What was the reported fiscal budget in millions?',/reporting period/],
+  ]){
+    const question=q+' Just the answer. Do not guess.';
+    const calls=[];
+    const reason=localReasoning(8888,'test-key',async(_,{body})=>{
+      calls.push(JSON.parse(body));
+      return Response.json({choices:[{finish_reason:'stop',message:{content:'I do not know.'}}]});
+    },'qwen35-9b-q6');
+    assert.equal(await localMeetingAnswer(reason)({question,signal:new AbortController().signal}),'I do not know.');
+    assert.equal(calls.length,1);
+    assert.match(calls[0].messages[0].content,check);
+    assert.equal(calls[0].messages.at(-1).content,question);
+    assert.equal(calls[0].tools,undefined);
+  }
+});
+
+test('short facts independently retry detected errors once and never publish an invalid fallback',async()=>{
+  const {localReasoning}=await import('../server/scout/local-reasoning.mjs');
+  const question='What percentage did they report? Just the answer. Never guess.';
+  for(const valid of [true,false]){
+    const packets=[];
+    const reason=localReasoning(8888,'test-key',async(_,{body})=>{
+      packets.push(JSON.parse(body));
+      const content=valid&&packets.length===2?'15%':'25% of 80 = 100';
+      return Response.json({choices:[{finish_reason:'stop',message:{content}}]});
+    },'qwen35-9b-q6');
+    const answer=await localMeetingAnswer(reason)({question,signal:new AbortController().signal});
+    assert.equal(answer,valid?'15%':undefined);
+    assert.equal(packets.length,2);
+    assert.doesNotMatch(JSON.stringify(packets[1]),/25% of 80/);
+  }
+});
+
+test('a truncated factual reply never publishes part of a date in the meeting',async()=>{
+  const {localReasoning}=await import('../server/scout/local-reasoning.mjs');
+  const question='What was the release date? Just the answer. Do not guess.';
+  let attempts=0;
+  const reason=localReasoning(8888,'test-key',async()=>{
+    attempts++;
+    return Response.json({choices:[{message:{content:'July 23, 20'},finish_reason:'length'}]});
+  });
+  const answer=await localMeetingAnswer(reason)({question,signal:new AbortController().signal});
+  assert.equal(answer,"I can't verify that answer. My response was cut short.");
+  assert.equal(attempts,2);
+});
+
+test('cancelling a short fact retry discards the partial reply and the fallback',async()=>{
+  const {localReasoning}=await import('../server/scout/local-reasoning.mjs');
+  const abort=new AbortController();
+  let calls=0;
+  const reason=localReasoning(8888,'test-key',async(_,{signal})=>{
+    if(++calls===2){
+      abort.abort();
+      assert(signal.aborted);
+      signal.throwIfAborted();
+    }
+    return Response.json({choices:[{message:{content:'Unverified guess'},finish_reason:'length'}]});
+  });
+  await assert.rejects(localMeetingAnswer(reason)({
+    question:'Which date was approved? Just the answer. Never guess.',signal:abort.signal
+  }),/abort/i);
+  assert.equal(calls,2);
+});

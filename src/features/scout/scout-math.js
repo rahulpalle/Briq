@@ -1,0 +1,240 @@
+// Keep the model's original text for history, copying, citations and exports.
+// Only the presentation and speech paths consume these derived expressions.
+const scoutMath=(()=>{
+  const shields=/\x60\x60\x60[\s\S]*?(?:\x60\x60\x60|$)|\x60[^\x60\n]*\x60|!?\[[^\]\n]*\]\(https?:\/\/[^\s)]+\)|https?:\/\/\S+|\\\$/g;
+  const delimiters=/\\\[([\s\S]{1,2048}?)\\\]|\$\$([\s\S]{1,2048}?)\$\$|\\\(([\s\S]{1,2048}?)\\\)|(?<![\w$])\$(?![\s$])([^\n$]{1,512}?[^\s$]|[^\s$])\$(?![\w$])/g;
+  // Unmarked prose is intentionally conservative. Dates, routes, prices and
+  // identifiers must not become formulas just because they contain a slash.
+  const bare=/(?<![\w./\\^])(?:(?:[a-zA-Z]|\d+|\([^()\n]{1,48}\))\^(?:\{[-+\w/ ]{1,20}\}|\([-+\w/ ]{1,20}\)|1\/2|[+-]?\d+|[a-zA-Z])|sqrt\([\dA-Za-z .+-]{1,40}\)|\\(?:sqrt\{[^{}\n]{1,60}\}|(?:[dt]?frac)\{[^{}\n]{1,60}\}\{[^{}\n]{1,60}\}))(?![\w/])/g;
+  const line=/^([0-9A-Za-z+\-−*/÷×=±^(). \t]{1,256})$/gm;
+  function normalize(input){
+    return input.trim().replace(/−/g,'-').replace(/÷/g,'\\div ').replace(/×/g,'\\times ').replace(/±/g,'\\pm ')
+      .replace(/\bsqrt\(([^()\n]+)\)/g,'\\sqrt{$1}')
+      .replace(/(?<![\w\\])([a-zA-Z]|\d+|\([^()\n]+\))\^(?:\{1\/2\}|\(1\/2\)|1\/2(?![\d/]))/g,'\\sqrt{$1}')
+      .replace(/\^\(([^()\n]{1,32})\)/g,'^{$1}').replace(/\^([+-]?\d{2,}|[+-]\d)/g,'^{$1}')
+      .replace(/(?<![\w./^])(\d+)\s*\/\s*(\d+)(?![\w/]|[.]\d)/g,'\\frac{$1}{$2}');
+  }
+  function formulas(text){
+    const items=[];
+    function add(start,raw,tex,block=false){
+      if(items.length>=96 || !tex.trim())return;
+      items.push({start,end:start+raw.length,tex:normalize(tex),block});
+    }
+    function raw(s,offset){
+      for(const m of s.matchAll(bare))add(offset+m.index,m[0],m[0]);
+    }
+    function prose(s,offset){
+      let pos=0;
+      for(const m of s.matchAll(line)){
+        const equation=m[1].trim();
+        if(equation.length>256 || !/[=]/.test(equation) || !/[+*/^÷×±-]/.test(equation) || /[a-z]{2,}/i.test(equation.replace(/\bsqrt\(/g,'(')))continue;
+        raw(s.slice(pos,m.index),offset+pos);
+        add(offset+m.index,m[0],equation,true);
+        pos=m.index+m[0].length;
+      }
+      raw(s.slice(pos),offset+pos);
+    }
+    function math(s,offset){
+      let pos=0;
+      for(const m of s.matchAll(delimiters)){
+        if(m[4] && /[a-z]{3,}\s+[a-z]{2,}/i.test(m[4]))continue;
+        prose(s.slice(pos,m.index),offset+pos);
+        add(offset+m.index,m[0],m[1]||m[2]||m[3]||m[4],!!(m[1]||m[2]));
+        pos=m.index+m[0].length;
+      }
+      prose(s.slice(pos),offset+pos);
+    }
+    if(!/[\\$^=]|sqrt\(/.test(text))return items;
+    let pos=0;
+    for(const m of text.matchAll(shields)){
+      math(text.slice(pos,m.index),pos);
+      pos=m.index+m[0].length;
+    }
+    math(text.slice(pos),pos);
+    return items;
+  }
+
+  const words={'+':'plus','-':'minus','=':'equals','*':'times','/':'divided by','<':'less than','>':'greater than',
+    div:'divided by',times:'times',cdot:'times',pm:'plus or minus',leq:'less than or equal to',geq:'greater than or equal to',
+    neq:'does not equal',approx:'approximately',infty:'infinity',sum:'sum',int:'integral',to:'approaches',circ:'degrees',sin:'sine',cos:'cosine',tan:'tangent'};
+  function readable(tex,spoken){
+    // TeX allows a single unbraced token as a fraction argument.
+    let value=tex.replace(/\\([td]?frac)\s*([0-9a-zA-Z])/g,'\\$1{$2}')
+      .replace(/(\\[td]?frac\{[^{}]+\})\s*([0-9a-zA-Z])/g,'$1{$2}');
+    if(spoken)value=value
+      .replace(/\\(sum|prod|int)_\s*(?:\{([^{}]+)\}|(\w))\s*\^\s*(?:\{([^{}]+)\}|(\w))/g,
+        (_,op,lo,a,hi,b)=>({sum:'sum',prod:'product',int:'integral'})[op]+' from '+(lo||a)+' to '+(hi||b)+' of ')
+      .replace(/\\lim_\{([^{}]+)\}/g,' limit as $1 of ')
+      .replace(/\\sqrt\[([0-9]+)\]\{([^{}]+)\}/g,(_,n,x)=>' '+(n==='3'?'cube root':n==='2'?'square root':'root of order '+n)+' of ('+x+')')
+      .replace(/\\begin\{([pbvBV]?matrix)\}([\s\S]*?)\\end\{\1\}/g,(_,type,body)=>
+        'matrix '+body.split('\\\\').map((s,i)=>'row '+(i+1)+', '+s.replace(/&/g,', ')).join('. ')+'. ');
+    value=value.replace(/\\(?:left|right|big|Big|displaystyle|quad|qquad)\b|\\[,;! ]/g,' ')
+      .replace(/\\(?:begin|end)\{[\w*]+\}|\\\\|&/g,' ')
+      .replace(/\\(?:text|mathrm|operatorname|mathbf|mathit)\{([^{}]*)\}/g,' $1 ')
+      .replace(/\\%/g,spoken?' percent ':'%');
+    // Work inside out so nested fractions and grouped exponents stay intact.
+    for(let n=0;n<12;n++){
+      const before=value;
+      value=value.replace(/\\[td]?frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g,(_,a,b)=>{
+        const group=x=>/^[\w.]+$/.test(x)?x:'('+x+')';
+        return group(a)+(spoken?' over ':'/')+group(b);
+      }).replace(/\\sqrt\{([^{}]+)\}/g,spoken?' square root of ($1)':'√($1)')
+        .replace(/\^(?:\{2\}|2(?!\d))/g,spoken?' squared ':'²')
+        .replace(/\^(?:\{3\}|3(?!\d))/g,spoken?' cubed ':'³')
+        .replace(/\^(?:\{([^{}]+)\}|(\w))/g,spoken?' to the power of $1$2 ':'^$1$2')
+        .replace(/_(?:\{([^{}]+)\}|(\w))/g,spoken?' subscript $1$2 ':'_$1$2');
+      if(value===before)break;
+    }
+    if(spoken)value=value.replace(/\)\s*\(/g,') times (').replace(/\\([a-zA-Z]+)|[+=*/<>-]/g,(all,cmd)=>' '+(words[cmd||all]||cmd||all)+' ');
+    else value=value.replace(/\\(div|times|cdot|pm|pi|leq|geq|neq|approx|infty)\b/g,(_,cmd)=>
+      ({div:'÷',times:'×',cdot:'·',pm:'±',pi:'π',leq:'≤',geq:'≥',neq:'≠',approx:'≈',infty:'∞'})[cmd]);
+    return value.replace(/[\\{}]/g,'').replace(/\s+/g,' ').replace(/\s+([.,)])/g,'$1').trim();
+  }
+  function speech(text){
+    let out='',pos=0;
+    for(const m of formulas(text)){
+      out+=text.slice(pos,m.start)+readable(m.tex,true);
+      pos=m.end;
+    }
+    return (out+text.slice(pos)).replace(/\*\*([^*]+)\*\*/g,'$1');
+  }
+
+  // Keep rendering local. Never evaluate links, macro definitions, styling,
+  // external packages or arbitrary dimensions from an assistant response.
+  const forbidden=/\\(?:href|url|class|cssId|style|html\w*|require|includegraphics|def|gdef|edef|let|new\w+|renew\w+|providecommand|unicode|color\w*|bbox|rule|raise|lower|hskip|kern|hspace|vspace|tag|label|ref|eqref|verb)\b/i;
+  const cache=new Map();
+  async function typeset(tex,block){
+    if(forbidden.test(tex)||tex.length>2048||typeof loadEquationRenderer!=='function')return;
+    await loadEquationRenderer();
+    const result=await MathJax.tex2svgPromise(tex,{display:block});
+    const svg=result.querySelector('svg');
+    if(!svg || result.querySelector('[data-mml-node="merror"],[data-mjx-error], [fill="red"]'))return;
+    for(const el of [svg,...svg.querySelectorAll('*')]){
+      if(!/^(svg|g|path|rect|text|line|polygon|polyline|circle|ellipse|tspan|title)$/.test(el.localName))return;
+      for(const attr of el.attributes){
+        if(/^on|href/i.test(attr.name)||/url\s*\(/i.test(attr.value))return;
+      }
+    }
+    // The surrounding Inter font and MathJax's SVG use different x-heights.
+    const em=n=>(parseFloat(n)*.463||0).toFixed(4)+'em';
+    // The room also styles every SVG as a 21px toolbar icon.
+    for(const key of ['width','height'])svg.style[key]=em(svg.getAttribute(key));
+    svg.style.verticalAlign=em(svg.style.verticalAlign);
+    svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('focusable','false');
+    return svg;
+  }
+  function node(m){
+    const span=document.createElement('span');
+    span.className='scout-math'+(m.block?' scout-equation':'');
+    span.setAttribute('role','math');
+    span.setAttribute('aria-label',readable(m.tex,true));
+    const plain=readable(m.tex,false)||m.tex;
+    span.textContent=plain;
+    const key=Number(m.block)+m.tex;
+    if(!cache.has(key)){
+      if(cache.size>=192)cache.delete(cache.keys().next().value);
+      cache.set(key,typeset(m.tex,m.block).catch(()=>{cache.delete(key);}));
+    }
+    cache.get(key).then(svg=>{
+      if(!svg)return;
+      const log=span.closest('#assistant-thread,#messages,.voice-panel');
+      const follow=log && log.scrollHeight-log.clientHeight-log.scrollTop<12;
+      const copy=svg.cloneNode(true);
+      if(parseFloat(copy.style.width)>14)span.classList.add('scout-wide');
+      // Keep a selectable text representation and a usable plain-text copy.
+      const alt=document.createElement('span');
+      alt.className='scout-math-copy';
+      alt.textContent=plain;
+      span.replaceChildren(alt,copy);
+      if(follow)log.scrollTop=log.scrollHeight;
+    });
+    return span;
+  }
+  function simple(host,text){
+    let pos=0;
+    for(const m of text.matchAll(/\x60\x60\x60([\s\S]*?)\x60\x60\x60|\x60([^\x60\n]+)\x60|\*\*([^*\n]+)\*\*/g)){
+      const el=document.createElement(m[3]?'b':'code');
+      el.textContent=m[1]??m[2]??m[3];
+      host.append(text.slice(pos,m.index),el);
+      pos=m.index+m[0].length;
+    }
+    host.append(text.slice(pos));
+  }
+  function append(host,text,write=simple){
+    const items=formulas(text);
+    if(!items.length)return false;
+    // Protect subscripts and multiplication signs before Markdown parsing.
+    let id=0,marker='\uE0000:';
+    while(text.includes(marker))marker='\uE000'+(++id)+':';
+    let masked='',pos=0;
+    for(const [i,m] of items.entries()){
+      let before=text.slice(pos,m.start);
+      if(m.block)before=before.trimEnd();
+      masked+=before+marker+i+';';
+      pos=m.end;
+      if(m.block)pos+=text.slice(pos).match(/^\s*/)[0].length;
+    }
+    const fragment=document.createDocumentFragment();
+    write(fragment,masked+text.slice(pos));
+    const walker=document.createTreeWalker(fragment,NodeFilter.SHOW_TEXT);
+    const nodes=[];
+    while(walker.nextNode())nodes.push(walker.currentNode);
+    for(const part of nodes){
+      if(part.parentElement?.closest('pre,code,a'))continue;
+      const pieces=part.data.split(new RegExp(marker+'(\\d+);|(?:\\r?\\n[ \\t]*){2,}'));
+      if(pieces.length===1)continue;
+      part.replaceWith(...pieces.map((v,i)=>{
+        if(!(i%2))return v;
+        if(v!==undefined)return node(items[+v]);
+        const gap=document.createElement('span');
+        gap.className='scout-paragraph-break';
+        gap.textContent='\n\n';
+        return gap;
+      }));
+    }
+    // :last-child would ignore the sentence following an equation.
+    for(const block of fragment.querySelectorAll('.scout-equation')){
+      if(!block.previousSibling?.textContent?.trim()&&!block.previousElementSibling)block.classList.add('scout-leading');
+      if(!block.nextSibling?.textContent?.trim()&&!block.nextElementSibling)block.classList.add('scout-trailing');
+    }
+    host.classList.add('scout-math-reply');
+    host.append(fragment);
+    return true;
+  }
+  function show(host,text){
+    host.replaceChildren();
+    host.classList.remove('scout-math-reply');
+    if(!append(host,text))simple(host,text);
+  }
+  function preview(text){
+    // Keep a half-streamed expression off screen until the closing delimiter
+    // arrives. Never truncate the saved, final reply.
+    let pending=-1;
+    for(const m of text.matchAll(/\\[()[\]]|\$\$/g)){
+      if(m[0]==='$$')pending=pending<0?m.index:-1;
+      else pending=/[([]/.test(m[0])?m.index:-1;
+    }
+    return pending<0?text:text.slice(0,pending)+'…';
+  }
+  function work(host,controls){
+    const gap=host.querySelector('.scout-paragraph-break');
+    if(!gap || gap.parentElement!==host || !gap.previousSibling)return;
+    const detail=document.createElement('span');
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='scout-work-toggle';
+    button.setAttribute('aria-expanded','true');
+    button.textContent='Answer only';
+    while(gap.nextSibling)detail.append(gap.nextSibling);
+    gap.after(detail);
+    button.onclick=()=>{
+      detail.hidden=gap.hidden=!detail.hidden;
+      button.setAttribute('aria-expanded',String(!detail.hidden));
+      button.textContent=detail.hidden?'Show work':'Answer only';
+    };
+    controls.append(button);
+  }
+  return {append,show,speech,work,formulas,preview};
+})();
+if(typeof module!=='undefined')module.exports=scoutMath;

@@ -4,6 +4,7 @@ import {sourceRequest,fetchVisual,sourceFormat,publicSlideRequest} from './web-v
 import {questions,interpretBoard,visualPhrase} from './conversation-visual.mjs';
 import {statuses,examples} from './visual-board.mjs';
 import scoutCatalog from '../../src/features/scout/scout-catalog.js';
+import scoutMath from '../../src/features/scout/scout-math.js';
 import scoutEvidence from '../../src/features/scout/scout-evidence.js';
 import {randomUUID} from 'node:crypto';
 import {answerMeetingQuestion,meetingCalculation} from './meeting-ask.mjs';
@@ -416,7 +417,8 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       s.histories.set(s.requestedBy,[...history,{role:'user',content:question},{role:'assistant',content:clip(answer,12000)}].slice(-8));
       message(room,answer,report);
       if(!spoken||s.muted)return;
-      const text=answer.length>550?clip(answer,500)+' The rest is in the meeting chat.':answer;
+      const narration=scoutMath.speech(answer);
+      const text=narration.length>550?clip(narration,500)+' The rest is in the meeting chat.':narration;
       await speak(room,s,text,abort,current,version);
     }finally{if(current()){s.thinking=false;publish(room);nextTurn(room,s);}}
   }

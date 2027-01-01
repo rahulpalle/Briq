@@ -105,45 +105,50 @@ const agentTools=(()=>{
     return {mode:'folder',folder:folder.id,label:folder.name};
   }
   // Presets have stable chat identities but never register as scheduled jobs.
+  // Alternate color families, including across the end of the cycle.
+  const botColors=[
+    '5295F8','FF914D','9675F5','8DBF45','EE79B6','2DBBA9',
+    'BC83F6','EFB62E','36B9DF','F86E68','829FBE','36BF86'
+  ];
   const presets=[
-    ['executive','Executive assistant','Coordinate your calendar, inbox and priorities.','65adff','2263dc',
+    ['executive','Executive assistant','Coordinate your calendar, inbox and priorities.',
       'Plan my day from my meetings, email and open tasks. Identify conflicts and propose a realistic order.',
       'Rank commitments by deadline and impact, cite the relevant threads and flag scheduling conflicts. Draft changes for review.', ['mail','calendar']],
-    ['research','Research analyst','Compare sources and prepare cited reports.','ba95ff','7844d7',
+    ['research','Research analyst','Compare sources and prepare cited reports.',
       'Research a topic using multiple sources and report the evidence with links.',
       'Break the question into claims, compare independent primary sources and dates, link each material claim and explain conflicting evidence.',[],true],
-    ['data','Data analyst','Find trends in files and build charts.','62d49d','098451',
+    ['data','Data analyst','Find trends in files and build charts.',
       'Analyze my latest relevant spreadsheet or dataset. Summarize trends and chart the most useful comparison.',
       'Inspect headers, units, dates and missing values first. Show reproducible calculations, label chart axes and cite source files. Request the dataset if unavailable.'],
-    ['project','Project manager','Track milestones, owners and blockers.','ffa35e','be5507',
+    ['project','Project manager','Track milestones, owners and blockers.',
       'Review open projects and tasks. Identify milestones at risk, blockers and next steps by owner.',
       'Compare dependencies and deadlines to actual status. Separate confirmed owners from suggestions and propose task updates for review.'],
-    ['finance','Finance analyst','Review expenses, budgets and cash flow.','ffd454','996600',
+    ['finance','Finance analyst','Review expenses, budgets and cash flow.',
       'Compare actuals with my latest budget and prepare a cash flow outlook using the available records.',
       'Reconcile totals by period and currency. Separate transfers, income and expenses. Show variance calculations, assumptions and missing inputs.'],
-    ['files','File organizer','Find duplicates and suggest folder cleanups.','68daeb','008398',
+    ['files','File organizer','Find duplicates and suggest folder cleanups.',
       'Review workspace files for potential duplicates and propose a folder cleanup plan.',
       'Compare paths, dates and file content where available. Distinguish similar names from verified duplicates. Show original and proposed paths before any move.'],
-    ['inbox','Inbox manager','Sort incoming email and draft replies.','949cff','5453cc',
+    ['inbox','Inbox manager','Sort incoming email and draft replies.',
       'Triage recent mail, highlight urgent threads and draft replies for unanswered requests.',
       'Check sent mail before suggesting replies. Group by urgency and include sender, subject and deadline. Leave unknown details as placeholders.', ['mail']],
-    ['meetings','Meeting assistant','Prepare agendas and capture follow-up tasks.','fa9fbe','c33c77',
+    ['meetings','Meeting assistant','Prepare agendas and capture follow-up tasks.',
       'Prepare agendas for my next meetings and extract unresolved actions from recent meeting notes.',
       'Match notes and calendar entries by attendees and topic. Separate decisions, questions and follow-ups, with owners and dates only where documented.', ['calendar']],
-    ['sales','Sales assistant','Track leads, deals and next steps.','50d2be','00766f',
+    ['sales','Sales assistant','Track leads, deals and next steps.',
       'Review my pipeline, flag stalled deals and prepare follow-up drafts.',
       'Reconcile prospects with CRM records and email. Group deals by stage and currency. Use the last interaction to recommend a concrete next step.', ['crm','mail']],
-    ['personal','Personal assistant','Plan appointments, reminders and errands.','eb9aff','a336bf',
+    ['personal','Personal assistant','Plan appointments, reminders and errands.',
       'Organize my upcoming appointments, errands and personal reminders into a weekly plan.',
       'Use local time, account for travel and overlaps, and separate confirmed appointments from proposed reminders.', ['calendar']],
-    ['content','Content creator','Draft posts, newsletters and campaign copy.','ff8076','d6403b',
+    ['content','Content creator','Draft posts, newsletters and campaign copy.',
       'Create a short post and a newsletter draft from my brief.',
       'Adapt tone to the audience and channel, preserve the source facts and distinguish proposed copy from approved material.',[],true],
-    ['news','News monitor','Follow topics and deliver news briefs.','a8c2d7','516981',
+    ['news','News monitor','Follow topics and deliver news briefs.',
       'Find recent news on a topic and summarize the important changes with dated links.',
       'Search the web for recent primary reporting, deduplicate stories, distinguish event dates from publication dates and flag unverified claims.',[],true]
-  ].map(([key,name,description,dark,light,task,instructions,access=[],ask])=>({
-    id:'general-'+key,name,description,dark,light,task,instructions:instructions+' Ask for missing inputs instead of inventing results. Get confirmation before external or destructive actions.',
+  ].map(([key,name,description,task,instructions,access=[],ask],index)=>({
+    id:'general-'+key,name,description,dark:botColors[index],light:botColors[index],task,instructions:instructions+' Ask for missing inputs instead of inventing results. Get confirmation before external or destructive actions.',
     skills:[],source:['research','news','inbox'].includes(key)?'':'workspace',access,ask
   }));
   const presetById=id=>presets.find(row=>row.id===id);
@@ -1529,7 +1534,8 @@ const agentTools=(()=>{
     aside.append(action('Forget memory',()=>forgetMemory(item),'trash'));
   }
 
-  const templateRows=()=>[...templateStore.read(),...catalog.flatMap(([,rows])=>rows),...templates.filter(t=>['writer','lookup'].includes(t.id))];
+  const builtInTemplates=[...catalog.flatMap(([,rows])=>rows),...templates.filter(t=>['writer','lookup'].includes(t.id))];
+  const templateRows=()=>[...templateStore.read(),...builtInTemplates];
   const useTemplate=item=>item.group && !templates.some(t=>t.id===item.id)?enableAutomation(item):agentEditor(null,item);
   function templateDetail(page,id,section){
     const item=templateRows().find(t=>t.id===id);
@@ -2079,15 +2085,32 @@ const agentTools=(()=>{
     control.append(element('span'));
     return control;
   }
+  const templateColors=new Map(builtInTemplates
+    .map((item,index)=>[item.id,index%botColors.length]));
   function face(item){
     const avatar=element('i','','agents-face');
     const key=item.template || item.id;
-    const index=library.findIndex(preset=>preset.id===key);
-    const color=index<0?Array.from(key).reduce((n,c)=>n+c.charCodeAt(0),0):index;
-    const palette=presetById(key) || presets[color%presets.length];
-    avatar.style.setProperty('--face-dark','#'+palette.dark);
-    avatar.style.setProperty('--face-light','#'+palette.light);
+    const preset=presets.findIndex(row=>row.id===key);
+    const index=preset>=0?preset:templateColors.get(key) ?? Array.from(key).reduce((n,c)=>n+c.charCodeAt(0),0)%botColors.length;
+    avatar.dataset.botColor=index;
+    paintFace(avatar,index);
     return avatar;
+  }
+  function paintFace(avatar,index){
+    const color='#'+botColors[index];
+    avatar.style.setProperty('--face-dark',color);
+    avatar.style.setProperty('--face-light',color);
+  }
+  // Filtering or sorting can bring two related shades together.
+  function separateBotColors(list){
+    const families=['blue','warm','purple','green','pink','green','purple','warm','blue','pink','blue','green'];
+    let previous;
+    for(const avatar of list.querySelectorAll(':scope > :not([hidden]) .agents-open > .agents-face')){
+      let index=Number(avatar.dataset.botColor);
+      if(families[index]===previous)index=(index+1)%botColors.length;
+      paintFace(avatar,index);
+      previous=families[index];
+    }
   }
   function compactSchedule(item){
     if(item.trigger)return ({
@@ -2402,6 +2425,7 @@ const agentTools=(()=>{
         row.append(primary,more);
         list.append(row);
       }
+      separateBotColors(list);
       if(!section && query){
         const other=general?active:presets.filter(isShown);
         const matches=other.filter(item=>relatedText(item).toLowerCase().includes(query));
@@ -2562,6 +2586,7 @@ const agentTools=(()=>{
           (logStart && row.dataset.date<logStart) || (logEnd && row.dataset.date>logEnd))) || !match || !(row.textContent+' '+(row.dataset.keywords || '')).toLowerCase().includes(query);
         if(!row.hidden)count++;
       }
+      if(section==='templates')separateBotColors(list);
       blank.hidden=count>0;
       blank.textContent=query?'No matching '+title.toLowerCase():'No '+title.toLowerCase()+' here';
     }

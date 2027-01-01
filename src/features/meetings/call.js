@@ -521,8 +521,10 @@ function transcriptLineNode(entry, continuation, interim=false) {
   const button=document.createElement('button');
   button.type='button';
   button.className='transcript-line';
-  button.textContent=entry.text;
-  button.setAttribute('aria-label',entry.name+', '+timestamp+': '+entry.text);
+  const scout=entry.scout===true || entry.id==='scout';
+  if(scout)scoutMath.show(button,entry.text);
+  else button.textContent=entry.text;
+  button.setAttribute('aria-label',entry.name+', '+timestamp+': '+(scout?scoutMath.speech(entry.text):entry.text));
   button.title=roomInfo.recordingStartedAt && entry.at ? 'Copy line · '+Math.max(0,Math.round((entry.at-roomInfo.recordingStartedAt)/1000))+'s into the recording' : 'Copy line';
   button.onclick=()=>copyTranscriptText(entry.name+': '+entry.text);
   text.append(button);
@@ -640,8 +642,11 @@ function appendMeetingEntry(entry, live=false) {
     speaker.textContent=scout?'Scout':entry.name;
     const text=document.createElement('button');
     text.type='button';
-    text.textContent=entry.text;
-    text.setAttribute('aria-label',(scout?'Scout':entry.name)+', '+time.textContent+': '+entry.text);
+    if(scout){
+      text.dataset.source=entry.text;
+      scoutMath.show(text,entry.text);
+    }else text.textContent=entry.text;
+    text.setAttribute('aria-label',(scout?'Scout':entry.name)+', '+time.textContent+': '+(scout?scoutMath.speech(entry.text):entry.text));
     // Consecutive messages share the first row's header. Keep each export timestamp intact.
     function revealTime(show){
       let first=line;
@@ -664,6 +669,7 @@ function appendMeetingEntry(entry, live=false) {
     };
     text.onblur=()=>{tapped=false;revealTime(false);};
     line.append(speaker,time,text);
+    if(scout)scoutMath.work(text,line);
     if(scout&&entry.report)window.roomScout?.renderReport(line,entry.report,entry.messageId||entry.at);
     const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<44;
     if(scout&&entry.draft&&window.roomScout)window.roomScout.renderDraft(entry,live);
@@ -720,7 +726,9 @@ function showLiveCaption(entry,text=entry.text){
 
 function renderLiveCaption() {
   byId('caption-speaker').textContent=latestCaption?.name || '';
-  byId('caption-words').textContent=latestCaption?.text || '';
+  const words=byId('caption-words');
+  if(latestCaption?.scout===true || latestCaption?.id==='scout')scoutMath.show(words,latestCaption.text);
+  else words.textContent=latestCaption?.text || '';
   byId('live-caption').hidden=!latestCaption || !captionsVisible;
 }
 
@@ -2111,7 +2119,7 @@ function activateMeetingScoutMention(field){
 function showMeetingScoutReply(text){
   const reply=byId('scout-reply'), line=byId('scout-reply-text');
   if(!reply || !line)return;
-  line.textContent=text;
+  scoutMath.show(line,text);
   reply.hidden=false;
 }
 function closeMeetingScoutSummon(){
@@ -2391,7 +2399,7 @@ byId('notes-form').onsubmit=async event=>{
 for(const [action,log] of [['chat','messages'],['transcript','transcript-lines']]){
   byId('export-'+action).onclick=()=>exportMeetingText('meeting-'+action,action==='transcript'?meetingTranscriptText(transcriptEntries):[...byId(log).children].filter(line=>!line.matches('.scout-thinking,.meeting-attachment,.ms-card')).map(line=>{
     const [speaker,time,text]=line.children;
-    return '['+time.dateTime+'] '+speaker.textContent+': '+text.textContent;
+    return '['+time.dateTime+'] '+speaker.textContent+': '+(text.dataset.source??text.textContent);
   }).join('\n'));
 }
 byId('export-notes').onclick=()=>exportMeetingText('meeting-notes',byId('notes-text').value || savedNotes.text);
