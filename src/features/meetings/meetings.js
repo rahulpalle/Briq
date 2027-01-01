@@ -2079,7 +2079,11 @@ function renderMeetings(host) {
         if(count){count.lastChild.nodeValue=String(run.participantCount);count.title='Currently in meeting';}
       }
       const snippet=row.querySelector('.meeting-snippet');
-      if(snippet && !meetingSnippet(record,''))snippet.textContent=snippet.title='In progress';
+      if(snippet && !meetingSnippet(record,'')){
+        snippet.textContent=snippet.title='In progress';
+        const subtitle=key===id && detailHeader.querySelector('.meeting-reader-subtitle');
+        if(subtitle)subtitle.textContent=subtitle.title=snippet.title;
+      }
       const roster=key===id && detailHeader.querySelector('.meeting-roster');
       if(roster)renderMeetingParticipants(roster,latest);
     }
@@ -2196,7 +2200,9 @@ function renderMeetings(host) {
       };
       title.append(input);
     }
-    detailHeader.replaceChildren(back,meetingProviderIcon(record),title,
+    const subtitle=row.querySelector('.meeting-snippet').cloneNode(true);
+    subtitle.className='meeting-reader-subtitle';
+    detailHeader.replaceChildren(back,meetingProviderIcon(record),title,subtitle,
       ...[...row.querySelectorAll(':scope > .meeting-description ~ *')].map(node=>node.cloneNode(true)),...rowActions(record,true));
     body.append(inspector);
     if(explicit){
@@ -2236,13 +2242,16 @@ function renderMeetings(host) {
         if(openRun.live && data.active===false)return;
         renderMeetingParticipants(roster,record,data.participants);
       }).catch(()=>{});
-      const rect=toggle.getBoundingClientRect();
+      const origin=toggle.closest('.meeting-row-menu') || !toggle.offsetWidth
+        ? detailHeader.querySelector('.meeting-reader-more') : toggle;
+      const rect=origin.getBoundingClientRect();
       roster.style.top=(rect.bottom+6)+'px';
       roster.style.right=Math.max(8,Math.min(innerWidth-rect.right,innerWidth-Math.min(360,innerWidth*0.85)-8))+'px';
     });
     toggle.append(count);
     const anchor=element('span','','meeting-roster-anchor');
-    anchor.append(toggle,roster);
+    anchor.append(toggle);
+    detailHeader.append(roster);
     detailHeader.insertBefore(anchor,detailHeader.querySelector('.meeting-length'));
     renderDetails(record,roster);
   }
@@ -2400,13 +2409,22 @@ function renderMeetings(host) {
     else trigger.className='meeting-disclosure';
     panel.classList.add('meeting-row-menu');
     panel.addEventListener('beforetoggle',event=>{
-      if(event.newState!=='open')return;
+      // Move the live controls together so the clock and roster stay current.
+      if(event.newState!=='open'){
+        if(reader && panel.parentElement===detailHeader && panel.querySelector('.meeting-roster-anchor')){
+          detailHeader.querySelector('time').before(panel.querySelector('.meeting-roster-anchor'),panel.querySelector('.meeting-length'));
+        }
+        return;
+      }
       const action=(icon,label,handler)=>{
         const item=button(label,handler);
         item.prepend(typeof icon==='string'?outlineIcon(icon):icon);
         return item;
       };
       panel.replaceChildren();
+      if(reader && getComputedStyle(detailHeader).display==='grid'){
+        panel.append(detailHeader.querySelector('.meeting-roster-anchor'),detailHeader.querySelector('.meeting-length'));
+      }
       if(record.meetingDeleted){
         panel.append(action('archive','Restore',()=>updateSavedMeeting(record,{meetingDeleted:false})));
         return;

@@ -2641,7 +2641,7 @@ body.workspace-shell :is(.bot-heading h2,.message-contact-header h2,.slack-heade
   font-size:var(--detail-title);font-weight:600;line-height:20px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 body.workspace-shell :is(.bot-heading,.message-contact-header,.slack-header:has(.chat-header-back) .slack-header-copy,
-  .meeting-reader-header,.task-detail-heading-title,#file-path){gap:8px;align-items:center}
+  .meeting-reader-header,.task-detail-heading-title,#file-path){gap:var(--detail-row-gap,8px) 8px;align-items:center}
 body.workspace-shell :is(.bot-heading>.agents-face,.message-contact-header .comm-avatar,.slack-header:has(.chat-header-back) .comm-avatar){
   width:var(--detail-face);height:var(--detail-face);flex:0 0 var(--detail-face);
 }
@@ -2658,7 +2658,7 @@ body.workspace-shell .workspace-page-header>.topbar:has(#file-path:not([hidden])
 @container workspace-page (max-width:510px){
   body.workspace-shell .task-inspector-heading{min-height:53px}
   body.workspace-shell .workspace-page-header>.topbar:has(#file-path:not([hidden])>.editor-back){padding-top:14px}
-  body.workspace-shell .reading-meeting>.meeting-reader-header{padding-top:9px}
+  body.workspace-shell .reading-meeting>.meeting-reader-header{padding-top:4px;--detail-row-gap:0px}
   body.workspace-shell .message-contact-detail .message-contact-header{padding-top:1px}
   body.workspace-shell .message-contact-identity{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:20px 14px;row-gap:0}
   body.workspace-shell .message-contact-identity>.comm-avatar{grid-area:1/1/3/2}
