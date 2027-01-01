@@ -14,7 +14,7 @@ window.installScoutVoice=function(logo){
     <button class="voice-restore" title="Restore window" aria-label="Restore Scout window"><span class="voice-orb" aria-hidden="true"></span></button><time>00:00</time></header>
     <div class="voice-stage"><div class="voice-glow"><i></i><i></i><i></i></div>
       <section class="voice-panel" hidden></section></div>
-    <footer><div class="voice-caption" aria-live="polite"></div><output></output>
+    <footer><div class="scout-worklog"></div><div class="voice-caption" aria-live="polite"></div><output></output>
     <div class="voice-queue" hidden></div>
     <form hidden><input placeholder="Talk to Scout…" aria-label="Message Scout" maxlength="64000" autocomplete="off"><button aria-label="Send">${icon('M12 20V4M5 11l7-7 7 7')}</button></form>
     <div class="voice-buttons"><button class="voice-mic"></button>
@@ -436,6 +436,9 @@ window.installScoutVoice=function(logo){
     }
     // Restore the card quietly so its readout never interrupts the side answer.
     review(c,decision,true)
+    c.lastWorklog=reply.worklog
+    c.finishedWork=c.chat.status().work
+    scoutTimeline.render(el('.scout-worklog'),decision?null:c.lastWorklog)
     const content=document.createElement('div')
     content.className='voice-content'
     if(!reply.presentation)c.chat.preview(content,reply,()=>setView('Miniplayer'))
@@ -541,6 +544,9 @@ window.installScoutVoice=function(logo){
       if(prev)interrupt(c)
       review(c,decision,!!state.parked)
     }
+    if(work && work!==c.finishedWork)c.lastWorklog=null
+    const trace=work && work!==c.finishedWork ? (!work.run && work.timeline?.steps.length ? work.timeline : null) : c.lastWorklog
+    scoutTimeline.render(el('.scout-worklog'),away||decision||c.recording||c.pending?null:trace)
     // Apply the new review visibility before an approved control is rechecked.
     c.live?.sync(state)
     const first=entries[0],steering=work?.directions?.has(first)
@@ -702,6 +708,7 @@ window.installScoutVoice=function(logo){
     dialog.removeAttribute('data-placed')
     active=null;c.attempt++;cancelAnimationFrame(c.animation)
     clearInterval(c.refresh)
+    scoutTimeline.render(el('.scout-worklog'),null)
     c.lifecycle.abort()
     interrupt(c);release(c);c.capture?.disconnect();c.ctx.close()
     hidePanel();queue.hidden=true;queue.replaceChildren()
@@ -775,6 +782,7 @@ window.installScoutVoice=function(logo){
         refresh(c)
       }
     },()=>{if(active===c)end()})
+    scoutTimeline.render(el('.scout-worklog'),null)
     c.refresh=setInterval(()=>refresh(c),150)
     c.in.fftSize=c.out.fftSize=512
     c.out.connect(ctx.destination)

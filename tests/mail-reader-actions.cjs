@@ -133,7 +133,7 @@ async function verify(browser,base,colorScheme){
     await page.setViewportSize({width,height:760});
     await page.mouse.move(0,0);
     const header=page.locator('.comm-reader-actions');
-    assert.equal(await header.locator('h1').evaluate(el=>getComputedStyle(el).fontSize),'16px');
+    assert.equal(await header.locator('h1').evaluate(el=>getComputedStyle(el).fontSize), (await page.locator('body > main').boundingBox()).width<=510?'15px':'16px');
     if(process.env.SHOTS)await header.screenshot({path:process.env.SHOTS+'/'+colorScheme+width+'.png'});
     const nav=page.locator('.global-tab-bar').first();
     const body=page.locator('.comm-reader > .mail-detail');
@@ -146,7 +146,12 @@ async function verify(browser,base,colorScheme){
     await body.evaluate(el=>{el.scrollTop=0});
     const compact=(await header.boundingBox()).width<=620;
     await checkShape(back,true);
-    assert.equal(await toolbar.locator('.mail-action-label:visible').count(),compact?0:3);
+    assert.equal(await toolbar.locator('.mail-action-label:visible').count(),0);
+    assert.equal(await toolbar.locator('.mail-reader-tag').isVisible(),!compact);
+    const logo=await header.locator('.mail-profile').boundingBox();
+    const arrow=await back.boundingBox();
+    assert.ok(Math.abs(logo.y+logo.height/2-arrow.y-arrow.height/2)<1);
+    assert.equal(await header.locator('h1').evaluate(el=>getComputedStyle(el).whiteSpace),'nowrap');
     // Scout now follows the tab menu on wide screens. The reader's last
     // action aligns with the trailing navigation control at each breakpoint.
     const navEnd=await nav.locator(':scope > :is(.toolbar-more,#assistant):visible').last().boundingBox();
@@ -160,10 +165,10 @@ async function verify(browser,base,colorScheme){
     assert.ok(sender.x+sender.width<to.x);
     assert.equal(await header.locator('.mail-address-line').textContent(),'Alex·me@example.test');
 
-    for(const action of await toolbar.locator(':scope > button').all()){
-      await checkShape(action,compact || await action.evaluate(el=>el.classList.contains('mail-reader-more')));
+    for(const action of await toolbar.locator(':scope > button:visible').all()){
+      await checkShape(action,true);
       const rect=await action.boundingBox();
-      assert.ok(Math.abs(rect.y+rect.height-to.y-to.height)<1);
+      assert.ok(Math.abs(rect.y+rect.height/2-to.y-to.height/2)<1);
       assert.ok(to.x+to.width<=rect.x);
       if(!compact)continue;
       assert.equal(await action.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)');
@@ -173,10 +178,9 @@ async function verify(browser,base,colorScheme){
 
     }
     if(width===1140 || width===320){
-      for(const control of [back,...await toolbar.locator(':scope > button').all()]){
-        const circle=compact || await control.evaluate(el=>el.matches('.comm-back,.mail-reader-more'));
+      for(const control of [back,...await toolbar.locator(':scope > button:visible').all()]){
         await control.hover();
-        await checkShape(control,circle);
+        await checkShape(control,true);
         if(process.env.SHOTS && (control===back || await control.evaluate(el=>el.matches('.mail-reader-more')))){
           await page.screenshot({path:process.env.SHOTS+'/'+colorScheme+'-'+width+'-'+(control===back?'back':'more')+'.png',
             animations:'disabled',clip:{x:0,y:0,width,height:165}});

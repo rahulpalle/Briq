@@ -35,16 +35,16 @@ function resolvedAssistantModel() {
 // A busy model can cool down for a minute in this tab. Never switch vendors
 // or mix a personal connection with workspace credentials.
 const scoutBusyUntil=new Map();
-function scoutRouteOptions(model,select,complex){
+function scoutRouteOptions(model,select,complex,task){
   if(select.value!==':auto')return [model];
   const ids=[...select.options].filter(o=>!o.disabled).map(o=>o.value);
-  return scoutUtilities.routeOptions(model,ids,complex,reasoningLevelsByModel,scoutBusyUntil);
+  return scoutUtilities.routeOptions(model,ids,complex,reasoningLevelsByModel,scoutBusyUntil,task);
 }
 
-function assistantRoute(prompt,{attachmentCount=assistantAttachments.size,prior}={}) {
+function assistantRoute(prompt,{attachmentCount=assistantAttachments.size,prior,hasVisual=false}={}) {
   const select=$('settings-model');
-  const route=scoutUtilities.turnRoute(prompt,attachmentCount,prior);
-  const [model,fallbackModel]=scoutRouteOptions(resolvedAssistantModel(),select,route.complex);
+  const route=scoutUtilities.turnRoute(prompt,attachmentCount,prior,hasVisual);
+  const [model,fallbackModel]=scoutRouteOptions(resolvedAssistantModel(),select,route.complex,route.task);
   const auto=select.value===':auto';
   const automatic=auto || workspacePreference('assistantEffortAuto')==='true';
   const id=model.replace(/^personal:/,'');

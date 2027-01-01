@@ -94,6 +94,7 @@ async function main(){
       await click('Resume');
       await waitForCall();
       await card.getByText('Running · 1 of 3 complete').waitFor();
+      assert.equal(await page.locator('#assistant-thread .scout-chat-work').count(),0);
       const elapsed=card.locator('[data-scout-clock]');
       const first=await elapsed.innerText();
       await page.waitForFunction(first=>document.querySelector('.scout-run [data-scout-clock]')?.textContent!==first,first);

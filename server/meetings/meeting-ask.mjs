@@ -1,6 +1,7 @@
 import scoutEvidence from '../../src/features/scout/scout-evidence.js';
 import scoutUtilities from '../../src/features/scout/scout-utilities.js';
-import {reviewIssue, specialistChecks} from '../scout/scout-checks.mjs';
+import {planChecks,verifyAnswer,requestedFormat} from '../scout/verification.mjs';
+import {specialistChecks} from '../scout/scout-checks.mjs';
 
 const questionLimit = 500;
 
@@ -111,9 +112,14 @@ export async function answerMeetingQuestion({
     }
     const choice = result.choices?.[0];
     const answer = typeof choice?.message?.content === 'string' ? choice.message.content.trim() : '';
-    issue = !answer || answer.length > 2000 || choice.finish_reason === 'length'
-      ? 'The draft was empty or incomplete. Keep it under 2000 characters.' : reviewIssue(answer);
-    if (!issue) return answer;
+    if(!answer || answer.length > 2000 || choice.finish_reason === 'length')
+      issue='The draft was empty or incomplete. Keep it under 2000 characters.';
+    else {
+      const report=await verifyAnswer(answer,planChecks(asked),{signal});
+      if(report.unavailable)break;
+      issue=report.error;
+    }
+    if (!issue) return requestedFormat(asked,answer);
   }
   throw Object.assign(Error('Could not verify that meeting answer. Try again.'), {status: 502});
 }

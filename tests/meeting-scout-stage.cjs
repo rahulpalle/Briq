@@ -84,6 +84,49 @@ const assert=require('node:assert/strict');
     const h=await join('Host'),g=await join('Maya');
     if(research)await h.evaluate(()=>localStorage.setItem('synchronous.assistantModel','gpt-5.4'));
     await ask(h,'join');await g.locator('#ms-tile').waitFor();
+    if(process.env.SCOUT_FRAMES){
+      // Use a local animated fixture as a display. Never request an OS picker.
+      await h.bringToFront();
+      await h.evaluate(()=>{
+        window.displays=[];
+        navigator.mediaDevices.getDisplayMedia=async opts=>{
+          if(opts.audio!==false)throw Error('Audio should never be requested');
+          const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+          const stream=canvas.captureStream(12);
+          const start=performance.now();
+          const timer=setInterval(()=>{
+            ctx.fillStyle=performance.now()-start<1200?'red':'blue';
+            ctx.fillRect(0,0,canvas.width,canvas.height);
+            if(!stream.active)clearInterval(timer);
+          },60);
+          displays.push(stream);
+          return stream;
+        };
+      });
+      await ask(h,'compare changes on my screen');
+      const dialog=h.getByRole('dialog',{name:'Compare two screen snapshots'});
+      await dialog.waitFor();
+      assert.equal(await h.evaluate(()=>displays.length),0);
+      await click(dialog,'Cancel');
+      await dialog.waitFor({state:'hidden'});
+      assert.equal(await h.evaluate(()=>displays.length),0);
+      await ask(h,'compare changes on my screen');
+      await click(dialog,'Capture two images');
+      const frame=h.frameLocator('.ms-preview iframe');
+      await frame.getByLabel(/Remove attachment Meeting snapshot 2.jpg/).waitFor({timeout:25000});
+      assert.equal(await frame.getByLabel(/Remove attachment Meeting snapshot/).count(),2);
+      assert.equal(await h.evaluate(()=>displays.length===1&&!displays[0].active),true);
+      const different=await frame.locator('#assistant-prompt').evaluate(()=>{
+        const previews=[...assistantAttachments.values()].map(row=>row.image);
+        return previews.length===2&&previews.every(Boolean)&&previews[0]!==previews[1];
+      });
+      assert.ok(different,'Private Scout must receive two distinct fixture images');
+      assert.match(await frame.locator('#assistant-prompt').inputValue(),/Compare the first and second/);
+      assert.equal(await g.locator('.ms-preview iframe').count(),0);
+      assert.deepEqual(errors,[]);
+      console.log('PASS explicit approval, separate frames, stopped capture and private unsent review');
+      return;
+    }
     if(research)return await research.check({h,g,ask,chat,state,click,download,shot,errors,base,join,say,heard});
     if(process.env.LIVE_VISUALS)return await require('./meeting-live-visuals.cjs')({h,g,join,chat,ask,say,shot,state,click,download,errors});
     await chat(h,'We decided to launch "Orchid", Friday.');

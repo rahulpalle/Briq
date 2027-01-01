@@ -156,6 +156,8 @@ async function main() {
     await expectActivity('Reading Close checklist');
     assert.match(JSON.parse(followup.request().postDataJSON().context).attachments[0].text,/Reconcile balances/);
     await finishActivity(followup,'The checklist says to reconcile balances.');
+    const record=page.locator('#assistant-thread .assistant-assistant').last().locator('.st-list');
+    assert.equal(await record.getByText('Read Close checklist',{exact:true}).count(),1);
 
     await page.evaluate(()=>openAssistantThread(null));
     await page.locator('#assistant-file').setInputFiles({

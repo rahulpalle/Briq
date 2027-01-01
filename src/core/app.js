@@ -2423,7 +2423,7 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
     else if(closeEditor(()=>render()))render();
   },'editor-back');
   back.title=back.ariaLabel='Back from file';
-  back.append(outlineIcon('previous'));
+  back.append(outlineIcon('back'));
   path.replaceChildren(back,name);
   path.hidden = false;
   $('workspace-path').hidden = true;

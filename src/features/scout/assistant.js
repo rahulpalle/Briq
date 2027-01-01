@@ -844,10 +844,12 @@ function syncAssistantConversation() {
           for(const step of message.activity.steps || [])list.append(element('li',step));
           summary.append(heading,list);
           entry.append(count?summary:element('strong',text));
+        }else if(message.worklog&&!message.agentExpired){
+          entry.append(scoutTimeline.view(message.worklog));
         }else if(label && (message.agentExpired || elapsed>=3000))
           entry.append(element('strong',label));
       }
-      if(role==='assistant' && !message.activity?.steps?.length && Array.isArray(message.milestones) && message.milestones.length>1)
+      if(role==='assistant' && !message.worklog && !message.activity?.steps?.length && Array.isArray(message.milestones) && message.milestones.length>1)
         entry.append(scoutMilestones(message.milestones));
       const body=scoutReplyBody(message);
       const rich=role==='assistant' && scoutInline.rich(body,message.inlineKind);
@@ -1060,8 +1062,28 @@ async function scoutStreamResult(response,request,signal){
       for(const line of lines){
         const event=JSON.parse(line);
         if(event.status){
+          if(event.status===502&&event.value?.rejectedTool)return event.value;
           if(event.status!==200)throw Error(event.value?.error || 'The reply could not be completed.');
           return event.value;
+        }
+        if(event.activity && !request.run && assistantReadingMode()===request.scopeMode){
+          const {kind,query,links}=event.activity;
+          if(kind==='check'||kind==='checked')scoutCheckProgress(request,event.activity);
+          if(kind==='search')setAssistantProgress(request,'Searching the web',{query});
+          if(kind==='page')setAssistantProgress(request,'Reading the public page');
+          if(kind==='app')setAssistantProgress(request,'Reading a connected app');
+          if(kind==='sources'){
+            scoutTimeline.finish(request,event.activity.failed?'Lookup':event.activity.label,!!event.activity.failed);
+            scoutTimeline.cite(request,links);
+            setAssistantProgress(request,'Preparing your answer');
+          }
+          if(kind==='read'){
+            if(request.timeline?.steps.at(-1)?.queries)scoutTimeline.finish(request,'Searched the web');
+            scoutTimeline.cite(request,links);
+            const count=event.activity.opened;
+            setAssistantProgress(request,'Reading web results',{detail:count+(count===1?' page opened':' pages opened')});
+          }
+          continue;
         }
         if(typeof event.delta!=='string')continue;
         answer+=event.delta;
@@ -1086,16 +1108,7 @@ function scoutMilestones(steps){
 
 function renderAssistantProgress(history,request) {
   const running=scoutRuns.render(history,request);
-  const steps=!running && request?.milestones;
-  const completed=history.querySelector(':scope > .scout-milestones');
-  if(!steps?.length || request.review)completed?.remove();
-  else if(completed?.querySelectorAll('li').length!==steps.length){
-    const next=scoutMilestones(steps);
-    next.open=!!completed?.open;
-    if(completed)completed.replaceWith(next);
-    else history.insertBefore(next,history.querySelector('.assistant-progress'));
-  }
-  let line=history.querySelector('.assistant-progress');
+  let line=history.querySelector(':scope > .scout-chat-work,:scope > .scout-live-answer');
   const review=request?.review;
   const previous=history.querySelector(':scope > .scout-review:not([data-held])');
   if(previous!==review)previous?.remove();
@@ -1108,28 +1121,34 @@ function renderAssistantProgress(history,request) {
     return;
   }
   const text=!running && (request?.preview || request?.progress);
-  if(!text){
+  const keep=!running && !request?.run && request?.timeline?.steps.some(step=>step.queries || step.status);
+  if(!text&&!keep){
     line?.remove();
     return;
   }
-  if(line?.scoutSource===text)return;
   const follow=history.scrollHeight-history.scrollTop-history.clientHeight<40;
-  if(!line){
-    line=element('div','','assistant-progress');
-    line.setAttribute('role','status');
-    line.setAttribute('aria-atomic','true');
-    history.append(line);
+  if(request.preview){
+    if(!line?.classList.contains('scout-live-answer')){
+      line?.remove();
+      line=element('div','','assistant-progress scout-live-answer');
+      line.setAttribute('aria-live','off');
+      history.append(line);
+    }
+    if(line.scoutSource!==text)scoutMath.show(line,scoutMath.preview(text));
+    line.scoutSource=text;
+  }else{
+    if(!line?.classList.contains('scout-chat-work')){
+      line?.remove();
+      line=element('div','','scout-worklog scout-chat-work');
+      history.append(line);
+    }
+    scoutTimeline.render(line,request.timeline);
   }
-  line.classList.toggle('scout-live-answer',!!request.preview);
-  line.setAttribute('aria-live',request.preview?'off':'polite');
-  line.scoutSource=text;
-  if(request.preview)scoutMath.show(line,scoutMath.preview(text));
-  else line.textContent=text;
   if(follow)history.scrollTop=history.scrollHeight;
 }
 
-function setAssistantProgress(request,text) {
-  if(request.progress===text)return;
+function setAssistantProgress(request,text,options){
+  if(!request.run && text)scoutTimeline.start(request,text,options);
   request.progress=text;
   if(assistantRequests.get(assistantThreadId)===request)renderAssistantProgress($('assistant-thread'),request);
 }
@@ -1275,7 +1294,7 @@ async function scoutLocalTurn(request,prompt){
     const inference=new AbortController();
     request.steer=()=>inference.abort();
     try{
-      const reply=await scoutReasonLocally(prompt,AbortSignal.any([request.signal,inference.signal]),scoutLocalHistory(request));
+      const reply=await scoutReasonLocally(prompt,AbortSignal.any([request.signal,inference.signal]),scoutLocalHistory(request),request);
       await scoutWaitForVoice(request);
       request.signal.throwIfAborted();
       if(!inference.signal.aborted){
@@ -1290,10 +1309,24 @@ async function scoutLocalTurn(request,prompt){
   }
 }
 
-async function scoutReasonLocally(prompt,signal,history=[]){
+function scoutCheckProgress(request,{kind,label,failed}){
+  if(request.run||request.signal?.aborted||typeof label!=='string')return;
+  if(kind==='check'){
+    if(request.timeline?.steps.at(-1)?.queries)scoutTimeline.finish(request,'Searched the web');
+    setAssistantProgress(request,label);
+  }else if(kind==='checked'){
+    scoutTimeline.finish(request,label,!!failed);
+    request.progress='Preparing your answer';
+    if(assistantRequests.get(assistantThreadId)===request)renderAssistantProgress($('assistant-thread'),request);
+  }
+}
+
+async function scoutReasonLocally(prompt,signal,history=[],request){
   // Only replay a read-only local completion when a successful response
   // carried no usable payload. Never resend the surrounding workspace turn.
-  const body=JSON.stringify({prompt,history});
+  const notes=request?scoutApplicableMemories(request.project,prompt,chatAgent(request.thread.id)?.id)
+    .filter(item=>item.kind==='correction').slice(0,3).map(item=>item.text):[];
+  const body=JSON.stringify({prompt,history,...(request?{liveActivity:true}:{}),...(notes.length?{corrections:notes}:{})});
   const started=performance.now();
   for(let attempt=0;attempt<2;attempt++){
     signal?.throwIfAborted();
@@ -1306,6 +1339,7 @@ async function scoutReasonLocally(prompt,signal,history=[]){
     }
     signal?.throwIfAborted();
     if(!response.ok)throw Error(result?.error || 'Local reasoning is unavailable.');
+    if(request&&Array.isArray(result?.events))for(const event of result.events.slice(0,24))scoutCheckProgress(request,event);
     if(typeof result?.text==='string' && result.text.trim())return result.text;
     if(result?.error || performance.now()-started>5000)break;
   }
@@ -1490,6 +1524,7 @@ async function assistantSources(prompt,scope,attached,request) {
       }
     }
   }
+  if(sources.length)scoutTimeline.finish(request,assistantSourceActivity(sources).replace(/^Reading /,'Read ').replace(/^Using /,'Used '));
   return sources;
 }
 // Search saved binaries only when a scoped search is requested. Keep their
@@ -1501,9 +1536,9 @@ async function scoutWorkspaceSearch(getFiles,query,offset,request){
     ['Doc','Slide','PDF','Sheet'].includes(f.type));
   if(!binary.length)return scoutKnowledge.search(originals,query,offset);
   const cache=request.searchExcerpts??=new Map();
-  for(const file of binary){
+  await scoutUtilities.parallelReads(binary,async file=>{
     const cached=cache.get(file.id);
-    if(cached?.revision===file.officeBlob && cached.updated===file.updated)continue;
+    if(cached?.revision===file.officeBlob && cached.updated===file.updated)return;
     scoutCheckReading(request);
     const row={revision:file.officeBlob,updated:file.updated,partial:true,text:''};
     try{
@@ -1522,8 +1557,9 @@ async function scoutWorkspaceSearch(getFiles,query,offset,request){
         }
       }
     }catch{scoutCheckReading(request);}
+    scoutCheckReading(request);
     cache.set(file.id,row);
-  }
+  },request.signal);
   scoutCheckReading(request);
   let partial=0;
   const current=getFiles().map(file=>{
@@ -1971,6 +2007,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   // for verbatim final text. Earlier sources belong at the end of the reply.
   const rememberSources=(reply,final=false)=>{
     if(!reply.webCitations?.length)return;
+    scoutTimeline.cite(request,reply.webCitations);
     const current=final?reply.webCitations:reply.webCitations.map(({url,title})=>({url,title}));
     const seen=new Set(current.map(cite=>cite.url));
     request.webCitations=[...current,...(request.webCitations || []).filter(cite=>!seen.has(cite.url))].slice(0,40);
@@ -2017,10 +2054,15 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   const milestone=text=>{
     const list=request.milestones??=[];
     if(list.length<12 && text!==list.at(-1))list.push(text);
+    const last=request.timeline?.steps.at(-1);
+    if(!request.run && (last?.label!==text||!last.status)){
+      if(!last||last.status)scoutTimeline.start(request,text);
+      scoutTimeline.finish(request,text);
+    }
   };
   const recordStep=(action,value,saved=false)=>{
     request.submission?.voice?.live?.step(action,value);
-    if(request.run && action!=='Plan' && !value?.error)request.run.evidence=true;
+    if(request.run && action!=='Plan' && action!=='Unverified plan' && !value?.error)request.run.evidence=true;
     if(action==='Completed workspace actions')milestone('Saved workspace changes');
     if(action==='Completed edit')milestone('Saved the edit');
     if(action==='Mailbox page')milestone('Checked mail');
@@ -2073,7 +2115,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     }
     const activity=(digest?'Summarizing email batches':briefing?'Preparing your inbox briefing':webQuery?'Searching the web':clockZones?'Checking the time':'') || assistantSourceActivity(usedSources) ||
       (selection ? 'Reviewing the selection' : '');
-    setAssistantProgress(request,activity || plan?.remaining[0]);
+    setAssistantProgress(request,activity || plan?.remaining[0],{query:webQuery});
     const customAgent=!webQuery && !selection && !artifactType && request.thread?.id?chatAgent(request.thread.id):null;
     const pages=!webQuery && !selection && !digest && !briefing?
       [...(request.webCitations || []),...(assistantConversation(request.thread.id)?.content || []).slice(-20)
@@ -2114,6 +2156,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       if(bytes>512000)throw Error('The current request and its sources are too large. Split the request or remove an attachment.');
       // Retry only the model inference, never a tool, file write, or whole turn.
       payload.runMetrics=true;
+      payload.liveActivity=!request.run;
       let body=JSON.stringify(payload);
       let response;
       for(let attempt=0;attempt<2;attempt++){
@@ -2150,6 +2193,11 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         throw Error('Scout couldn’t read the server response. Please retry.');
       });
       scoutCheckReading(request);
+      if(response.ok && !webQuery && activity && !request.run){
+        scoutTimeline.finish(request,activity.replace(/^Reading /,'Read ').replace(/^Using /,'Used ')
+          .replace(/^Checking /,'Checked ').replace(/^Reviewing /,'Reviewed ').replace(/^Summarizing /,'Summarized ')
+          .replace(/^Preparing /,'Prepared '));
+      }
       if(result?.runUsage){
         const totals=request.agentUsage ??= {requests:0,measured:0,tokens:0,input:0,cached:0,output:0};
         for(const key of Object.keys(totals)){
@@ -2284,6 +2332,10 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       rememberSources(result,!!result.text);
       if(result.webQuery && !webResearch){
         const answer=await query(false,result.webQuery,signal);
+        if(request.timeline?.steps.at(-1)?.label==='Reading web results'){
+          scoutTimeline.finish(request,'Reviewed web results');
+        }else scoutTimeline.finish(request,'Searched the web');
+        scoutTimeline.cite(request,answer.webCitations);
         await scoutWaitForVoice(request);
         signal.throwIfAborted();
         await scoutRuns.checkpoint(request);
@@ -2364,10 +2416,12 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         const key=JSON.stringify([name,offset,term]);
         if(lookups.has(key))throw Error('That passage was already checked. Try another search term.');
         lookups.add(key);
+        setAssistantProgress(request,'Reading the current page');
         const match=term.trim()?snapshot.toLowerCase().indexOf(term.trim().toLowerCase(),offset):offset;
         const start=Math.max(offset,match-500),end=Math.min(snapshot.length,start+6000);
         recordStep(args,{page:scope.pageLabel || scope.label,match:match>=0,
           text:match>=0?snapshot.slice(start,end):'',next:match>=0 && end<snapshot.length?end:null});
+        scoutTimeline.finish(request,'Checked the current page');
         continue;
       }
       if(name==='inspect_account' && automatic){
@@ -2375,9 +2429,11 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         const prompts={usage:'how much usage do i have left',files:'how many files do i have',connections:'list connected apps'};
         if(!Object.hasOwn(prompts,args.source) || lookups.has(key))throw Error('Scout could not complete that account lookup.');
         lookups.add(key);
+        setAssistantProgress(request,'Checking account '+args.source);
         const answer=args.source==='connections'?
           {connected:scoutConnectionNames(appSources,request),discoveryFailed:request.discoveryFailed}:
           await scoutAccountAnswer(prompts[args.source],scope,request);
+        scoutTimeline.finish(request,'Checked account '+args.source);
         recordStep(args,answer);
         continue;
       }
@@ -2390,6 +2446,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
           setAssistantProgress(request,'Checking workspace records');
           const report=scoutBusinessRecords(args,scope);
           if(args.source==='deals')for(const item of report.items)(request.deals??=new Map()).set(item.id,item);
+          scoutTimeline.finish(request,'Checked workspace records');
           recordStep(args,report);
         }else if(name==='search_workspace'){
           setAssistantProgress(request,'Searching '+(scope?.label||'files'));
@@ -2433,6 +2490,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         setAssistantProgress(request,'Testing '+file.name);
         const report=await scoutTestSnippet(file,args,request.signal);
         if(!authorized()||scoutStoredFile(fileId)?.updated!==file.updated)throw Error('The snippet changed during verification.');
+        scoutTimeline.finish(request,'Tested '+file.name+' · '+report.passed+' of '+report.total+' passed',report.passed!==report.total);
         if(report.passed!==report.total)adaptEffort();
         recordStep(args,report);
         evidence.add(fileId);
@@ -2445,7 +2503,9 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         scoutEndCheckpoint(request);
         recordStep('Completed CRM stage change',await scoutMoveDeal(args,request));
       }else if(name==='check_calculation'){
+        setAssistantProgress(request,'Checking the calculation');
         const calculation=scoutKnowledge.calculate(args);
+        scoutTimeline.finish(request,'Checked the calculation');
         const key=JSON.stringify([args.operation,args.values]);
         if(lookups.has(key))throw Error('Scout already checked this calculation.');
         lookups.add(key);
@@ -2466,17 +2526,24 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         setAssistantProgress(request,'Reviewing page '+args.page+' of '+file.name);
         const preview=await scoutRenderPage(file,args.page,request.signal);
         if(scoutStoredFile(file.id)?.updated!==file.updated)throw Error('This file changed during the review.');
+        scoutTimeline.finish(request,'Reviewed page '+args.page+' of '+file.name);
         reviewImage=preview.image;
         recordStep('Rendered page (first attached image)',preview.info);
       }else if(name==='plugin_directory' && allowActions){
         if(!['search','details'].includes(args.operation))scoutEndCheckpoint(request);
-        recordStep(args,await scoutPluginDirectory(args,request));
+        setAssistantProgress(request,'Checking plugins');
+        const result=await scoutPluginDirectory(args,request);
+        scoutTimeline.finish(request,'Checked plugins',!!result?.error);
+        recordStep(args,result);
       }else if(name==='workspace_app' && allowActions){
         const key=JSON.stringify([args.operation,args.name,args.inputs,args.notes]);
         if(applied.has(key))throw Error('Stopped before repeating an app action.');
         applied.add(key);
         scoutEndCheckpoint(request);
-        recordStep(args,await scoutAppAction(args,request,scope),true);
+        setAssistantProgress(request,'Working in the connected app');
+        const result=await scoutAppAction(args,request,scope);
+        scoutTimeline.finish(request,'Connected app action',!!result?.error);
+        recordStep(args,result,true);
       }else if(name==='use_briq_control' && allowActions){
         if(args.operation!=='list')scoutEndCheckpoint(request);
         recordStep(args,await scoutControl(args,request,scope));
@@ -2484,7 +2551,11 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       continue;
     }
     if(result.inspect){
+      const name=({calendar:'calendar',google:'calendar',microsoft:'calendar',messages:'messages',
+        meeting_materials:'meeting materials',usage:'account usage'})[result.inspect.source]||'workspace';
+      setAssistantProgress(request,'Checking '+name);
       const value=await scoutInspect(result.inspect,request,scope);
+      scoutTimeline.finish(request,'Checked '+name,!!value?.error);
       if(result.inspect.source==='messages' && Array.isArray(value) && value.some(row=>row.message?.trim?.()))hasReviewMaterial=true;
       if(result.inspect.source==='meeting_materials' && (value.transcript?.length || value.notes?.some(n=>n?.trim?.())))hasReviewMaterial=true;
       recordStep(result.inspect,value);
@@ -2494,7 +2565,9 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       const key='read_cloud_file:'+result.external.id;
       if(lookups.has(key))throw Error('This file was already read in this turn.');
       lookups.add(key);
+      setAssistantProgress(request,'Reading a connected file');
       const {previewBook,...document}=await scoutFileConnector(result.external,request);
+      scoutTimeline.finish(request,'Read '+document.name);
       scoutCheckReading(request);
       const handle=request.cloudFiles.get(result.external.id);
       if(!pluginAccounts[handle.app]?.connected || pluginAccounts[handle.app].email!==handle.account)
@@ -2610,6 +2683,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       const data=mail?await scoutMailPage(app,term,page,request,unreadOnly):await scoutCloudPage(app,term,page,request);
       scoutCheckReading(request);
       if(!mail)milestone('Searched '+source.name);
+      else scoutTimeline.finish(request,'Searched '+source.name);
       if(!mail)scoutCallPreview(request,source.name,data.matches.map(item=>({name:item.name,
         text:[item.folder?'Folder':item.ext || item.kind,item.updated].filter(Boolean).join(' · ')})),
         data.next!=null?'More results available.':undefined);
@@ -2684,6 +2758,14 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         rejected.add(missing.name);
         recordStep(missing.name,{detail:missing.detail,check:'Perform only the requested action with the appropriate review or explain the blocker. Never repeat a completed action.'});
         continue;
+      }
+      if(request.run&&result.text&&!selection){
+        const review=scoutRuns.reconcile(request,result.text,Boolean(completed.length||applied.size||hasDeliveryReceipt));
+        if(review?.resume){
+          recordStep('Unverified plan',{remaining:review.remaining,check:'The plan has no confirmed results. Continue the next permitted step once or state the blocker. Respect all approvals. Never repeat any completed action.'});
+          continue;
+        }
+        if(review?.text)result.text=review.text;
       }
       // A chat answer alone cannot satisfy an explicit file + inline request.
       // Give a missed write one chance only before any action has run.
@@ -3552,7 +3634,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   const previous=priorMessages.at(-1);
   const prior=previous?.role==='assistant' && !previous.retryable && previous.replyTo &&
     priorMessages.findLast(m=>m.role==='user' && m.id===previous.replyTo && m.scopeId===selectedScope)?.text;
-  const {model,fallbackModel,reasoningEffort}=assistantRoute(fullPrompt,{attachmentCount:attached.length,prior});
+  const {model,fallbackModel,reasoningEffort}=assistantRoute(fullPrompt,{attachmentCount:attached.length,prior,hasVisual:attached.some(item=>item.image)});
   const skills=chatSkills(assistantThreadId);
   const agent=chatAgent(assistantThreadId);
   const guided=Boolean(agent || skills.length);
@@ -3617,6 +3699,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   assistantThreadId = id;
   const request=new AbortController();
   request.thread=thread;
+  scoutTimeline.trace(request);
   request.submission=submission;
   request.directions=submission.directions;
   request.prompt=submittedPrompt;
@@ -3982,10 +4065,14 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       request.artifactId=crypto.randomUUID();
       const result=await assistantBuildArtifact(type,instruction,inputs,parent,draft,request.artifactId,sampleFinancialDashboard);
       await workspaceStorage.flushFiles?.();
+      setAssistantProgress(request,'Checking the saved file');
       const file=scoutStoredFile(request.artifactId);
       const saved=JSON.parse(workspaceStorage.getItem('synchronous.files') || '[]').find(row=>row.id===request.artifactId);
-      if(!file || file.type!==type || file.name!==result.name || file.updated!==result.updated || !sameScoutValue(saved,file))
+      if(!file || file.trash || file.type!==type || file.name!==result.name || file.updated!==result.updated || !sameScoutValue(saved,file)){
+        if(!request.run)scoutTimeline.finish(request,'Saved file could not be verified',true);
         throw Error('Scout could not verify the saved file. Check the workspace before continuing.');
+      }
+      if(!request.run)scoutTimeline.finish(request,'Verified the saved file');
       submission.voice?.live?.saved?.(file);
       if(continuing){
         const links=[{id:file.id,name:file.name}];
@@ -4498,9 +4585,16 @@ async function prepareScoutMeetingTurn({prompt,context,image}){
   field.value=prompt;
   field.dispatchEvent(new Event('input',{bubbles:true}));
   if(image){
-    const file=new File([image],'Meeting snapshot.jpg',{type:'image/jpeg'});
-    await attachScoutUploads([file]);
-    if(!assistantAttachments.get('upload:'+file.name)?.image)throw Error('The snapshot could not be attached. Try a smaller view.');
+    const frames=Array.isArray(image)?image:[image];
+    if(!frames.length||frames.length>2)throw Error('Choose one or two snapshots.');
+    const files=frames.map((blob,i)=>new File([blob],frames.length===1?'Meeting snapshot.jpg':'Meeting snapshot '+(i+1)+'.jpg',{type:'image/jpeg'}));
+    const target=assistantAttachments;
+    await attachScoutUploads(files);
+    if(files.some(file=>!target.get('upload:'+file.name)?.image)){
+      for(const file of files)target.delete('upload:'+file.name);
+      if(target===assistantAttachments)refreshAssistantContext();
+      throw Error('The snapshots could not be attached. Try a smaller view.');
+    }
   }
   field.focus({preventScroll:true});
 }

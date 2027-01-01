@@ -85,19 +85,10 @@ function meetingParticipantLabel(name,email){
   return (name && name!==email ? name : email.split('@')[0])+' ('+email+')';
 }
 function meetingSections(record){
-  const tasks=[];
-  if(record.id && !record.provider){
-    for(const folder of files.filter(file=>!file.trash && isContainer(file))){
-      for(const task of folder.tasks || []){
-        if(task.source?.kind==='record' && task.source.id===record.id)tasks.push({folder,task});
-      }
-    }
-  }
   const local=record.provider?[]:files.filter(file=>!file.trash && ((record.id && file.meetingId===record.id) || (file.scoutArtifact?.room && !file.meetingId && file.scoutArtifact.room===meetingRoomId(record.url))));
   const notes=local.filter(file=>file.type==='Note' && !file.scoutArtifact && !file.meetingArchiveKey);
   function updateCounts(saved={}){
     const values={
-      tasks:tasks.length,
       artifacts:local.length-notes.length+(saved.files?.length || 0),
       chat:saved.chatCount ?? (saved.chat?.match(/^\[\d{4}-\d\d-\d\dT/gm)?.length || 0),
       transcript:Number(Boolean(saved.transcriptLines?.length || saved.transcript?.trim())),
@@ -110,7 +101,7 @@ function meetingSections(record){
   const slots={updateCounts};
   slots.review=createMeetingReviewTabs(slots);
   updateCounts();
-  for(const {folder,task} of tasks)slots.tasks.append(button(task.title,()=>projectTaskDialog(folder,task)));
+  slots.refreshTasks=meetingTasks.attach(record,slots.tasks,(rows,pending)=>slots.refreshSummary?.(rows,pending));
   if(!record.provider){
     const artifacts=element('div','','attachment-group');
     for(const file of local){
@@ -144,6 +135,7 @@ function createMeetingReviewTabs(slots){
       tab.setAttribute('aria-selected',String(i===index));
       tab.tabIndex=i===index?0:-1;
       panel.hidden=i!==index;
+      if(i===index && ['tasks','summary'].includes(panel.dataset.material))slots.refreshTasks?.();
     });
   }
   review.append(tablist);
@@ -158,7 +150,7 @@ function createMeetingReviewTabs(slots){
     const panel=element('section','','meeting-review-tab-panel');
     const tab=button(label,()=>select(index));
     const body=element('div','','meeting-section-body');
-    slots[key]=element(key==='summary'?'pre':'div');
+    slots[key]=element('div');
     body.append(slots[key]);
     body.hidden=true;
     tab.id=prefix+'-tab-'+key;
@@ -543,17 +535,11 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
                 videoPane.querySelector('.meeting-player')?.setCaptions(captions);
               }
               if(slots.participants && saved.participants?.length)renderMeetingParticipants(slots.participants,record,saved.participants);
-              slots.chat.replaceChildren(element('pre',saved.chat || ''));
               slots.transcript.replaceChildren(transcriptView);
-              if(slots.summary){
-                const lines=saved.transcriptLines?.length ? saved.transcriptLines : parseMeetingTranscript(saved.transcript);
-                const hasSummary=Boolean(lines.length || saved.notes?.trim());
-                slots.summary.parentElement.hidden=!hasSummary;
-                slots.summary.textContent=hasSummary ? summarizeMeetingTranscript(lines,saved.notes || '').replace(/^Meeting summary\n/,'') : '';
-              }
-              if(saved.notes)slots.notes.replaceChildren(element('pre',saved.notes));
+              slots.refreshSummary=meetingRecap(record,saved,slots,session);
+              slots.refreshTasks(saved);
             }else if(material)notes.replaceChildren(material==='notes' ? element('pre',saved.notes || 'No notes') : transcriptView);
-            else notes.replaceChildren(element('h4','Summary'),element('pre',summarizeMeetingTranscript(saved.transcriptLines || parseMeetingTranscript(saved.transcript),saved.notes || '')),
+            else notes.replaceChildren(element('h4','Summary'),element('pre',summarizeMeetingTranscript(saved.transcriptLines || parseMeetingTranscript(saved.transcript),saved.notes || '',saved.chatLines??saved.chat)),
               element('h4','Notes'),element('pre',saved.notes || 'No notes'),
               element('h4','Transcript'),transcriptView,
               element('h4','Chat'),element('pre',saved.chat || 'No messages'));
@@ -1000,15 +986,16 @@ async function importFinishedMeetingArchives(){
 async function saveMeetingRecapNote(record,saved,created,{background=false}={}){
   const transcript=(saved.transcript || '').trim();
   const notes=(saved.notes || '').trim();
-  if(!transcript && !notes)return null;
-  const body=meetingNoteBody({notes:saved.notes,transcript:saved.transcript,entries:saved.transcriptLines});
+  if(!transcript && !notes && !saved.chat?.trim() && !saved.transcriptLines?.length)return null;
+  const body=meetingNoteBody({notes:saved.notes,transcript:saved.transcript,entries:saved.transcriptLines,chat:saved.chatLines??saved.chat});
   const stamp=created ? new Date(created).toLocaleString() : new Date().toLocaleString();
   const previous=files.find(file=>file.meetingId===record.id && !file.trash && file.type==='Note' && !file.scoutArtifact && !file.meetingArchiveKey);
   if(previous){
     const current=previous.content || '';
     if(current.includes(body) || (transcript && current.includes(transcript)))return previous;
     if(!transcript && notes && current.includes(notes) && !/No transcript/.test(current))return previous;
-    const content=!current.trim() || /No transcript/.test(current) && /No notes/.test(current)
+    // A chat-only recap uses both empty placeholders but still has content.
+    const content=!current.trim() || current.trim()===meetingNoteBody().trim()
       ? body
       : current.trim()+'\n\n'+stamp+'\n'+body;
     const next={...previous,content,updated:Date.now()};
@@ -1817,10 +1804,37 @@ const meetingServices=[
   ['Microsoft Teams','teams.microsoft.com',['teams.microsoft.com','teams.live.com','teams.cloud.microsoft']]
 ];
 const hiddenMeetingServices=new Set(JSON.parse(workspaceStorage.getItem('briq.hiddenMeetingServices') || '[]'));
-function matchesMeetingServices(record){
+function meetingServiceFor(record){
   let host;
-  try{host=new URL(record.url || record.location).hostname}catch{return true}
-  const service=meetingServices.find(([, ,domains])=>domains.some(domain=>host===domain || host.endsWith('.'+domain)));
+  try{host=new URL(record.url || record.location).hostname}catch{return null}
+  return meetingServices.find(([, ,domains])=>domains.some(domain=>host===domain || host.endsWith('.'+domain)));
+}
+function meetingProviderIcon(record){
+  const service=meetingServiceFor(record);
+  const link=record.url || record.location;
+  const native=link && nativeCallUrl(link);
+  let name='Meeting', domain;
+  if(service)[name,domain]=service;
+  else if(native)name='Briq';
+  else if(link && /^https?:\/\/(?:[\w-]+\.)*webex\.com(?:\/|$)/i.test(link)){
+    name='Webex';
+    domain='webex.com';
+  }
+  const icon=element('span','','meeting-provider-icon');
+  icon.title=name;
+  icon.setAttribute('role','img');
+  icon.setAttribute('aria-label',name);
+  if(domain){
+    const image=element('img');
+    image.alt='';
+    image.src=workspaceAppIcons[domain];
+    icon.append(image);
+  }else if(native)icon.append(workspaceTabIcon('Meetings','video'));
+  else icon.append(outlineIcon('video'));
+  return icon;
+}
+function matchesMeetingServices(record){
+  const service=meetingServiceFor(record);
   return !service || !hiddenMeetingServices.has(service[0]);
 }
 function renderMeetingsNavigation(ui) {
@@ -2052,7 +2066,11 @@ function renderMeetings(host) {
         if(count){count.lastChild.nodeValue=String(run.participantCount);count.title='Currently in meeting';}
       }
       const snippet=row.querySelector('.meeting-snippet');
-      if(snippet && !meetingSnippet(record,''))snippet.textContent=snippet.title='In progress';
+      if(snippet && !meetingSnippet(record,'')){
+        snippet.textContent=snippet.title='In progress';
+        const subtitle=key===id && detailHeader.querySelector('.meeting-reader-subtitle');
+        if(subtitle)subtitle.textContent=subtitle.title=snippet.title;
+      }
       const roster=key===id && detailHeader.querySelector('.meeting-roster');
       if(roster)renderMeetingParticipants(roster,latest);
     }
@@ -2105,7 +2123,7 @@ function renderMeetings(host) {
       description.append(dots);
       time.prepend(dots.cloneNode(true));
     }
-    open.append(description,people,duration,time);
+    open.append(meetingProviderIcon(record),description,people,duration,time);
     rows.set(open.dataset.key,open);
     return open;
   }
@@ -2169,8 +2187,10 @@ function renderMeetings(host) {
       };
       title.append(input);
     }
-    detailHeader.replaceChildren(back,title,
-      ...[...row.children].slice(1).map(node=>node.cloneNode(true)),...rowActions(record,true));
+    const subtitle=row.querySelector('.meeting-snippet').cloneNode(true);
+    subtitle.className='meeting-reader-subtitle';
+    detailHeader.replaceChildren(back,meetingProviderIcon(record),title,subtitle,
+      ...[...row.querySelectorAll(':scope > .meeting-description ~ *')].map(node=>node.cloneNode(true)),...rowActions(record,true));
     body.append(inspector);
     if(explicit){
       scrollContainer().scrollTop=0;
@@ -2209,13 +2229,16 @@ function renderMeetings(host) {
         if(openRun.live && data.active===false)return;
         renderMeetingParticipants(roster,record,data.participants);
       }).catch(()=>{});
-      const rect=toggle.getBoundingClientRect();
+      const origin=toggle.closest('.meeting-row-menu') || !toggle.offsetWidth
+        ? detailHeader.querySelector('.meeting-reader-more') : toggle;
+      const rect=origin.getBoundingClientRect();
       roster.style.top=(rect.bottom+6)+'px';
       roster.style.right=Math.max(8,Math.min(innerWidth-rect.right,innerWidth-Math.min(360,innerWidth*0.85)-8))+'px';
     });
     toggle.append(count);
     const anchor=element('span','','meeting-roster-anchor');
-    anchor.append(toggle,roster);
+    anchor.append(toggle);
+    detailHeader.append(roster);
     detailHeader.insertBefore(anchor,detailHeader.querySelector('.meeting-length'));
     renderDetails(record,roster);
   }
@@ -2373,13 +2396,22 @@ function renderMeetings(host) {
     else trigger.className='meeting-disclosure';
     panel.classList.add('meeting-row-menu');
     panel.addEventListener('beforetoggle',event=>{
-      if(event.newState!=='open')return;
+      // Move the live controls together so the clock and roster stay current.
+      if(event.newState!=='open'){
+        if(reader && panel.parentElement===detailHeader && panel.querySelector('.meeting-roster-anchor')){
+          detailHeader.querySelector('time').before(panel.querySelector('.meeting-roster-anchor'),panel.querySelector('.meeting-length'));
+        }
+        return;
+      }
       const action=(icon,label,handler)=>{
         const item=button(label,handler);
         item.prepend(typeof icon==='string'?outlineIcon(icon):icon);
         return item;
       };
       panel.replaceChildren();
+      if(reader && getComputedStyle(detailHeader).display==='grid'){
+        panel.append(detailHeader.querySelector('.meeting-roster-anchor'),detailHeader.querySelector('.meeting-length'));
+      }
       if(record.meetingDeleted){
         panel.append(action('archive','Restore',()=>updateSavedMeeting(record,{meetingDeleted:false})));
         return;
@@ -2796,8 +2828,10 @@ function commitMeetingDraft(kind,data,room,previous){
   if(kind==='task'){
     const folder=data.folder?files.find(f=>f.id===data.folder&&f.type==='Folder'&&!f.trash):create('Folder',data.newFolder);
     if(!folder?.name?.trim())throw Error('Select or name a folder.');
+    const record=room && workspaceRecords.find(r=>r.type==='meeting' && !r.trash && !r.provider && meetingRoomId(r.url)===room);
     const task={id:crypto.randomUUID(),title,description:body,assignee:data.assignee,due:data.due,
-      priority:data.priority,status:'To do',workedAt:Date.now(),fileId:null};
+      priority:data.priority,status:'To do',workedAt:Date.now(),fileId:null,
+      ...(record && {source:{kind:'record',id:record.id,name:record.title}})};
     const next={...folder,updated:Date.now(),tasks:[...(folder.tasks||[]),task]};
     if(!save(data.folder?files.map(f=>f.id===folder.id?next:f):[...files,next]))throw Error('Could not save the task.');
     return task.id;

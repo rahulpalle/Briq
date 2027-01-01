@@ -15,6 +15,9 @@ await mkdir(files,{recursive:true});
 await build({entryPoints:[join(root,'deploy/upload-client.mjs')],outfile:join(files,'upload-client.js'),format:'esm',platform:'browser',bundle:true,minify:true});
 const fn=join(output,'functions','api','collab.func');
 await mkdir(fn,{recursive:true});
+// Bundle the shipped QuickJS VM with the fixed worker entry point.
+await build({entryPoints:[join(root,'server/scout/check-worker.cjs')],outfile:join(fn,'check-worker.cjs'),
+  platform:'node',target:'node22',format:'cjs',bundle:true});
 // The Framer SDK uses top-level await. Keep it lazy and ESM alongside the CommonJS handler.
 await build({entryPoints:['framer-api'],absWorkingDir:root,outfile:join(fn,'framer.mjs'),platform:'node',target:'node22',format:'esm',bundle:true});
 const framerPlugin={name:'framer-esm',setup(builder){

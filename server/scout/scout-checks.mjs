@@ -61,7 +61,7 @@ export function exactFinalEquation(line){
 
 // These checks establish narrow facts. Never run generated code or follow
 // citations. Ignore unsupported notation instead of penalizing a valid draft.
-export function reviewIssue(text,context){
+export function reviewIssue(text,context,passed){
   if(typeof text!=='string' || text.length>60000)return;
   const blocks=text.split(/^\x60\x60\x60[^\S\n]*/m);
   for(let i=1;i+1<blocks.length;i+=2){
@@ -69,9 +69,12 @@ export function reviewIssue(text,context){
     const kind=block.split('\n',1)[0].trim().toLowerCase();
     const source=block.slice(block.indexOf('\n')+1);
     try{
-      if(kind==='json')JSON.parse(source);
-      if(['js','javascript'].includes(kind) && !/\b(import|export|await|return|yield)\b|\.\.\./.test(source))
+      if(kind==='json'){JSON.parse(source);passed?.add('syntax');}
+      if(['js','javascript'].includes(kind) && !/\b(import|export|await|yield)\b|\.\.\./.test(source) &&
+        (!/\breturn\b/.test(source)||/^\s*(?:async )?function\s+\w+\s*\(/.test(source))){
         new Script(source);
+        passed?.add('syntax');
+      }
     }catch{return 'A complete code block failed syntax checking. Check the requested language and syntax.';}
   }
   const prose=blocks.filter((_,i)=>i%2===0).join('\n');
@@ -85,6 +88,7 @@ export function reviewIssue(text,context){
     const checked=checkEquation(raw.trim());
     if(checked && !checked.valid && (!checked.division || checked.zero))
       return 'An explicit arithmetic equality failed an independent decimal check. Verify the operands and result.';
+    if(checked?.valid||percent)passed?.add('arithmetic');
   }
   if(!context || !prose.includes('[Source:'))return;
   let data;

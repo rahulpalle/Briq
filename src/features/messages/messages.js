@@ -410,7 +410,7 @@ function renderMessages(host,localOnly=false,openImport=false){
   const submit=element('button',hosted?'Send':'Save draft');submit.type='submit';
   actions.append(status,remove,submit);
   form.append(actions);
-  const back=ribbonTool('Back to messages','previous',()=>showInbox(true));
+  const back=ribbonTool('Back to messages','back',()=>showInbox(true));
   const threadHeader=element('header','','messages-thread-header');
   const latest=button('Latest messages',()=>open(messageRecipient,true));
   latest.hidden=true;
