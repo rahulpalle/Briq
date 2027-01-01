@@ -4,11 +4,15 @@ function meetingRecap(record,saved,slots,session){
   const {summary,notes,chat}=slots;
   const transcript=saved.transcriptLines?.length?saved.transcriptLines:parseMeetingTranscript(saved.transcript);
   const messages=saved.chatLines??saved.chat;
-  const facts=meetingSummaryFacts(transcript,messages);
-  const decisions=facts.Decisions,discussion=facts.Discussion,questions=meetingFollowUps(facts);
+  const facts=meetingSummaryFacts(transcript,messages,saved.participants);
+  const decisions=facts.Decisions,questions=meetingFollowUps(facts);
+  const discussion=facts.Discussion.map(row=>{
+    if(!row.supersedes||!/\b(?:that|this) approval\b/i.test(row.text))return row;
+    const subject=/^we approved (.+?)[.!]*$/i.exec(row.supersedes)?.[1];
+    return {...row,text:subject?'Approval for '+subject+' was withdrawn.':'Approval withdrawn — “'+row.supersedes+'”'};
+  });
   const written=saved.notes?.trim();
   const started=saved.startedAt??session.startedAt;
-  const dateFormat=new Intl.DateTimeFormat('en-US',{weekday:'short',month:'short',day:'numeric'});
   const groups=Object.entries(facts).filter(([,items])=>items.length);
   for(const node of [summary,notes,chat]){
     node.classList.add('meeting-recap');
@@ -47,8 +51,7 @@ function meetingRecap(record,saved,slots,session){
     if(active.length||pending.length){
       const block=section(summary,'Tasks');
       for(const {task,folder} of active){
-        const due=task.due && new Date(task.due+'T12:00:00');
-        const date=due && Number.isFinite(due.getTime())?dateFormat.format(due):'';
+        const date=meetingTasks.dateLabel(task);
         const edit=button('',()=>{
           const row=meetingTasks.linkedTasks(record,files).find(r=>r.folder.id===folder.id&&r.task.id===task.id);
           if(row)projectTaskDialog(row.folder,row.task,()=>slots.refreshTasks());
@@ -99,7 +102,8 @@ function meetingRecap(record,saved,slots,session){
       }
     }
   }
-  if(saved.chat?.trim()){
+  const rawChat=saved.chat|| (saved.chatLines?.length?meetingTranscriptText(saved.chatLines):'');
+  if(rawChat.trim()||written||transcript.length||saved.transcript?.trim()){
     chat.parentElement.hidden=false;
     const ask=button('Ask Scout',()=>{
       form.hidden=!form.hidden;
@@ -126,7 +130,10 @@ function meetingRecap(record,saved,slots,session){
       submit.disabled=true;
       reply.textContent='Thinking…';
       try{
-        const text=[summary.innerText, saved.notes, saved.chat, saved.transcript||meetingTranscriptText(transcript)].filter(Boolean).join('\n\n');
+        const text=meetingQuestionContext(question,{
+          Summary:summary.innerText,Notes:saved.notes,Chat:rawChat,
+          Transcript:saved.transcript||meetingTranscriptText(transcript)
+        });
         reply.textContent=await window.answerScoutInline(question,{page:{label:record.title,text}});
       }catch(error){reply.textContent=error.message||'Couldn’t answer. Try again.';}
       finally{submit.disabled=false;}
@@ -134,8 +141,8 @@ function meetingRecap(record,saved,slots,session){
     top.append(form);
     // Display the full chat log. The filtered chatLines used to extract
     // commitments omits Scout replies and must not replace this log.
-    const log=parseMeetingTranscript(saved.chat,true);
-    if(!log.length || !saved.chat.startsWith('['))chat.append(element('pre',saved.chat));
+    const log=parseMeetingTranscript(rawChat,true);
+    if(rawChat.trim()&&(!log.length || !rawChat.startsWith('[')))chat.append(element('pre',rawChat));
     else for(const message of log){
       const block=element('div','','recap-section');
       const header=element('div','','recap-heading');

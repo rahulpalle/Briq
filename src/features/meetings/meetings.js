@@ -85,11 +85,12 @@ function meetingParticipantLabel(name,email){
   return (name && name!==email ? name : email.split('@')[0])+' ('+email+')';
 }
 function meetingSections(record){
-  const local=record.provider?[]:files.filter(file=>!file.trash && ((record.id && file.meetingId===record.id) || (file.scoutArtifact?.room && !file.meetingId && file.scoutArtifact.room===meetingRoomId(record.url))));
-  const notes=local.filter(file=>file.type==='Note' && !file.scoutArtifact && !file.meetingArchiveKey);
+  const localFiles=()=>record.provider?[]:files.filter(file=>!file.trash && ((record.id && file.meetingId===record.id) || (file.scoutArtifact?.room && !file.meetingId && file.scoutArtifact.room===meetingRoomId(record.url))));
+  const isNote=file=>file.type==='Note'&&!file.scoutArtifact&&!file.meetingArchiveKey;
+  const notes=localFiles().filter(isNote);
   function updateCounts(saved={}){
     const values={
-      artifacts:local.length-notes.length+(saved.files?.length || 0),
+      artifacts:localFiles().filter(file=>!isNote(file)).length+(saved.files?.length || 0)+Number(Boolean(slots.archivePages?.childElementCount)),
       chat:saved.chatCount ?? (saved.chat?.match(/^\[\d{4}-\d\d-\d\dT/gm)?.length || 0),
       transcript:Number(Boolean(saved.transcriptLines?.length || saved.transcript?.trim())),
       notes:notes.length+Number(Boolean(saved.notes?.trim() || record.remote?.description))
@@ -104,20 +105,30 @@ function meetingSections(record){
   slots.refreshTasks=meetingTasks.attach(record,slots.tasks,(rows,pending)=>slots.refreshSummary?.(rows,pending));
   if(!record.provider){
     const artifacts=element('div','','attachment-group');
-    for(const file of local){
-      const target=file.type==='Note' && !file.scoutArtifact && !file.meetingArchiveKey ? slots.notes : slots.artifacts;
-      const cards=target===slots.artifacts?artifacts:element('div','','attachment-group');
-      const meta=file.scoutArtifact;
-      const label=meta?file.name+' · '+meta.state:file.name;
-      const card=scoutAttachmentViews.fileCard({file},{label,open:()=>openWorkspaceFile(file)});
-      if(meta){
-        const detail=card.querySelector('.scout-file-footer small');
-        detail.replaceWith(element('small',meta.state+' · '+meta.label));
-      }
-      cards.append(card);
-      if(cards!==artifacts)target.parentElement.append(cards);
+    for(const file of notes){
+      const cards=element('div','','attachment-group');
+      cards.append(scoutAttachmentViews.fileCard({file},{label:file.name,open:()=>openWorkspaceFile(file)}));
+      slots.notes.parentElement.append(cards);
     }
-    if(artifacts.childElementCount)slots.artifacts.after(artifacts);
+    const pages=slots.archivePages=element('div');
+    slots.artifacts.after(pages);
+    function renderFiles(visible=new Set()){
+      artifacts.replaceChildren();
+      for(const file of localFiles()){
+        if(isNote(file)||visible.has(file.scoutArtifact?.sourceId))continue;
+        const meta=file.scoutArtifact;
+        const label=meta?file.name+' · '+meta.state:file.name;
+        const card=scoutAttachmentViews.fileCard({file},{label,open:()=>openWorkspaceFile(file)});
+        if(meta){
+          const detail=card.querySelector('.scout-file-footer small');
+          detail.replaceWith(element('small',meta.state+' · '+meta.label));
+        }
+        artifacts.append(card);
+      }
+      if(artifacts.childElementCount)pages.after(artifacts);
+    }
+    renderFiles();
+    slots.refreshArtifacts=renderFiles;
   }else slots.notes.textContent=record.remote?.description || '';
   return slots;
 }
@@ -528,7 +539,22 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
           try{
             const saved=await (await read(sessionPath+'/summary')).json();
             const transcriptView=meetingTranscriptReview(saved,videoPane,session.startedAt);
-            if(current)slots.updateCounts(saved);
+            if(current){
+              let fallback;
+              if(saved.scoutArtifacts?.length){
+                try{importScoutArtifacts(record,session,saved);}
+                catch{fallback=saved.scoutArtifacts;}
+                slots.refreshArtifacts?.();
+              }
+              if(slots.archivePages&&record.meetingArchiveAccess){
+                slots.archivePages.replaceChildren();
+                const large=sessions.filter(s=>s.scoutPages);
+                if(fallback||large.length){
+                  showScoutPages(record,slots,large,read,fallback,session,lifetime.signal);
+                }
+              }
+              slots.updateCounts(saved);
+            }
             if(current){
               if(clip===session){
                 captions=saved.transcriptLines?.length?saved.transcriptLines:parseMeetingTranscript(saved.transcript || '');
@@ -712,8 +738,9 @@ async function readMeetingRun(record,session,read){
   if(changed())update();
   const needsPreview=run.preview===undefined && session.hasDiscussion!==false;
   const needsTiming=!Number.isFinite(run.startedAt) || !Number.isFinite(run.endedAt);
-  if(!needsPreview && run.participantCount && !needsTiming)return;
+  if(!needsPreview && run.participantCount && !needsTiming && !needsScoutArtifacts(session))return;
   const saved=await read('/'+session.id+'/summary');
+  importScoutArtifacts(record,session,saved);
   const {participantCount,startedAt,endedAt}=run;
   const count=saved.participantCount || saved.participants?.length;
   if(!run.participantCount && count)run.participantCount=count;
@@ -970,9 +997,17 @@ async function importFinishedMeetingArchives(){
             return summaries.get(path);
           };
           await readMeetingRun(record,sessions[0],summary).catch(()=>{});
+          // Include earlier calls that finished while this workspace was closed.
+          for(const session of sessions.slice(1)){
+            if(needsScoutArtifacts(session))importScoutArtifacts(record,session,await summary('/'+session.id+'/summary'));
+          }
           if(!workspaceHasServer)continue;
           for(const session of sessions){
-            await saveMeetingArchive(record,await read('/'+session.id,true),{background:true});
+            // Large archives remain available on the meeting server. Do not
+            // fetch the entire ZIP during startup just to build a recap note.
+            if(!session.scoutPages&&!(session.materialsSize>30*1024*1024)){
+              await saveMeetingArchive(record,await read('/'+session.id,true),{background:true}).catch(()=>{});
+            }
             await saveMeetingRecapNote(record,await summary('/'+session.id+'/summary'),session.created,{background:true});
           }
         }catch{}
@@ -2812,7 +2847,7 @@ async function openMeetingFollowUp(kind,title,body) {
 function meetingDraftFolders(){
   return files.filter(f=>f.type==='Folder'&&!f.trash).map(({id,name})=>({id,name}));
 }
-function commitMeetingDraft(kind,data,room,previous){
+function commitMeetingDraft(kind,data,room,previous,sourceId){
   const {title,body}=data;
   if(!title.trim())throw Error('Enter a title.');
   if(kind==='event'){
@@ -2836,7 +2871,7 @@ function commitMeetingDraft(kind,data,room,previous){
     if(!save(data.folder?files.map(f=>f.id===folder.id?next:f):[...files,next]))throw Error('Could not save the task.');
     return task.id;
   }
-  return saveScoutArtifact(room,kind,data,'Created',previous);
+  return saveScoutArtifact(room,kind,data,'Created',previous,null,sourceId);
 }
 
 // Called only from the host's private picker. List metadata first and read
@@ -2903,15 +2938,10 @@ function meetingStageData(id,tab){
 
 // Only files are materialized here. Saving a snapshot never calls a provider,
 // posts to chat, creates a calendar entry or schedules a task.
-function saveScoutArtifact(room,kind,data,state,previous,targetId,sourceId){
-  if(sourceId&&files.some(f=>f.scoutArtifact?.room===room&&f.scoutArtifact.sourceId===sourceId))return;
+function buildScoutArtifact(room,kind,data,state,old,targetId,sourceId,meetingId,archiveRun){
   const labels={drawing:'Drawing',email:'Email',message:'Message',task:'Task',event:'Event',doc:'Document',note:'Note',sheet:'Sheet',slide:'Presentation',chart:'Chart'};
   const label=labels[kind];
   if(!room||!Object.hasOwn(labels,kind))throw Error('Unknown meeting artifact.');
-  const record=workspaceRecords.find(r=>r.type==='meeting'&&!r.provider&&meetingRoomId(r.url)===room);
-  const old=previous&&files.find(f=>f.id===previous.id&&!f.trash);
-  if(previous&&(!old||old.updated!==previous.updated||old.scoutArtifact?.room!==room||old.scoutArtifact.kind!==kind))
-    throw Error('File changed outside the call. Save a new copy.');
   const title=data.title?.trim()|| (kind==='message'?'Meeting message':'Untitled');
   const name=title;
   let file;
@@ -2932,21 +2962,166 @@ function saveScoutArtifact(room,kind,data,state,previous,targetId,sourceId){
   }else if(data.presentation&&kind==='slide'){
     file=create('Slide',name,meetingDeckContent(data.presentation));
   }else if(data.presentation&&kind==='chart'){
-    const {metric,rows,style}=data.presentation;
+    const {metric,rows,style,columns}=data.presentation;
     const report=newChartReport();
-    report.columns=[metric==='Label'?'Category':'Label',metric];
-    report.rows=rows.map(([label,n])=>[label,String(n)]);
     report.source.name=title;
-    report.pages[0].visuals.push({...newReportVisual(report,style==='line'?'line':'column'),title,
-      x:report.columns[0],y:metric,aggregate:'Sum'});
+    const visual=({line:'line',table:'table',pie:'solidPie',donut:'pie',heat:'heatmap',scatter:'scatter',candles:'candlestick'})[style]||'column';
+    if(visual==='heatmap'){
+      report.columns=['Row','Column','Value'];
+      report.rows=rows.flatMap(([name,...values])=>values.map((n,i)=>[name,columns[i+1],String(n)]));
+    }else{
+      report.columns=columns||[metric==='Label'?'Category':'Label',metric];
+      report.rows=rows.map(row=>row.map(String));
+    }
+    const [label,x,y]=report.columns;
+    const bindings=['heatmap','scatter'].includes(visual)?{x,y,series:label}:
+      visual==='candlestick'?{x:label,y:report.columns[4],ohlc:Object.fromEntries(['open','high','low','close'].map((key,i)=>[key,report.columns[i+1]]))}:
+      {x:label,y:metric};
+    report.pages[0].visuals.push({...newReportVisual(report,visual),title,...bindings,aggregate:'Sum'});
     if(!validChartReport(report))throw Error('Check the chart data.');
     file=create('Chart',name,report);
+  }else if(state==='Draft'&&!data.body?.trim()){
+    file=create('Doc',name,'Draft · '+label+'\n'+title);
   }else file=nativeMeetingFile(kind,title,data.body,name);
   file.parent=old?.parent??null;
-  file.meetingId=old?.meetingId||record?.id;
-  file.scoutArtifact={room,state,kind,label,targetId,sourceId};
-  const next=old?{...old,...file,id:old.id,starred:old.starred}:file;
-  if(!save(old?files.map(f=>f===old?next:f):[...files,next]))throw Error('Could not save the artifact.');
+  file.meetingId=meetingId||old?.meetingId;
+  file.scoutArtifact={room,state,kind,label,targetId,sourceId:sourceId||old?.scoutArtifact.sourceId,
+    archiveRun,savedAt:file.updated,...(data.sources?{sources:data.sources}:{})};
+  return old?{...old,...file,id:old.id,starred:old.starred}:file;
+}
+
+function archivedScoutFile(record,session,{kind,data,state,sourceId},old){
+  const room=meetingRoomId(record.url),meta=old?.scoutArtifact;
+  try{
+    return buildScoutArtifact(room,kind,data,state,old,meta?.targetId,sourceId,record.id,session.id);
+  }catch{
+    // An incomplete chart draft must not block the other files or chat.
+    const body=data?.body||JSON.stringify(data?.presentation||data,null,2);
+    if(!body)throw Error("Empty meeting artifact.");
+    return buildScoutArtifact(room,'doc',{title:data?.title,body},state,old,null,sourceId,record.id,session.id);
+  }
+}
+
+// A page of previews lives only while it is visible. Use the same native
+// preview, download and editor as small meetings without filling localStorage.
+function showScoutPages(record,slots,sessions,read,fallback,current,signal){
+  const host=slots.archivePages,visible=new Set();
+  const batches=fallback?[{...current,scoutPages:1,inline:fallback},...sessions]:sessions;
+  // Use the existing card grid. Fetch the next group as it approaches the
+  // viewport and release offscreen previews without changing scroll position.
+  const observer=new IntersectionObserver(entries=>{
+    for(const entry of entries)entry.target.inRange(entry.isIntersecting);
+  },{root:host.closest('[role=tabpanel]'),rootMargin:'600px 0px'});
+  signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
+  function append(batch,page){
+    const session=batches[batch];
+    if(!session||signal.aborted)return;
+    const block=element('div','','meeting-scout-pages');
+    block.style.minHeight='1px';
+    host.append(block);
+    let loading=false,loaded=false,advanced=false,near=false;
+    block.inRange=value=>{
+      near=value;
+      if(near&&!loaded&&!loading)void load();
+      if(!near&&loaded&&block.offsetHeight&&!block.contains(document.activeElement)){
+        block.style.minHeight=block.offsetHeight+'px';
+        block.replaceChildren();
+        loaded=false;
+      }
+    };
+    observer.observe(block);
+    async function load(){
+      loading=true;
+      try{
+        const items=session.inline||await (await read('/'+session.id+'/scout-'+page,signal)).json();
+        if(signal.aborted||!host.contains(block))return;
+        const existing=new Map(files.filter(f=>f.scoutArtifact?.room===meetingRoomId(record.url))
+          .map(f=>[f.scoutArtifact.sourceId,f]));
+        const cards=[];
+        for(const item of items){
+          const old=existing.get(item.sourceId),meta=old?.scoutArtifact;
+          if(old?.trash)continue;
+          visible.add(item.sourceId);
+          const local=old&&(meta.archiveRun||old.updated!==meta.savedAt||['Created','Sent'].includes(meta.state));
+          const file=local?old:archivedScoutFile(record,session,item,old);
+          const label=file.name+' · '+file.scoutArtifact.state;
+          const card=local?scoutAttachmentViews.fileCard({file},{label,open:()=>openWorkspaceFile(file)}):
+            scoutAttachmentViews.snapshotCard(file,{label,openFile:()=>{
+              const prior=files.find(f=>f.scoutArtifact?.sourceId===item.sourceId&&f.scoutArtifact.room===file.scoutArtifact.room);
+              if(prior?.trash)return;
+              if(!prior||prior===old&&prior.updated===meta.savedAt){
+                if(!save(prior?files.map(f=>f===prior?file:f):[file,...files]))return;
+                openWorkspaceFile(file);
+              }else openWorkspaceFile(prior);
+            }});
+          card.querySelector('.scout-file-footer small')?.replaceWith(element('small',file.scoutArtifact.state+' · '+file.scoutArtifact.label));
+          cards.push(card);
+        }
+        const grid=element('div','','attachment-group');
+        grid.append(...cards);
+        block.replaceChildren(grid);
+        block.style.minHeight='1px';
+        loaded=true;
+        if(!advanced){
+          advanced=true;
+          slots.refreshArtifacts(visible);
+          if(page+1<session.scoutPages)append(batch,page+1);
+          else append(batch+1,0);
+        }
+      }catch{
+        if(signal.aborted)return;
+        block.replaceChildren(button('Retry artifacts',()=>{if(!loading)void load();}));
+      }finally{
+        loading=false;
+        if(!near)block.inRange(false);
+      }
+    }
+  }
+  append(0,0);
+}
+
+// Recover even if the host closed the tab, lost their connection or never
+// opened chat. Only the verified organizer's summary contains these outputs.
+function needsScoutArtifacts(session){
+  return !session.scoutPages&&session.scoutCount>0&&files.filter(f=>f.scoutArtifact?.archiveRun===session.id).length<session.scoutCount;
+}
+function importScoutArtifacts(record,session,saved){
+  if(!record.meetingArchiveAccess||!session.id||!saved.scoutArtifacts?.length)return;
+  const room=meetingRoomId(record.url);
+  if(!room)return;
+  const existing=new Map(files.filter(f=>f.scoutArtifact?.room===room).map(f=>[f.scoutArtifact.sourceId,f]));
+  const changes=new Map();
+  for(const {kind,data,state,sourceId} of saved.scoutArtifacts){
+    if(!sourceId)continue;
+    const old=existing.get(sourceId),meta=old?.scoutArtifact;
+    // Never undo a deletion, replay a provider action or overwrite a later user edit.
+    if(old&&(old.trash||meta.archiveRun||old.updated!==meta.savedAt))continue;
+    // A confirmed local receipt may arrive after the room has already ended.
+    // Preserve private fields (mailbox, folder) and links to the actual task/event.
+    if(old&&(['Created','Sent'].includes(meta.state)||meta.state==='Unconfirmed'&&state==='Draft')){
+      changes.set(old.id,{...old,meetingId:record.id,scoutArtifact:{...meta,archiveRun:session.id}});
+      continue;
+    }
+    const file=archivedScoutFile(record,session,{kind,data,state,sourceId},old);
+    changes.set(file.id,file);
+  }
+  if(!changes.size)return;
+  const next=files.map(file=>{
+    const replacement=changes.get(file.id);
+    changes.delete(file.id);
+    return replacement||file;
+  });
+  if(!save([...next,...changes.values()],{background:true}))throw Error('Could not save Scout files. Free up space and retry.');
+}
+function saveScoutArtifact(room,kind,data,state,previous,targetId,sourceId){
+  const existing=sourceId&&files.find(f=>f.scoutArtifact?.room===room&&f.scoutArtifact.sourceId===sourceId);
+  if(existing&&!previous)return {id:existing.id,updated:existing.updated};
+  const old=previous&&files.find(f=>f.id===previous.id&&!f.trash);
+  if(previous&&(!old||old.updated!==previous.updated||old.scoutArtifact?.room!==room||old.scoutArtifact.kind!==kind))
+    throw Error('File changed outside the call. Save a new copy.');
+  const record=workspaceRecords.find(r=>r.type==='meeting'&&!r.provider&&meetingRoomId(r.url)===room);
+  const next=buildScoutArtifact(room,kind,data,state,old,targetId,sourceId,record?.id);
+  if(!save(old?files.map(f=>f===old?next:f):[...files,next],{background:true}))throw Error('Could not save the artifact.');
   return {id:next.id,updated:next.updated};
 }
 function nativeMeetingFile(kind,title,body,name){

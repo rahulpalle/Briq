@@ -29,7 +29,9 @@ test('leaves questions, conditional offers, uncertain owners and Scout speech ou
     'I can’t commit yet.', 'I will not call Sam.', 'Sam will review the docs.', '@Scout create a task to email Sam.',
     'I might call the team.', 'I’ll try to arrange coverage.', 'I’ll share the details?').length,0);
   assert.equal(suggestions({transcriptLines:[line('I will call the team.','Scout'),
-    {...line('I will email everyone.'),scoutSession:'agent'}]}).length,0);
+    {...line('I will email everyone.'),id:'scout',scout:true,scoutSession:'agent'}]}).length,0);
+  assert.equal(suggestions({transcriptLines:[
+    {...line('I will email everyone.'),id:'maya',scoutSession:'agent'}]}).length,1);
 });
 
 test('dates follow meeting time, month boundaries and explicit years',()=>{
@@ -73,4 +75,93 @@ test('only shows linked tasks and legacy meeting artifacts for this meeting, onc
     {meetingId:'another',scoutArtifact:{kind:'task',room:'room',targetId:'unrelated'}}];
   assert.deepEqual(Array.from(linkedTasks(record,workspace),r=>r.task.id),['direct','legacy']);
   assert.equal(linkedTasks({...record,provider:'google'},workspace).length,0);
+});
+
+test('spoken commitments, handoffs, retractions and conditional language',()=>{
+  const people=['Maya','Alex','Sam'];
+  const probes=[
+    ['simple',1,'I’ll send the proposal on Friday.'],
+    ['known person',1,'Alex will review the budget by Thursday.'],
+    ['conditional',0,'I will send the file if finance confirms.'],
+    ['negative',0,'I will not review the design.'],
+    ['question',0,'Can you share the brief?'],
+    ['withdrawal',0,'I’ll send the report.','Actually, I cannot send the report.'],
+    ['hedge',0,'I will probably review that tomorrow.'],
+    ['discussion',0,'We will need to talk more.'],
+    ['decline',0,'I won’t be updating the timeline.'],
+    ['two actions',2,'I will email the brief and I will call the vendor tomorrow.'],
+    ['take ownership',1,'Let me take care of the invoice by Friday.'],
+    ['spoken agreement',1,'Count on me to share the updated deck.'],
+    ['assignment',1,'Maya is responsible for submitting the budget by Friday.'],
+    ['first person',1,'I plan to send the invoice tomorrow.'],
+    ['short action',1,'I’ll follow up.'],
+    ['negated intention',0,'I’ll no longer lead the review.'],
+    ['withdrawal in context',0,'I will send the report.','Actually, skip that. I no longer need to send the report.'],
+    ['handoff',1,'I’ll send the budget Friday.','Actually, Alex will send the budget Friday instead.'],
+    ['completed',0,'I will send the deck.','I already sent the deck.'],
+    ['soft condition',0,'I’ll send the brief provided that the budget clears.']
+  ];
+
+  for(const [name,count,...lines] of probes){
+    const result=suggestions({participants:people,transcriptLines:lines.map((t,i)=>line(t,'Maya',at+i*1000))});
+    assert.equal(result.length,count,name);
+    if(name==='handoff')assert.deepEqual([result[0].assignee,result[0].title],['Alex','Send the budget']);
+    if(name==='assignment')assert.equal(result[0].title,'Submit the budget');
+  }
+  const split=extract('I will email the brief and I will call the vendor tomorrow.');
+  assert.deepEqual(Array.from(split,t=>[t.title,t.due]),[['Email the brief',''],['Call the vendor','2027-01-05']]);
+  const open=suggestions({transcriptLines:[line('I will send the brief.'),line('I will send the brief.','Alex')],
+    chatLines:[line('I already sent the brief.','Maya',at+200)]});
+  assert.deepEqual(Array.from(open,t=>t.assignee),['Alex']);
+});
+
+test('time, before, EOD, corrections and broad ranges retain their meaning',()=>{
+  const examples=[
+    ['Tuesday by 3 PM','2027-01-05','15:00',''],
+    ['tomorrow at 2:30 PM','2027-01-05','14:30',''],
+    ['before Friday','2027-01-07','',''],
+    ['by EOD Friday','2027-01-08','','EOD'],
+    ['by Friday. Actually, make that Monday','2027-01-11','',''],
+    ['next week','','','next week']
+  ];
+  for(const [suffix,due,time,hint] of examples){
+    const [task]=extract('I will send the report '+suffix+'.');
+    assert.deepEqual([task.title,task.due,task.time,task.dueHint],['Send the report',due,time,hint]);
+    assert.ok(task.quote.includes(suffix));
+  }
+});
+
+test('a corrected date offers review without changing a saved task, duplicating it or reopening completed work',()=>{
+  const pending=suggestions({transcriptLines:[line('I will send the budget by Tuesday.')],
+    chatLines:[line('Actually, I’ll send the budget Friday instead.','Maya',at+50)]});
+  const task={id:'existing',title:'My revised title',due:'2027-01-05',source:{suggestion:'maya|send the budget'}};
+  const [candidate]=remaining(pending,[{task}]);
+  assert.equal(candidate.reviewId,'existing');
+  assert.equal(candidate.due,'2027-01-08');
+  assert.equal(task.due,'2027-01-05');
+  assert.equal(remaining(pending,[{task:{...task,status:'Done'}}]).length,0);
+  assert.equal(remaining(pending,[{task:{...task,source:{...task.source,suggestedDue:'2027-01-08'}}}]).length,0);
+});
+
+test('decisions, questions and actions use the same final participant evidence as Tasks',()=>{
+  const facts=(...entries)=>context.meetingSummaryFacts(entries.map((text,i)=>({...line(text,'Maya',at+i*500),id:'maya',scoutSession:'shared'})));
+  assert.equal(facts('We may have approved the old design.','No one has confirmed that.').Decisions.length,0);
+  assert.equal(facts('We approved the launch on Tuesday.','Actually that approval has been withdrawn.').Decisions.length,0);
+  const revised=facts('We approved the budget.','We agreed to launch Friday.','Correction: the launch is on Monday.');
+  assert.deepEqual(Array.from(revised.Decisions,v=>v.text),['We approved the budget.','Correction: the launch is on Monday.']);
+  assert.equal(context.meetingFollowUps(facts('Has the budget been approved?','The budget has not been approved.')).length,0);
+  assert.equal(context.meetingFollowUps(facts('Should we launch on Friday?','We agreed to launch on Thursday.')).length,0);
+  assert.equal(facts('I will email Sam today.','I cannot email Sam today.')['Action items'].length,0);
+});
+
+test('the inline evidence budget covers early, middle and end across chat, notes and transcript',()=>{
+  const Chat=Array.from({length:400},(_,i)=>'[2027-01-04T10:30:00Z] Maya: '+(i===201?'Accessibility checkpoint CEDAR-124':i===399?'Final support reference BLUEJAY-472':'Progress report '+i)).join('\n');
+  const sources={Chat,Transcript:'[2027-01-04T10:30:01Z] Alex: Testing is done.',Notes:'Next check-in at 9 AM.'};
+  for(const [query,answer] of [['Which accessibility checkpoint?','CEDAR-124'],['What is the final support reference?','BLUEJAY-472']]){
+    const snippet=context.meetingQuestionContext(query,sources);
+    assert.ok(snippet.length<=14000&&snippet.includes(answer));
+    assert.match(snippet,/Maya: Progress report 0\b/);
+    assert.match(snippet,/Alex: Testing is done/);
+    assert.match(snippet,/Next check-in/);
+  }
 });

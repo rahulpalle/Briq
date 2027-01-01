@@ -378,7 +378,8 @@ const assert=require('node:assert/strict');
    await h.locator('.ms-card[data-artifact]').nth(9).waitFor();
    await chat(h,'@Scout show meeting decisions and actions in a table');
    await chat(h,'@Scout chart the action items from the meeting');
-   await check.waitForFunction(()=>files.filter(f=>f.scoutArtifact?.sourceId).length===2);
+   await check.waitForFunction(()=>files.filter(f=>f.scoutArtifact?.sourceId).length===12);
+   assert.equal(await check.evaluate(()=>new Set(files.map(f=>f.scoutArtifact?.sourceId).filter(Boolean)).size),12);
    const page=h;
    await page.addInitScript(record=>{
      if(window!==window.top)return;

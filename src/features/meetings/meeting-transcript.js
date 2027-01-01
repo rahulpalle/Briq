@@ -8,7 +8,7 @@
   function category(text){
     if(question.test(text))return 'Questions';
     const decision=text.replace(/\b(decided|agreed|voted) not to\b/i,'$1 to');
-    if(!uncertain.test(decision)){
+    if(!uncertain.test(decision)&&!/\b(?:may have|may still|possibly|probably|provided that|assuming|no longer|withdrawn|revoked|rescinded)\b/i.test(decision)){
       if(decisionPattern.test(text))return 'Decisions';
       if(actionPattern.test(text))return 'Action items';
     }
@@ -33,25 +33,55 @@
   function discussionEntries(entries,chat){
     const messages=Array.isArray(chat)?chat:parseMeetingTranscript(chat,true);
     return [...(entries||[]),...messages.map(line=>({...line,fromChat:true}))]
-      .filter(line=>line.text?.trim()&&!line.scout&&!line.scoutSession&&!line.scoutPrompt&&line.type!=='caption-interim'&&
-        line.id!=='scout'&&!(line.name==='Scout'&&!line.id)&&!/^\s*(?:@scout\b|(?:hey|hi|ok(?:ay)?)\s+scout\b)/i.test(line.text))
+      // scoutSession marks a participant's permission to share speech, not the speaker.
+      .filter(line=>line.text?.trim()&&!line.scout&&!line.scoutPrompt&&line.type!=='caption-interim'&&
+        line.id!=='scout'&&!(/^scout$/i.test(line.name?.trim())&&!line.id)&&!/^\s*(?:@scout\b|(?:hey|hi|ok(?:ay)?)\s+scout\b)/i.test(line.text))
       .sort((a,b)=>a.at-b.at);
   }
 
-  function meetingSummaryFacts(entries,chat){
+  const subjects=text=>text.toLowerCase().replace(/\b(ship|release|launch|roll out)\b/g,'launch')
+    .replace(/\b(should|could|can|will|we|the|is|was|are|has|been|do|our|to|on|by|for|this|next|today|tomorrow|\w+day|actually|correction|agreed|decided|approved|approval|that|withdrawn|revoked|rescinded|a|an|it|at|pm|am)\b/g,' ')
+    .match(/[\p{L}\p{N}]+/gu)||[];
+
+  function meetingSummaryFacts(entries,chat,participants){
     const rows=discussionEntries(entries,chat);
     const groups={Decisions:[],'Action items':[],Questions:[],Discussion:[]};
-    const seen=new Set();
+    const seen=new Set(),keys=new Map();
     for(const {name,text,fromChat,at} of rows){
       for(const part of text.trim().split(/\n+|(?<=[?!])\s+|(?<=\w\w\.)\s+(?=[A-Z])/)){
         const fact=part.trim();
-        if(!fact||/^(?:hi|hello|thanks|ok|okay|yes|no|bye|test)[.!? ]*$/i.test(fact))continue;
+        if(!fact||/^(?:hi|hello|thanks|ok|okay|yes|no|bye|test|(?:actually[, ]+)?(?:skip|scratch|forget|cancel) that)[.!? ]*$/i.test(fact))continue;
         const key=(name||'')+'\n'+fact.toLowerCase().replace(/[.! ]+$/,'');
         if(seen.has(key))continue;
         seen.add(key);
         const label=(name||'Participant')+(fromChat?' (chat)':'');
-        groups[category(fact)].push({label,text:fact,at,fromChat});
+        const row={label,text:fact,at,fromChat};
+        let type=category(fact);
+        const withdrawn=/\b(?:withdrawn|revoked|rescinded|reversed|no longer approved|not (?:been )?approved)\b/i.test(fact);
+        const correction=/^(?:correction[: ,]|actually[, ]|instead[, ])/i.test(fact);
+        if(type!=='Questions'&&(withdrawn||correction)&&!/\b(?:may|maybe|might|if|possibly|not withdrawn)\b/i.test(fact)){
+          const topic=subjects(fact);
+          const index=groups.Decisions.findLastIndex(d=>{
+            if(!topic.length)return /\b(?:that|this|the) (?:approval|decision)\b/i.test(fact)&&at-d.at<=120000;
+            return subjects(d.text).some(w=>topic.includes(w));
+          });
+          if(index>=0&&(withdrawn||type==='Decisions'||/\b(?:is|will be|moved to|rescheduled for)\b/i.test(fact))){
+            const [prior]=groups.Decisions.splice(index,1);
+            seen.delete(keys.get(prior));
+            if(withdrawn)row.supersedes=prior.text;
+            type=withdrawn?'Discussion':'Decisions';
+          }
+        }
+        if(type==='Decisions')keys.set(row,key);
+        groups[type].push(row);
       }
+    }
+    // The meeting reader has the assignment resolver. Use its latest evidence
+    // in both Notes and Tasks, including withdrawals from the other channel.
+    if(typeof meetingTasks!=='undefined'){
+      const items=meetingTasks.suggestions({transcriptLines:entries,chatLines:rows.filter(r=>r.fromChat),participants});
+      groups['Action items']=items.map(t=>({label:(t.speaker||'Participant')+(t.fromChat?' (chat)':''),
+        text:t.quote,at:t.at,fromChat:t.fromChat}));
     }
     return groups;
   }
@@ -59,11 +89,12 @@
   // Keep the original question in Notes when a later decision answers it.
   // Only match choice questions with an explicit subject, not a related
   // "who" or "how" question which may still require follow-up.
-  function meetingFollowUps({Decisions,Questions}){
+  function meetingFollowUps({Decisions,Questions,Discussion=[]}){
     const terms=text=>text.toLowerCase().replace(/\b(ship|release|launch|roll out)\b/g,'launch')
       .replace(/\b(should|could|can|will|we|the|is|was|are|has|been|do|our|to|on|by|for|this|next|today|tomorrow|\w+day)\b/g,' ')
       .match(/[\p{L}\p{N}]+/gu)||[];
-    const choices=Decisions.map(item=>({at:item.at,words:new Set(terms(item.text))}));
+    const negatives=Discussion.filter(item=>/\b(?:not (?:been )?(?:approved|agreed|confirmed|accepted)|rejected|declined|denied|hasn['’]t been approved)\b/i.test(item.text));
+    const choices=[...Decisions,...negatives].map(item=>({at:item.at,words:new Set(terms(item.text))}));
     return Questions.filter(item=>{
       if(!/^(?:(?:should|can|could|will) we|has|is|was|are)\b/i.test(item.text))return true;
       const subject=terms(item.text);
@@ -114,9 +145,11 @@
         }
       }catch{}finally{model?.destroy();}
     }
-    const decision=points.find(text=>category(text)==='Decisions');
-    const action=points.find(text=>category(text)==='Action items');
-    const topic=points.find(text=>text.length>=18) || points[0];
+    const facts=meetingSummaryFacts(saved.transcriptLines?.length?saved.transcriptLines:parseMeetingTranscript(saved.transcript),
+      saved.chatLines??saved.chat,saved.participants);
+    const decision=facts.Decisions.at(-1)?.text;
+    const action=facts['Action items'][0]?.text;
+    const topic=facts.Discussion[0]?.text||saved.notes?.trim()||facts.Questions[0]?.text||points.at(-1);
     const point=(decision || action || topic).replace(/\s+/g,' ').trim();
     const headline=point.replace(/^we (reviewed|discussed|approved|agreed|decided|planned|confirmed|finalized)\b/i,
       (_,verb)=>verb[0].toUpperCase()+verb.slice(1)).replace(/\.$/,'');
@@ -177,6 +210,62 @@
   }
 
   root.meetingDiscussionPreview = meetingDiscussionPreview;
+  // Rank across the complete authorized archive before the shared inline
+  // assistant applies its page limit. Keep timestamps, attribution and nearby
+  // answers, even when the question and answer were separate messages.
+  function meetingQuestionContext(question,sources){
+    const limit=14000;
+    const sections=Object.entries(sources).filter(([,value])=>value?.trim());
+    const full=sections.map(([name,value])=>name+'\n'+value).join('\n\n');
+    if(full.length<=limit)return full;
+    const words=text=>text.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
+    const ignored=new Set('a an the about to for from on by is are was were in it this that did does what when how where who why and our we you they of with meeting'.split(' '));
+    const terms=new Set(words(question).filter(w=>!ignored.has(w)));
+    const counts=new Map(),chunks=[],edges=[];
+    for(const [name,value] of sections){
+      const start=chunks.length;
+      let prefix='';
+      for(const line of value.split('\n')){
+        const header=line.match(/^\[[^\]]{1,40}\]\s+[^:]{1,100}:\s*/)?.[0];
+        if(header)prefix=header;
+        if(!line.trim())continue;
+        for(let i=0;i<line.length;i+=720){
+          const text=(i||!header?prefix:'')+line.slice(i,i+760);
+          const hits=new Set(words(text).filter(w=>terms.has(w)));
+          for(const term of hits)counts.set(term,(counts.get(term)||0)+1);
+          chunks.push({name,text,hits,index:chunks.length});
+        }
+      }
+      edges.push(start,chunks.length-1);
+    }
+    for(const chunk of chunks){
+      chunk.score=0;
+      for(const term of chunk.hits)chunk.score+=1+Math.log(chunks.length/counts.get(term));
+    }
+    const ranked=chunks.filter(c=>c.score).sort((a,b)=>b.score-a.score||b.index-a.index);
+    const selected=new Set();
+    let space=limit;
+    function add(index){
+      const c=chunks[index];
+      if(!c||selected.has(index))return;
+      const size=c.text.length+c.name.length+4;
+      if(size>space)return;
+      selected.add(index);space-=size;
+    }
+    for(const c of ranked.slice(0,4))add(c.index);
+    for(const i of edges)add(i);
+    for(const {index,name} of ranked){
+      add(index);
+      for(const i of [index+1,index-1])if(chunks[i]?.name===name)add(i);
+      if(space<80)break;
+    }
+    // For broad requests sample throughout the meeting, then fill from the end.
+    for(let i=1;i<12;i++)add(Math.floor(i*chunks.length/12));
+    for(let i=chunks.length-1;i>=0&&space>50;i--)add(i);
+    return chunks.filter(c=>selected.has(c.index)).map(c=>c.name+' · '+c.text).join('\n');
+  }
+  root.meetingQuestionContext=meetingQuestionContext;
+  root.meetingDiscussionEntries=discussionEntries;
   root.meetingTranscriptText = meetingTranscriptText;
   root.parseMeetingTranscript = parseMeetingTranscript;
   root.meetingSummaryFacts = meetingSummaryFacts;

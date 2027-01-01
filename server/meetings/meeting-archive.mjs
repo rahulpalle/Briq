@@ -2,7 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {link,mkdir,readdir,readFile,rename,rm,stat,truncate,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import writeStoredZip from '../../src/utils/zip-store.js';
+import {scoutStorage,scoutPage,writeMeetingMaterials} from './scout-storage.mjs';
 
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const digest=value=>createHash('sha256').update(value).digest('hex');
@@ -11,10 +11,25 @@ const textLog=entries=>(entries || []).map(entry=>
   '['+new Date(entry.at).toISOString()+'] '+entry.name+': '+entry.text).join('\n');
 const recordingLimit=64*1024*1024;
 
+// A room can outlive Scout and its rolling chat history. Store the most
+// recent public version by output ID, independently of either lifecycle.
+export function rememberScoutArtifact(room,item,id=item?.sourceId) {
+  if(!room.archiveRun||!id||room.finishing)return;
+  const snapshot=item?JSON.stringify(item):null;
+  if(room.scoutStore)return room.scoutStore.update(id,snapshot);
+  // Independent participant services can run without a filesystem archive.
+  const items=room.scoutArtifacts??=new Map();
+  if(item)items.set(id,snapshot);
+  else items.delete(id);
+}
+
 export function createMeetingArchive(directory) {
   let uploads=0;
   const home=key=>join(directory,key);
   const runHome=(key,run)=>join(home(key),run);
+  function begin(key,room){
+    room.scoutStore=scoutStorage(join(runHome(key,room.archiveRun),'scout-work'));
+  }
   async function reservation(key) {
     try{return await readJson(join(home(key),'owner.json'));}
     catch(error){if(error.code!=='ENOENT')throw error;return null;}
@@ -60,13 +75,24 @@ export function createMeetingArchive(directory) {
   async function finalize(key,room) {
     if(!room.archiveRun)return false;
     const created=new Date().toISOString(), folder=runHome(key,room.archiveRun);
+    // Retrying a failed attendance receipt must not overwrite published files.
+    try{await stat(join(folder,'finished.json'));return true;}
+    catch(error){if(error.code!=='ENOENT')throw error;}
     const stats={startedAt:room.startedAt,endedAt:room.endedAt,participantCount:room.attendees?.size};
     const contents={
       'meeting.json':JSON.stringify({version:1,room:key,created,...stats}),
       'notes.txt':room.notes?.text || '',
-      'chat.txt':textLog(room.chat),
       'transcript.txt':textLog(room.transcript)
     };
+    if(!room.scoutStore&&room.scoutArtifacts?.size){
+      begin(key,room);
+      for(const [id,value] of room.scoutArtifacts)room.scoutStore.update(id,value);
+    }
+    await room.scoutStore?.flush();
+    const earlier=await room.scoutStore?.history()||[];
+    const chat=earlier.concat(room.chat||[]);
+    contents['chat.txt']=textLog(chat);
+    const chatLines=chat.filter(e=>!e.scout&&!e.scoutPrompt).map(({at,name,text})=>({at,name,text}));
     const transcriptLines=room.transcript || [];
     const recordings=(room.savedRecordings || []).map((item,index)=>({
       ...item,
@@ -82,15 +108,17 @@ export function createMeetingArchive(directory) {
     }
     await mkdir(folder,{recursive:true,mode:0o700});
     if(room.recordingPart)await rm(join(folder,'recording-part.tmp'),{force:true});
-    const zip=writeStoredZip(contents,'application/zip');
     const temporary=join(folder,randomUUID()+'.tmp');
     try{
-      await writeFile(temporary,Buffer.from(await zip.arrayBuffer()),{mode:0o600});
+      const scout=await writeMeetingMaterials(folder,temporary,contents,room.scoutStore);
+      const materialsSize=(await stat(temporary)).size;
       await rename(temporary,join(folder,'materials.zip'));
-      await writeFile(join(folder,'summary.json'),JSON.stringify({...stats,participants:Array.from(room.attendees?.values() || []),notes:contents['notes.txt'],chat:contents['chat.txt'],chatCount:room.chat?.length || 0,
+      await writeFile(join(folder,'summary.json'),JSON.stringify({...stats,...scout,participants:Array.from(room.attendees?.values() || []),notes:contents['notes.txt'],chat:contents['chat.txt'],chatCount:chat.length,chatLines,
         transcript:contents['transcript.txt'],transcriptLines,recordings,files,...(room.scoutSequence?{scoutEntries:room.transcript.filter(t=>t.scoutSession)}:{})}),{mode:0o600});
-      await writeFile(temporary,JSON.stringify({id:room.archiveRun,created,recordings,...stats,hasDiscussion:Boolean(transcriptLines.length || contents['notes.txt'].trim() || contents['chat.txt'].trim())}),{mode:0o600});
+      await writeFile(temporary,JSON.stringify({id:room.archiveRun,created,recordings,...stats,materialsSize,...(room.scoutStore?.count?{scoutCount:room.scoutStore.count,scoutPages:scout.scoutPages}:{}),hasDiscussion:Boolean(transcriptLines.length || contents['notes.txt'].trim() || contents['chat.txt'].trim())}),{mode:0o600});
       await rename(temporary,join(folder,'finished.json'));
+      // A cleanup failure must not invalidate a successfully published archive.
+      if(room.scoutStore)await room.scoutStore.clear().catch(()=>{});
     }finally{await rm(temporary,{force:true});}
     return true;
   }
@@ -212,5 +240,14 @@ export function createMeetingArchive(directory) {
     try{await stat(join(folder,'finished.json'));return await readJson(join(folder,'summary.json'));}
     catch(error){if(error.code==='ENOENT')return null;throw error;}
   }
-  return {reservation,owns,reserve,attendance,latestAttendance,saveAttendance,finalize,recording,list,download,summary};
+  async function artifacts(key,run,page){
+    if(!uuid.test(run||'')||!Number.isSafeInteger(page)||page<0)return null;
+    const folder=runHome(key,run);
+    try{
+      const details=await readJson(join(folder,'finished.json'));
+      if(!(page<details.scoutPages))return null;
+      return await scoutPage(folder,page);
+    }catch(error){if(error.code==='ENOENT')return null;throw error;}
+  }
+  return {begin,reservation,owns,reserve,attendance,latestAttendance,saveAttendance,finalize,recording,list,download,summary,artifacts};
 }

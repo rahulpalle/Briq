@@ -84,6 +84,7 @@ const scoutAttachmentViews=(()=>{
     return workspaceAppIcon(types[type]?.[0] || (type==='Video'?'video':'doc'));
   }
   function current(item){
+    if(item.snapshot)return item.snapshot;
     const file=scoutStoredFile(item.source.fileId);
     if(!file || file.updated!==item.updated)throw Error('File unavailable');
     return file;
@@ -95,7 +96,7 @@ const scoutAttachmentViews=(()=>{
     return {...metadata,name,ext,key,source,updated:file?.updated};
   }
   async function original(item){
-    if(item.source.fileId){
+    if(item.snapshot||item.source.fileId){
       const file=current(item);
       if(file.sharedDocument || existingSharedId(file))return;
       if(file.officeBlob)return savedOfficeBlob(file);
@@ -116,7 +117,7 @@ const scoutAttachmentViews=(()=>{
         const data=await original(item);
         if(!data)throw Error('Unavailable');
         let name=item.name;
-        if(item.source.fileId){
+        if(item.snapshot||item.source.fileId){
           const file=current(item);
           const ext=file.officeExtension || nativeExport[file.type]?.[1] || exportFormat(file)[1];
           if(!name.toLowerCase().endsWith('.'+ext))name+='.'+ext;
@@ -153,7 +154,7 @@ const scoutAttachmentViews=(()=>{
 
   async function paint(item,target,full=false){
     const {source,type,ext}=item;
-    const file=source.fileId && current(item);
+    const file=item.snapshot || source.fileId && current(item);
     const shared=file && (file.sharedDocument || existingSharedId(file));
     let blob,preview;
     if(!shared && (!file || file.officeBlob)){
@@ -244,6 +245,7 @@ const scoutAttachmentViews=(()=>{
     return bar;
   }
   function canDownload(item){
+    if(item.snapshot)return true;
     if(!item.source.fileId)return !item.missing && !!(item.key || item.source.original || item.source.load);
     const file=scoutStoredFile(item.source.fileId);
     return file && !file.sharedDocument && !existingSharedId(file);
@@ -395,6 +397,12 @@ const scoutAttachmentViews=(()=>{
     const type=file?.type || attachmentCardsUI.kind(name,part.type);
     return attachment({name,fileId:file?.id,load:part.load,original:part instanceof Blob?part:undefined},{type,size:part.size});
   }
+  // Archived meeting snapshots are already native, but need no local workspace
+  // entry until the organizer chooses to edit one.
+  function snapshotCard(file,options){
+    const item=attachment({name:file.name},{type:file.type});
+    return makeCard({...item,snapshot:file},options);
+  }
   function fileCard(part,options){
     return makeCard(fromPart(part),options);
   }
@@ -484,5 +492,5 @@ const scoutAttachmentViews=(()=>{
     if(grid.childElementCount)entry.prepend(grid);
     return labels;
   }
-  return {info,versions,remember,forget,chip,closePopover,cards,reset,fileChip,fileCard,resultCard};
+  return {info,versions,remember,forget,chip,closePopover,cards,reset,fileChip,fileCard,snapshotCard,resultCard};
 })();
