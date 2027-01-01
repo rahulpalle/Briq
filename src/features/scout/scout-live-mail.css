@@ -3,8 +3,22 @@
   transition:top .42s ease,left .42s ease,height .42s ease;
 }
 #scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] .voice-glow{
-  height:min(25dvh,22vw);top:89%;left:90%;z-index:1;
+  /* Even the loudest audio pulse (up to 1.24×) fits inside the footer.
+     Track its actual center as the viewport or bottom safe area changes. */
+  height:min(11vw,calc((var(--call-footer) - 24px) * .8));
+  top:calc(100% - var(--call-bottom) - var(--call-footer) / 2);
+  left:calc(100% - min(7.5%,112px));z-index:1;transition:none;
 }
+/* A long approval can occupy the whole caption row. */
+#scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail]:has(.live-confirm:not([hidden])) .voice-glow{
+  height:44px;top:calc(100% - var(--call-bottom) - 24px)
+}
+@media(prefers-reduced-motion:no-preference){
+  #scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] .voice-glow{
+    animation:scout-dock-glow .32s ease-out;
+  }
+}
+@keyframes scout-dock-glow{from{opacity:0;transform:translate(-50%,-50%) scale(.8)}}
 /* Only the viewport determines the Mail rectangle. Text, approvals and
    the keyboard share a bounded footer and never resize the native frame. */
 #scout-voice:is([data-view=Window],[data-view=Fullscreen])[open][data-live-mail]{
@@ -59,7 +73,9 @@ body.scout-mail-surface .scout-pointed:not(.mailbox-row){outline:1px solid var(-
   #scout-voice .scout-live{width:calc(100% - 16px);height:calc(100% - 10px);border-radius:14px}
   #scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] > footer{padding-inline:8px;gap:4px}
   #scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] .voice-caption{font-size:14px;width:min(90vw,600px)}
-  #scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] .voice-glow{top:calc(100% - 38px);left:89%;height:min(18vw,78px)}
+  #scout-voice:is([data-view=Window],[data-view=Fullscreen])[data-live-mail] .voice-glow{
+    top:calc(100% - var(--call-bottom) - 24px);left:calc(100% - min(10%,60px));height:min(14vw,44px)
+  }
   #scout-voice .live-confirm{gap:6px;max-width:100%;font-size:13px}
   #scout-voice .live-confirm button{padding-inline:10px}
 }

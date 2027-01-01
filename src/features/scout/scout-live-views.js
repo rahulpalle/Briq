@@ -369,6 +369,7 @@ const scoutLiveViews=(()=>{
   function create({dialog,surface,stage,pointer,closeButton,signal,change,interact,discarded,showFileMode}){
     const frames=new Map();
     let active=[],recent=[],previous=[],displayed=[],promoted,suspended=false;
+    const canvasHistory={};
     let expanded;
     const fileViews=new Set([...scoutVisuals.slots,'Docs','Sheets','Charts','Slides','Notes','Snippets','Forms','PDFs','Drawings','Databases']);
     // Expansion is a presentation change. Never rebuild the layout, unload
@@ -470,14 +471,23 @@ const scoutLiveViews=(()=>{
       const sessions=scoutCanvas.sessions(panels);
       // Follow a generated numeric readout as the user adjusts a calculator.
       // Never overwrite spoken prose, chat history or a subsequent reply.
-      if(panels.at(-1).type==='canvas'){
+      panels.forEach((p,i)=>{
+        if(p.type!=='canvas')return;
         const caption=dialog.querySelector('.voice-caption');
-        let last;
-        sessions.at(-1).readout=line=>{
-          if(last && last!==line && caption?.textContent===last && visuals===next)caption.textContent=line;
+        let last,prior;
+        sessions[i].readout=(line,results)=>{
+          const reply=canvasHistory.reply,index=reply?p.outputs.indexOf(reply.output):-1;
+          // A live answer can replace the default totals. Resume tracking
+          // when its value changes, including on a slider drag or undo.
+          if(visuals===next && caption && prior && index>=0 && caption.textContent===reply.text &&
+              !Object.is(prior[index],results[index])){
+            caption.textContent=line;
+            canvasHistory.reply=null;
+          }else if(last && last!==line && caption?.textContent===last && visuals===next)caption.textContent=line;
           last=line;
+          prior=results;
         };
-      }
+      });
       const next=!adding && visuals.size && [...visuals.values()].every(v=>v.id===id)?visuals:
         new Map(panels.map((visual,i)=>[slots[i],{visual,id,messageId:id,sourceIndex:i,clock,sheet,session:{...sessions[i],sources:webCitations},channel:channels[i],sources:webCitations,ready}]));
       const available=[...next.keys()].slice(0,limit-native.length);
@@ -944,6 +954,8 @@ const scoutLiveViews=(()=>{
       }
       if(!visible.length)return;
       const controls=displayed.filter(visual).map(k=>frames.get(k)?.contentDocument?.querySelector('.scout-visual')).filter(Boolean);
+      const answer=scoutCanvas.adjust(cmd,controls.map(c=>c.scoutCalculator).filter(Boolean),canvasHistory);
+      if(answer!==undefined)return answer;
       const interactions=new Map();
       for(const c of controls){
         const action=c.scoutCommand?.(cmd,spoken);

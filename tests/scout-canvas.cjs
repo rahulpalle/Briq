@@ -144,3 +144,55 @@ console.log('PASS',combos,'ordered combinations of eight panel types at 1–4 pa
   assert(!v.restore({panels:[diagram]})[0].scenes[0].shapes);
   console.log('PASS saved thresholds, impossible contribution, multilingual labels, explicit axis, validated film drawings');
 }
+{
+  const base={type:'canvas',name:'Budget',title:'Event spending',group:'event'};
+  const inputs=[
+    {id:'ticketPrice',label:'Price',unit:'USD',min:1,max:8000,value:40},
+    {id:'qty',label:'Tickets',value:100,min:1,max:500},
+    {id:'fee',label:'Fees',unit:'%',value:10,min:0,max:100},
+    {id:'plan',label:'Plan',options:['Basic','Premium'],value:0}
+  ];
+  const specs=[{...base,inputs,outputs:[{id:'gross',label:'Revenue',unit:'USD',expr:'ticketPrice*qty'},
+    {label:'Net',expr:'gross*(1-fee/100)-plan*200',unit:'USD'}]},
+    {...base,name:'Inventory',inputs:[inputs[1],inputs[0]],outputs:[{label:'Unsold',expr:'500-qty'}]}];
+  const panels=v.restore({panels:specs}),states=canvas.sessions(panels);
+  const visible=panels.map((p,i)=>({p,...states[i]}));
+  const history={},run=s=>canvas.adjust(s,visible,history);
+  let paints=0;
+  states[0].model.paint.add(()=>paints++);
+  const values=()=>Array.from(states[0].model.values);
+  assert.equal(run('What is the net now?'),'Net $3,600.');
+  assert.equal(run('What would the net be if I set price to $50 and plan to premium?'),'Net would be $4,300 (currently $3,600).');
+  assert.equal(run('How much would net be if price was $50 and tickets were 140?'),'Net would be $6,300 (currently $3,600).');
+  assert.deepEqual(values(),[40,100,10,0]);
+  assert.equal(paints,0);
+  assert.equal(run('Please double the tickets, then raise ticket price by 10 percent and tell me the net'),'Net $7,920.');
+  assert.deepEqual(values(),[44,200,10,0]);
+  assert.deepEqual(Array.from(states[1].model.values),[200,44]);
+  assert.equal(paints,1);
+  for(const rest of ['set ticket price to 0','set plan to unknown','divide tickets by 0','set price to €100',
+    'set fees to $5','increase planned sales by 10','close mail','send to Helen','set price to $4,00']){
+    assert.notEqual(run('Halve tickets and '+rest),'',rest);
+    assert.deepEqual(values(),[44,200,10,0]);
+  }
+  assert.equal(run("Don't double tickets"),undefined);
+  assert.equal(run('Double tickets and tell me an unknown metric'),undefined);
+  assert.equal(paints,1);
+  assert.equal(run('Undo the last canvas change'),'');
+  assert.deepEqual(values(),[40,100,10,0]);
+  assert.equal(run('Set Price to $1,200, tickets to 10, and plan to Premium, then tell me net'),'Net $10,600.');
+  assert.equal(run('Raise fees by 10% then lower fees by 2 percentage points'),'');
+  assert.equal(values()[2],9);
+  states[0].model.values[2]=8;
+  assert.match(run('Undo the last canvas edit'),/no matching/);
+  assert.equal(values()[2],8);
+  const other={...panels[0],name:'Alternative',group:'other'};
+  visible.push({p:other,...canvas.sessions([other])[0]});
+  assert.match(run('Set price to $60'),/Which pane/);
+  assert.match(run('What is net?'),/Which pane/);
+  assert.equal(run('In the Alternative pane, set price to $60 and tell me the net'),'Net $5,400.');
+  assert.equal(values()[0],1200);
+  assert.equal(run('In Budget, tell me the net'),'Net $10,840.');
+  assert.equal(run('On the alternative panel what is the net?'),'Net $5,400.');
+  console.log('PASS atomic edits, linked controls, comparisons, current answers, unit validation, scoped selection and guarded undo');
+}

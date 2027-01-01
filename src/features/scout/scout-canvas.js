@@ -142,14 +142,16 @@ const scoutCanvas=(()=>{
   }
   // The chat receipt and the editor use the same validated expressions.
   // Never echo program text, hidden answers or whole datasets into chat.
-  function totals(p){
-    const env=Object.fromEntries(p.inputs.map(i=>[i.id,i.value]));
-    return p.outputs.map(o=>{
-      const v=compile(o.expr,Object.keys(env)).at(env);
+  function evaluateOutputs(p,env,compiled){
+    return p.outputs.map((o,i)=>{
+      const v=(compiled?.[i] || compile(o.expr,Object.keys(env))).at(env);
       if(o.id)env[o.id]=v;
-      const value=formatted(v,o.unit);
-      return Number.isFinite(v)?{label:o.label,value}:null;
-    }).filter(Boolean);
+      return v;
+    });
+  }
+  function totals(p){
+    const results=evaluateOutputs(p,Object.fromEntries(p.inputs.map(i=>[i.id,i.value])));
+    return p.outputs.flatMap((o,i)=>Number.isFinite(results[i])?[{label:o.label,value:formatted(results[i],o.unit)}]:[]);
   }
   function describe(p){
     switch(p.type){
@@ -189,6 +191,109 @@ const scoutCanvas=(()=>{
       if(!p.plot)for(const link of model.links)link.hasControls=true;
       return {model};
     });
+  }
+  // Resolve against the controls that are actually on screen. A shared
+  // slider is one cell even when multiple panels render it in different orders.
+  const normal=s=>s.trim().toLowerCase().replace(/[-_ ]+/g,' ');
+  function matchesField(f,text){
+    return [f.label,f.id,f.id?.replace(/([a-z])([A-Z])/g,'$1 $2')].some(s=>s && normal(s)===normal(text));
+  }
+  function changeValue(f,current,verb,mode,raw){
+    if(f.options){
+      if(mode==='by'||mode==='scale')return;
+      const selected=f.options.filter(s=>s.toLowerCase()===raw);
+      return selected.length===1?f.options.indexOf(selected[0]):'Choose one of the listed options for '+f.label+'.';
+    }
+    const quantity=/^([$€£¥]?)(-?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+))\s*(.*)$/.exec(raw);
+    if(!quantity)return;
+    const [,sign,number,suffix]=quantity,v=Number(number.replaceAll(',',''));
+    const percent=/^(?:%|percent)$/.test(suffix),points=/^percentage points?$/.test(suffix);
+    const coin=({__proto__:null,dollar:'$',dollars:'$',euro:'€',euros:'€',pound:'£',pounds:'£',yen:'¥'})[suffix]||money(suffix.toUpperCase());
+    const scale=({__proto__:null,double:2,triple:3,halve:.5,multiply:v,divide:1/v})[verb];
+    if(scale!==undefined && (sign || suffix || !Number.isFinite(scale)))return 'Choose a valid multiplier or divisor.';
+    if(suffix && !coin && !percent && !points && suffix!==(f.unit||'').toLowerCase() && !/^units?$/.test(suffix))return;
+    if((sign && sign!==money(f.unit)) || (coin && coin!==money(f.unit)) ||
+      ((points || percent && mode!=='by') && f.unit!=='%'))return 'Check the units for '+f.label+'.';
+    const delta=percent?current*v/100:v;
+    const direction=/^(decrease|lower|drop|reduce|cut)$/.test(verb)?-1:1;
+    const next=scale!==undefined?current*scale:mode==='by'?current+direction*delta:v;
+    const value=Number(next.toPrecision(12));
+    return Number.isFinite(value)&&value>=f.min&&value<=f.max?value:
+      f.label+' must be between '+formatted(f.min,f.unit)+' and '+formatted(f.max,f.unit)+'.';
+  }
+  function adjust(cmd,panels,history={}){
+    if(!panels.length || cmd.length>600)return;
+    cmd=cmd.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ')
+      .replace(/^(?:(?:please|now|can you|could you|would you|what if(?: we| i)?)[, ]+)+/,'');
+    const scope=/^(?:in|on) (?:the )?([^,]+?)(?: (?:pane|panel|screen|view))?(?:, | (?=set |change |double |halve |what |tell me |raise |lower ))(.+)$/.exec(cmd);
+    const targets=scope?panels.filter(({p})=>[p.name,p.title].some(s=>s && normal(s)===normal(scope[1]))):panels;
+    if(!targets.length)return;
+    if(scope)cmd=scope[2];
+    const staged=new Map();
+    // Preview a hypothetical using exactly the formulas behind the displayed
+    // numbers. An explicit "what would ... be if" must leave sliders alone.
+    const preview=/^(?:(?:what|how much) would (.+?) be|what happens to (.+?)) if (?:we |i |you )?(.+)$/.exec(cmd);
+    const read=/^(?:(.+?),? (?:and |then )+)?(?:what is|what's|what’s|how much is|tell me|read out|give me) (.+)$/.exec(cmd);
+    const ask=(preview?.[1]||preview?.[2]||read?.[2])?.replace(/^(?:the |my |our )?(?:new |current |updated )?/,'').replace(/ (?:now|right now)$/,'');
+    const changes=preview?preview[3]:read?(read[1]||''):cmd;
+    let metric;
+    if(ask){
+      const found=[];
+      for(const {p,model} of targets)p.outputs.forEach((o,i)=>{
+        if(matchesField(o,ask))found.push({p,model,o,i});
+      });
+      if(!found.length)return;
+      if(found.length>1)return 'Which pane should I use for '+found[0].o.label+'?';
+      metric=found[0];
+    }
+    const undo=!scope && /^undo (?:the )?(?:last )?(?:canvas|slider|calculator) (?:edit|change|update)s?$/.test(changes);
+    if(undo){
+      if(!history.last || history.last.some(({cell,value})=>cell.value!==value || !panels.some(c=>c.model.links.includes(cell))))
+        return 'There’s no matching canvas change to undo in this view.';
+      for(const {cell,before} of history.last)staged.set(cell,before);
+    }else if(changes){
+      const parts=changes.split(/,\s+(?:(?:and |then )+)?| (?:and |then )+/);
+      if(parts.length>12)return;
+      for(const [index,clause] of parts.entries()){
+        const part=preview?clause.replace(/^(.+?) (?:was|were|went to|is) (.+)$/,'set $1 to $2'):clause;
+        const factor=/^(double|triple|halve) (.+)$/.exec(part);
+        const edit=factor?[part,factor[1],factor[2],'scale','1']:
+          /^(?:(set|change|make|adjust|increase|decrease|raise|lower|drop|reduce|cut|boost|multiply|divide) )?(.+?) (to|by|=) (.+)$/.exec(part);
+        if(!edit || (!edit[1] && ((!index && !preview) || edit[3]==='by')))return;
+        const [,verb,label,mode,raw]=edit;
+        const cells=new Map();
+        for(const {p,model} of targets)p.inputs.forEach((f,i)=>{
+          if(matchesField(f,label.replace(/^(?:the |my |our )/,'')))cells.set(model.links[i],f);
+        });
+        if(!cells.size)return;
+        if(cells.size>1)return 'Which pane should I use for '+label+'?';
+        const [[cell,f]]=cells;
+        const value=changeValue(f,staged.get(cell)??cell.value,verb,mode,raw);
+        if(typeof value!=='number')return value;
+        staged.set(cell,value);
+      }
+    }
+    let answer='';
+    if(metric){
+      const {p,model,o,i}=metric;
+      const reading=values=>{
+        const env=Object.fromEntries(p.inputs.map((f,j)=>[f.id,values.get(model.links[j])??model.values[j]]));
+        const value=evaluateOutputs(p,env)[i];
+        return Number.isFinite(value)?formatted(value,o.unit):'unavailable';
+      };
+      const result=reading(staged);
+      answer=preview?o.label+' would be '+result+' (currently '+reading(new Map())+').':o.label+' '+result+'.';
+      history.reply={output:o,text:answer};
+      if(preview)return answer;
+    }
+    if(!staged.size)return answer || undefined;
+    // Only write after every clause and requested result has resolved.
+    const groups=new Set(panels.filter(c=>c.model.links.some(cell=>staged.has(cell))).map(c=>c.model.paint));
+    for(const c of panels)if(groups.has(c.model.paint))c.prepare?.();
+    history.last=undo?null:Array.from(staged,([cell,value])=>({cell,value,before:cell.value}));
+    for(const [cell,value] of staged)cell.value=value;
+    for(const set of groups)for(const paint of set)paint();
+    return answer;
   }
   function el(tag,cls='',value){
     const n=document.createElement(tag);if(cls)n.className=cls;
@@ -498,7 +603,7 @@ const scoutCanvas=(()=>{
     let env={},result=[];
     function syncReadout(){
       if(state.readout && labels.length)
-        state.readout(p.outputs.slice(0,2).map((o,i)=>o.label+' '+formatted(result[i],o.unit)).join(' · '));
+        state.readout(p.outputs.slice(0,2).map((o,i)=>o.label+' '+formatted(result[i],o.unit)).join(' · '),result);
     }
     function paint(resizing=false){
       env={};
@@ -510,10 +615,8 @@ const scoutCanvas=(()=>{
         range.value=v;env[f.id]=v;
         range.style.setProperty('--level',100*(v-f.min)/(f.max-f.min)+'%');
       });
-      result=outputs.map((fn,i)=>{
-        const v=fn.at(env),o=p.outputs[i];if(o.id)env[o.id]=v;
-        labels[i](v);return v;
-      });
+      result=evaluateOutputs(p,env,outputs);
+      result.forEach((v,i)=>labels[i](v));
       updateGoal?.(env,result);
       compare?.(env);
       if(project){
@@ -656,35 +759,15 @@ const scoutCanvas=(()=>{
     model.paint.add(paint);paint();
     const sizing=p.plot && new ResizeObserver(()=>{if(plot.clientWidth)paint(true);});
     sizing?.observe(plot);
-    host.scoutContext=()=>({inputs:env,formulas:exprs,results:result,calculation:p.outputs.map(o=>o.expr)});
+    host.scoutContext=()=>({inputs:env,formulas:exprs,results:result,calculation:p.outputs.map(o=>o.expr),
+      group:p.group||undefined,
+      controls:p.inputs.map(({id,label,unit,min,max,options})=>({id,label,unit,min,max,choice:options?.[env[id]]})),
+      metrics:p.outputs.map(({label,unit},i)=>({label,unit,display:Number.isFinite(result[i])?formatted(result[i],unit):null}))});
+    host.scoutCalculator={p,model,prepare(){stop();error.textContent='';}};
     host.scoutModel=model;
     host.scoutCommand=cmd=>{
       if(/^(?:reset|restart) (?:the )?(?:calculator|canvas|controls)$/.test(cmd))return ()=>{reset();return '';};
       if(animate>=0 && /^(?:play|pause) (?:the )?(?:simulation|canvas|animation)$/.test(cmd))return ()=>{if(cmd.startsWith('play')!==!!timer)play.click();return '';};
-      cmd=cmd.replace(/^(?:(?:please|now|can you|could you|would you|what if(?: we| i)?)[, ]+)+/,'');
-      const factor=/^(double|triple|halve) (?:the |my |our )?(.+)$/.exec(cmd);
-      const m=factor?[cmd,factor[1],factor[2],'scale','1']:
-        /^(set|change|make|adjust|increase|decrease|raise|lower|drop|reduce|cut|boost|multiply|divide) (?:the |my |our )?(.+?) (to|by|=) (.+?)$/.exec(cmd);
-      if(!m)return;
-      const [,verb,label,mode,raw]=m;
-      const i=p.inputs.findIndex(f=>[f.label.toLowerCase(),f.id.toLowerCase(),f.id.replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase()].includes(label));
-      if(i<0)return;
-      const f=p.inputs[i],quantity=raw.replace(/^[$€£]/,'').replaceAll(',','').match(/^(-?\d*\.?\d+)(?: (?:dollars?|euros?|units?|percentage points?)|( ?%| percent))?$/);
-      if(!f.options && !quantity)return;
-      if(f.options && (mode==='by'||factor))return;
-      const v=f.options?f.options.findIndex(o=>o.toLowerCase()===raw):Number(quantity[1]);
-      const action=()=>{
-        stop();
-        const scale=({double:2,triple:3,halve:.5,multiply:v,divide:1/v})[verb];
-        const delta=quantity?.[2]?model.values[i]*v/100:v;
-        const direction=/^(decrease|lower|drop|reduce|cut)$/.test(verb)?-1:1;
-        if(scale!==undefined && (quantity?.[2]||!Number.isFinite(scale)))return 'Choose a valid multiplier or divisor.';
-        const next=scale!==undefined?model.values[i]*scale:mode==='by'?model.values[i]+direction*delta:v;
-        fields[i].update(Number(next.toPrecision(12)));
-        return error.textContent;
-      };
-      action.control=model.links[i];
-      return action;
     };
     return ()=>{stop();sizing?.disconnect();model.paint.delete(paint);};
   }
@@ -1097,5 +1180,5 @@ const scoutCanvas=(()=>{
         ...(p.plot?{plot:{...p.plot,curves:p.plot.curves.map((c,i)=>({...c,expr:state.exprs?.[i]??c.expr}))}}:{})};
     }
   }
-  return {types,requested,local,panel,describe,totals,render,sessions,edits};
+  return {types,requested,local,panel,describe,totals,render,sessions,edits,adjust};
 })();

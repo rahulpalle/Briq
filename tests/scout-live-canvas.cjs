@@ -54,6 +54,13 @@ test(async({page,call,type,pane,wait,shot,proof})=>{
         await page.waitForTimeout(225);
         if(mode==='Miniplayer'){
           const {width,height}=await call.boundingBox();assert.deepEqual([width,height],[360,228]);
+          assert(!await call.locator('.voice-glow').isVisible());
+        }else{
+          const clearance=await call.evaluate(d=>{
+            const b=d.querySelector('.voice-glow').getBoundingClientRect();
+            return b.top-b.height*.12-d.querySelector('.scout-live').getBoundingClientRect().bottom;
+          });
+          assert(clearance>=10,JSON.stringify({theme,mode,count,clearance}));
         }
         const stats=await call.locator('iframe[data-scout-view]:visible').evaluateAll(frames=>frames.map(f=>{
           const d=f.contentDocument,h=d.querySelector('.pane-head'),b=d.querySelector('.scout-visual');
@@ -106,6 +113,11 @@ test(async({page,call,type,pane,wait,shot,proof})=>{
     await first.getByText('620',{exact:true}).waitFor();
     await type('Set price to $28');
     await first.getByText('1,600',{exact:true}).waitFor();
+    await type('Set price to $40 and tickets to 120 and tell me the margin');
+    await call.getByText('Margin 55%.',{exact:true}).waitFor();
+    await first.getByText('2,640',{exact:true}).waitFor();
+    await type('Undo the last canvas change');
+    await first.getByText('1,600',{exact:true}).waitFor();
     assert.equal(requests.length,2);
     assert.equal(await call.locator('.voice-caption').textContent(),'Tickets needed 60 · Margin 40.82%');
     assert.equal(await first.locator('.plot-value').textContent(),'$3,920');
@@ -116,6 +128,7 @@ test(async({page,call,type,pane,wait,shot,proof})=>{
     console.log('PASS shared sliders, local command and editing update siblings without extra model calls');
     await ask('Prototype the event website beside the calculators in three screens',[demand,margin,site]);
     assert(requests.at(-1).replaceAll('\\','').includes('"price":28'));
+    assert(requests.at(-1).replaceAll('\\','').includes('"display":"40.82%"'));
     await third.getByRole('button',{name:'View sessions',exact:true}).click();
     await third.getByText('Studio sessions').waitFor();
     await third.getByText('Edit copy').click();
@@ -128,6 +141,26 @@ test(async({page,call,type,pane,wait,shot,proof})=>{
     await fourth.getByText('Run tests').click();
     await fourth.getByText('2 of 2 passed').waitFor();
     await layouts(4);
+    if(proof && !process.env.SCOUT_FAST){
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      const original=await page.evaluateHandle(()=>AnalyserNode.prototype.getFloatTimeDomainData);
+      await page.evaluate(()=>{AnalyserNode.prototype.getFloatTimeDomainData=data=>data.fill(.25);});
+      for(const theme of ['dark','light']){
+        await page.evaluate(t=>synchronousTheme.set(t),theme);
+        await page.waitForTimeout(400);
+        await page.waitForFunction(()=>{
+          const glow=document.querySelector('#scout-voice .voice-glow');
+          const peak=glow.children[1].getBoundingClientRect();
+          return peak.height>glow.getBoundingClientRect().height*1.22 &&
+            peak.top>document.querySelector('#scout-voice .scout-live').getBoundingClientRect().bottom+10;
+        });
+        await shot('peak-four-'+theme);
+      }
+      await page.evaluate(original=>{AnalyserNode.prototype.getFloatTimeDomainData=original;},original);
+      await original.dispose();
+      await page.evaluate(()=>synchronousTheme.set('dark'));
+      await page.emulateMedia({reducedMotion:'reduce'});
+    }
     const switchMode=async mode=>{
       await call.locator('.voice-options').click();
       await call.locator('#voice-views').getByRole('button',{name:mode,exact:true}).click();
