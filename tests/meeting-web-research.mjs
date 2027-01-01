@@ -152,6 +152,62 @@ test('chronology, topics, numeric units and refresh metadata survive chart switc
   assert.equal(citedVisual(plan,evidence(['One | 12% | % | 2023','Two | 2% | % | 2023'])).panels[0].unit,'%');
 });
 
+test('a chart with its own figures stays in the room, including spoken requests and follow-ups',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const room=Object.assign(new Map(),{host:'h',chat:[]});
+  const calls=[];
+  const askShared=Object.assign(async()=>'',{search:async q=>{calls.push(q);return evidence();}});
+  const bot=participantService({askShared,broadcast:()=>{},deliver:()=>{},shareEntry:(r,k,n,e)=>r[k].push(e)});
+  const [host,guest]=['h','g'].map(id=>{const peer={room,id,name:id,state:{audio:true}};room.set(id,peer);return peer;});
+  const {value:{id}}=bot.command(host,{op:'invite',model:'gpt-5.4'});
+  t.after(()=>bot.command(host,{op:'remove',id}));
+  const ask=question=>bot.command(guest,{op:'ask',id,question});
+  const view=()=>bot.state(room).visual;
+  ask('Search the web for wind capacity by region');await flush();
+  assert.equal(calls.length,1);
+  const expected=[['North',42],['South',58]];
+  for(const q of [
+    'show a bar chart of pilot signups. North 42, South 58.',
+    'Could you show us a bar chart for pilot signups with North at 42 and South at 58?',
+    'Graph pilot signups — North had forty-two and South had fifty-eight.',
+    'Chart pilot signups: North 42, South 58',
+    'Graph pilot signups with North: 42, South: 58, please.',
+    'Plot pilot signups North had 42 and South had 58',
+    'Show a bar chart of pilot signups. North 42 signups and South 58 signups.',
+    'Show pilot signups as a bar chart. North 42, South 58.',
+    'Show a bar chart of pilot signups North 42 South 58',
+  ]){
+    assert.equal(direct(q),undefined,q);
+    ask(q);
+    assert.equal(view().title,'Pilot signups',q);
+    assert.equal(view().style,'bar',q);
+    assert.deepEqual(view().panels[0].rows,expected,q);
+  }
+  ask('Change North to forty-five');
+  ask('Put that in a table');
+  assert.equal(view().style,'table');
+  assert.deepEqual(view().panels[0].rows,[['North',45],['South',58]]);
+  bot.caption(host,{text:'Hey Scout, show a bar chart of pilot signups. North had forty-two and South had fifty-eight.',type:'caption',at:Date.now()},{participant:id,utterance:'spoken'});
+  t.mock.timers.tick(1100);await flush();
+  assert.equal(view().style,'bar');
+  assert.deepEqual(view().panels[0].rows,expected);
+  assert.equal(calls.length,1);
+  ask('Show a line chart of industry downloads from 2021 to 2024');await flush();
+  assert.equal(calls.length,2);
+  assert.doesNotMatch(calls[1],/pilot|North|South/i);
+});
+
+test('supplied data wins over feed keywords without hiding explicit research or historical periods',()=>{
+  assert.equal(direct('Show a bar chart of population. Japan 125, Canada 40.'),undefined);
+  assert.equal(direct('Show a bar chart of hires. Research 42, Sales 58.'),undefined);
+  assert.equal(direct('Show a chart of web usage. Online 42, Offline 58.'),undefined);
+  assert.equal(direct('Show a line chart of pilot signups. January 42, February 58.'),undefined);
+  assert.equal(direct('Show a bar chart of population in Japan and Canada').kind,'world');
+  assert.equal(direct('Search the web for a chart of pilot signups. North 42, South 58.').kind,'search');
+  assert.equal(direct('Chart downloads in 2023 and 2024').kind,'search');
+  assert.equal(direct('Show a chart of the S&P 500 and Nasdaq 100').kind,'search');
+});
+
 test('the model receives one isolated query for both peers and late results cannot replace a newer view',async t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   const room=Object.assign(new Map(),{host:'h',chat:[]});
