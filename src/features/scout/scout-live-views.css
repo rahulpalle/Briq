@@ -894,7 +894,7 @@ dialog.scout-canvas-review[open] {
 .scout-visual .canvas-prototype .canvas-nav button:hover {color:var(--text)}
 .scout-visual .canvas-prototype .canvas-nav button:last-child {margin-left:auto}
 .scout-visual .canvas-prototype .canvas-site {background:transparent;border:0;border-radius:0;padding:16px 0;align-content:center}
-.scout-visual .canvas-site .canvas-line button:after {content:'  →';margin-left:8px}
+.scout-visual .canvas-prototype .canvas-site .canvas-line button:after {content:'→' / '';margin-left:10px}
 .scout-visual .canvas-site.illustrated {grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);column-gap:clamp(14px,3vw,36px)}
 .scout-visual .canvas-site.illustrated h2 {font:500 clamp(32px,5vw,56px)/1.03 Georgia,serif;letter-spacing:-.045em}
 .scout-visual .canvas-site .canvas-print {grid-area:1/2/span 4/3;align-self:stretch;height:100%;max-height:none;min-height:0;width:100%;border-radius:12px;contain:size}

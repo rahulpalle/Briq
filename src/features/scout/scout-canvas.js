@@ -667,7 +667,10 @@ const scoutCanvas=(()=>{
       current.items.forEach((item,i)=>{
         const card=el('article');card.append(copy('Card '+(i+1),item,0,'strong',70),copy('Detail '+(i+1),item,1,'p',160));cards.append(card);
       });
-      current.actions.forEach(([text,target])=>links.append(button(text,()=>go(target-1),'canvas-cta')));
+      current.actions.forEach(([text,target])=>{
+        const action=button(text,()=>go(target-1),'canvas-cta');
+        action.ariaLabel=text;links.append(action);
+      });
       page.append(cards,links);
     }
     host.scoutContext=()=>({page:pages[state.at].label,title:pages[state.at].title,preview:true});

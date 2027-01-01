@@ -116,7 +116,7 @@ test(async({page,call,type,pane,wait,shot,proof})=>{
     console.log('PASS shared sliders, local command and editing update siblings without extra model calls');
     await ask('Prototype the event website beside the calculators in three screens',[demand,margin,site]);
     assert(requests.at(-1).replaceAll('\\','').includes('"price":28'));
-    await third.getByText('View sessions').click();
+    await third.getByRole('button',{name:'View sessions',exact:true}).click();
     await third.getByText('Studio sessions').waitFor();
     await third.getByText('Edit copy').click();
     await third.getByLabel('Heading').fill('Drawing sessions');
