@@ -24,7 +24,7 @@ async function verify(browser,base,colorScheme){
     ['Steve Jobs','Steve Jobs','steve@abercrombie.com','SJ'],
     ['José.com Updates','José'],
     ['léa.müller@example.com','Léa Müller'],
-    ['Jane Doe','Jane Doe','jane@work.example',null],
+    ['Jane Doe','Jane Doe','jane@work.example','JD'],
     ['Eric @ Jobright','Eric'],
     ['Jane Doe @ Example Inc.','Jane Doe'],
     ['Shop.computer','Shop.computer'],

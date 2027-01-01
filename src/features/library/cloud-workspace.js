@@ -860,7 +860,7 @@ function mailProfileEmail(address){
   return address?.trim().match(/(?:^|<)([^<>@\s]+@[\w.-]+)>?$/)?.[1].toLowerCase() || '';
 }
 
-// Resolve the same directory and personal contacts as Messages without blocking Mail.
+// Only explicit Briq contact saves qualify. Workspace membership is not a save.
 async function mailContactEmails(root){
   const workspace=currentMessagesWorkspace();
   const session=await collabRequest('session',{workspace});
@@ -869,7 +869,7 @@ async function mailContactEmails(root){
   const id=session.workspace || workspace;
   const key='briq.messageContacts.'+JSON.stringify([id,user]);
   const tokens=new Map();
-  let synced=new Map(),members=[],generation=0;
+  let synced=new Map(),generation=0;
   function savedContacts(){
     try{
       const saved=JSON.parse(workspaceStorage.getItem(key) || '[]');
@@ -879,13 +879,9 @@ async function mailContactEmails(root){
   }
   async function refresh(localOnly=false){
     const request=++generation;
-    const [directory,remote]=await Promise.all([
-      collabRequest('directory',{workspace:id}).catch(()=>null),
-      localOnly?null:collabRequest('mail-matches',{workspace:id}).catch(()=>null)
-    ]);
+    const remote=localOnly?null:await collabRequest('mail-matches',{workspace:id}).catch(()=>null);
     if(request!==generation)return root.mailContacts || new Set();
     const saved=savedContacts();
-    if(directory?.members)members=directory.members;
     const matches=new Map(remote?.entries || synced);
     if(localOnly)for(const person of saved)matches.delete(person.id);
     if(remote?.entries){
@@ -895,8 +891,7 @@ async function mailContactEmails(root){
         for(const [personId,token] of result?.entries || [])matches.set(personId,token);
       }
     }
-    const people=new Map(members.map(person=>[person.id,person.email]));
-    for(const person of saved)people.set(person.id,person.email);
+    const people=new Map(saved.map(person=>[person.id,person.email]));
     for(const personId of matches.keys())people.delete(personId);
     const emails=new Set([...people.values()].map(mailProfileEmail).filter(Boolean));
     const remoteTokens=new Set([...matches.values()].filter(Boolean));
