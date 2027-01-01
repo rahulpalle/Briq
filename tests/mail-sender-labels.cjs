@@ -21,7 +21,7 @@ async function verify(browser,base,colorScheme){
     ['Charles Schwab & Co., Inc.','Charles Schwab'],
     ['Wall Street Oasis via Newsletter','Wall Street Oasis'],
     ['www.ExampleShop.com Weekly','ExampleShop'],
-    ['Steve Jobs','Steve Jobs','steve@abercrombie.com','S'],
+    ['Steve Jobs','Steve Jobs','steve@abercrombie.com','SJ'],
     ['José.com Updates','José'],
     ['léa.müller@example.com','Léa Müller'],
     ['Jane Doe','Jane Doe','jane@work.example',null],
@@ -31,15 +31,15 @@ async function verify(browser,base,colorScheme){
     ['Example - Recruiting','Example'],
     ['Zoë García','Zoë García'],
     ['The New York Times','The New York Times'],
-    ['Michael Yan','Michael Yan','stranger@gmail.com','M'],
+    ['Michael Yan','Michael Yan','stranger@gmail.com','MY'],
     ['jane.doe@example.com','Jane Doe'],
     ['alerts@stocknews.com','Stocknews'],
-    ['Abercrombie & Fitch','Abercrombie & Fitch','Abercrombie@em.abercrombie.com','AF'],
-    ['Abercrombie & Fitch','Abercrombie & Fitch','promos@abercrombie.com','AF'],
+    ['Abercrombie & Fitch','Abercrombie & Fitch','Abercrombie@em.abercrombie.com','brand:abercrombie'],
+    ['Abercrombie & Fitch','Abercrombie & Fitch','promos@abercrombie.com','brand:abercrombie'],
     ['Maya Chen','Maya Chen','maya.chen@abercrombie.com',null],
-    ['Abercrombie & Fitch','Abercrombie & Fitch','abercrombie@abercrombie.com.example.org','A'],
+    ['Abercrombie & Fitch','Abercrombie & Fitch','abercrombie@abercrombie.com.example.org','AF'],
     ['Acme & Partners','Acme & Partners','acme@mail.acme.example','AP'],
-    ['Acme & Partners','Acme & Partners','maya@acme.example','A'],
+    ['Acme & Partners','Acme & Partners','maya@acme.example','AP'],
   ];
   const itemsFor=provider=>examples.map(([name],i)=>{
     const address=examples[i][2] || 'sender'+i+'@example.com';
@@ -78,21 +78,18 @@ async function verify(browser,base,colorScheme){
   await page.evaluate(mode=>window.synchronousTheme.set(mode),colorScheme);
   const rows=page.locator('.mailbox-row');
   await rows.first().waitFor();
-  const hues=new Set();
   for(const provider of providers)for(const [i,item] of itemsFor(provider).entries()){
     const label=page.locator('.mailbox-row[data-provider="'+provider+'"][data-id="'+item.id+'"] .mail-sender-name');
     if(examples[i][2]){
       const avatar=page.locator('.mailbox-row[data-provider="'+provider+'"][data-id="'+item.id+'"] .mail-profile');
       if(examples[i][3]===null)await avatar.and(page.locator(':not([data-tone])')).waitFor({state:'attached'});
-      if(examples[i][2].endsWith('abercrombie.com') && examples[i][3])hues.add(await avatar.getAttribute('data-tone'));
-      assert.equal(await avatar.evaluate(el=>el.hasAttribute('data-tone')?el.textContent:null),examples[i][3],item.from);
-      assert.equal(await avatar.getAttribute('data-brand'),null);
+      assert.equal(await avatar.evaluate(el=>el.dataset.brand?'brand:'+el.dataset.brand:
+        el.hasAttribute('data-tone')?el.textContent:null),examples[i][3],item.from);
     }
     if(i>=4 && i<=7)assert.equal(await label.getAttribute('data-full-text'),examples[i][0]);
     else assert.equal(await label.innerText(),examples[i][1]);
     assert.ok((await label.getAttribute('title')).includes(item.from));
   }
-  assert.equal(hues.size,1,'Company and delivery subdomains should share a hue');
   await page.setViewportSize({width:716,height:850});
   const long=page.locator('.mailbox-row[data-provider="gmail"][data-id="sample3"] .mail-sender-name');
   await long.scrollIntoViewIfNeeded();

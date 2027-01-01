@@ -10,7 +10,17 @@ const senders=[
   ['Maya Chen','maya@abercrombie.com'],
   ['Acme Weekly','news@acme.example'],
   ['Jordan Park','jpark@gmail.com'],
-  ['LinkedIn Job Alerts','jobs-noreply@linkedin.com']
+  ['LinkedIn Job Alerts','jobs-noreply@linkedin.com'],
+  ['Best Buy','BestBuy@email.bestbuy.com'],
+  ['Supabase Security','security@supabase.io'],
+  ['StockNews','alerts@stocknews.com'],
+  ['AlphaSights','invitations@alphasights.com'],
+  ['Alpha Signals','news@alphasignals.com'],
+  ["Macy's",'offers@em.macys.com'],
+  ['GitHub','notifications@github.com'],
+  ["Macy’s",'macy@unrelated.example'],
+  ['Acme Weekly','alerts@em.acme.example'],
+  ['Taylor Reed','other@abercrombie.com']
 ];
 
 async function checkProfile(browser,base,compact){
@@ -53,11 +63,22 @@ async function checkProfile(browser,base,compact){
     }
     await page.goto(base+'/mail');
     const colors=await snapshot();
-    assert.equal(colors[0],colors[1]);
+    assert.equal(colors[0],'abercrombie');
+    assert.equal(colors[3],colors[14]);
+    assert.notEqual(colors[1],colors[15]);
+    assert.deepEqual(colors.slice(6,13),['bestbuy','supabase','stocknews','alphasights','alphasignals','macys','github']);
+    assert.equal(await row(13).locator('.mail-profile').innerText(),'M');
+    assert.equal(await row(1).locator('.mail-profile').innerText(),'TR');
+    for(const i of [0,5,6,7,8,9,10,11,12]){
+      assert.match(await row(i).locator('.mail-profile').evaluate(el=>getComputedStyle(el).backgroundImage),/^url/);
+    }
+    await row(6).click();
+    await page.locator('.comm-reader-actions .mail-profile[data-brand=bestbuy]').waitFor();
+    await page.locator('.comm-back').click();
     assert.equal(colors[2],'contact');
     assert.equal(colors[5],'linkedin');
     assert.equal(colors[4],'contact');
-    for(const i of [0,3])assert.match(colors[i],/^rgb/);
+    for(const i of [1,3,13])assert.match(colors[i],/^rgb/);
     const first=await page.locator('.mailbox-row').first().getAttribute('data-id');
     reverse=!reverse;
     await page.reload();

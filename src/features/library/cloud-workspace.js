@@ -722,6 +722,33 @@ const mailBrandDomains = new Map([
   ['zillow.com','zillow'],
 
 ]);
+const mailSiteIcons=[
+  'abercrombie.com', 'adidas.com', 'airbnb.com', 'amazon.com', 'americanexpress.com',
+  'apple.com', 'bankofamerica.com', 'bestbuy.com', 'chase.com', 'costco.com',
+  'delta.com', 'doordash.com', 'ebay.com', 'facebook.com', 'fedex.com',
+  'fidelity.com', 'gap.com', 'glassdoor.com', 'google.com', 'homedepot.com',
+  'indeed.com', 'instagram.com', 'lyft.com', 'macys.com', 'microsoft.com',
+  'nike.com', 'nordstrom.com', 'oldnavy.com', 'openai.com', 'paypal.com',
+  'reddit.com', 'robinhood.com', 'schwab.com', 'spotify.com', 'supabase.com',
+  'tiktok.com', 'uber.com', 'united.com', 'ups.com', 'usps.com',
+  'venmo.com', 'walmart.com', 'x.com', 'youtube.com',
+];
+const mailProductIcons=new Map([
+  'notion.so', 'airtable.com', 'miro.com', 'evernote.com', 'slack.com',
+  'discord.com', 'intercom.com', 'zendesk.com', 'zoom.us', 'webex.com',
+  'loom.com', 'calendly.com', 'doodle.com', 'dropbox.com', 'box.com',
+  'wetransfer.com', 'figma.com', 'canva.com', 'framer.com', 'webflow.com',
+  'unsplash.com', 'asana.com', 'trello.com', 'linear.app', 'atlassian.com',
+  'clickup.com', 'monday.com', 'basecamp.com', 'todoist.com', 'typeform.com',
+  'jotform.com', 'surveymonkey.com', 'shopify.com', 'stripe.com', 'squareup.com',
+  'woocommerce.com', 'bigcommerce.com', 'github.com', 'gitlab.com', 'bitbucket.org',
+  'postman.com', 'vercel.com', 'zapier.com', 'make.com', 'tableau.com',
+].map(domain=>[domain.split('.')[0],domain]));
+for(const domain of mailSiteIcons)mailBrandDomains.set(domain,domain.split('.')[0]);
+for(const [brand,domain] of mailProductIcons)mailBrandDomains.set(domain,brand);
+mailBrandDomains.set('supabase.io','supabase');
+mailBrandDomains.set('bestbuy.ca','bestbuy');
+
 // Shared newsletter delivery domains cannot identify the publisher on their own.
 const mailBrandNames=new Map([
   ['alpha signals','alphasignals'],
@@ -747,6 +774,12 @@ function mailAddressBrand(address){
     domain=domain.slice(domain.indexOf('.')+1);
   }
 }
+// Apostrophes stay inside a word (Macy’s → M). Skip standalone joiners.
+function mailInitials(name){
+  const words=name.replace(/@.*$/,'').match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) || [];
+  return Array.from(words.filter(word=>!/^and$/i.test(word)).slice(0,2)
+    .map(word=>Array.from(word)[0]).join('').toUpperCase()).slice(0,2).join('') || '?';
+}
 function mailCompanyProfile(address,name){
   const mailbox=address?.trim().match(/(?:^|<)([^<>@\s]+)@([\w.-]+)>?$/i);
   if(!mailbox)return;
@@ -755,7 +788,7 @@ function mailCompanyProfile(address,name){
   if(!words || /^(gmail|outlook|hotmail|icloud|yahoo|live|protonmail)\.com$/i.test(host))return;
   const key=words.join('').toLowerCase();
   const brand=mailAddressBrand(address);
-  const shared=/^(no[._-]?reply|alerts?|news(letter)?|updates?|notifications?|marketing|offers?|deals|orders?|rewards|support|info|sales|billing|team|hello|contact|promotions|receipts?|dispatch|digest|invitations?|inmail|messages-noreply|jobs?-noreply)([.+_-]|$)/i.test(local);
+  const shared=/^(security|account[._-]?security|no[._-]?reply|alerts?|news(letter)?|updates?|notifications?|marketing|offers?|deals|orders?|rewards|support|info|sales|billing|team|hello|contact|promotions|receipts?|dispatch|digest|invitations?|inmail|messages-noreply|jobs?-noreply)([.+_-]|$)/i.test(local);
   // A compound name can use just its first part for both the mailbox and
   // domain. Require both matches so employees at that company stay personal.
   const domain=host.toLowerCase();
@@ -772,7 +805,7 @@ function mailCompanyProfile(address,name){
     if(user===key || user===words[0].toLowerCase() ||
       !/\b(newsletter|digest|weekly|bulletin|alerts|rewards|notifications|updates)\b/i.test(name))return;
   }
-  return {brand,initials:words.slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase()};
+  return {brand};
 }
 function mailProfileEmail(address){
   return address?.trim().match(/(?:^|<)([^<>@\s]+@[\w.-]+)>?$/)?.[1].toLowerCase() || '';
@@ -849,28 +882,37 @@ document.addEventListener('visibilitychange',()=>{
   if(!document.hidden)refreshMailAvatars();
 });
 
-function mailProfileHue(email,name){
+function mailProfileTone(email,name,company){
   const host=email.split('@')[1];
   // Group company delivery subdomains, but keep individual public inboxes distinct.
   const personal=/^(?:gmail|googlemail|hotmail|outlook|yahoo|icloud|live|protonmail|aol|me|msn)\.com$|^(?:proton\.me|pm\.me)$/;
   const domain=host?.replace(/^(?:(?:em\d*|mail|email|news|newsletter|marketing|alerts|notifications|updates|info|send)\.)+(?=[^.]+\.)/,'');
-  const key=!domain?name.trim().toLowerCase():personal.test(domain)?email:domain;
-  let hue=0;
-  for(const char of key)hue=(hue*131+char.codePointAt(0))%360;
-  return hue;
+  const key=!domain?name.trim().toLowerCase():!company || personal.test(domain)?email:domain;
+  // Vary pastel depth as well as hue so a hue collision needn't repeat a swatch.
+  let hash=2166136261;
+  for(const char of key)hash=Math.imul(hash^char.codePointAt(0),16777619)>>>0;
+  return {hue:hash%360,saturation:76+(hash>>>12)%21,lightness:82+(hash>>>20)%8};
 }
 
 function mailProfile(address,name,contacts){
   const company=mailCompanyProfile(address,name);
-  const profile=element('span',Array.from(name)[0]?.toUpperCase() || '?','mail-profile');
+  const profile=element('span',mailInitials(name),'mail-profile');
   profile.setAttribute('aria-hidden','true');
   if(company?.brand){
-    profile.textContent='';
-    profile.dataset.brand=company.brand;
-    return profile;
+    const product=mailProductIcons.get(company.brand);
+    const icon=product && typeof workspaceAppIcons!=='undefined' && workspaceAppIcons[product];
+    if(!product || icon){
+      profile.textContent='';
+      profile.dataset.brand=company.brand;
+      if(icon || mailSiteIcons.includes(company.brand+'.com'))profile.dataset.siteIcon='';
+      if(icon)profile.style.backgroundImage='url("'+icon+'")';
+      return profile;
+    }
   }
   const email=mailProfileEmail(address);
-  const hue=mailProfileHue(email,name);
+  const {hue,saturation,lightness}=mailProfileTone(email,name,company);
+  profile.style.setProperty('--mail-saturation',saturation+'%');
+  profile.style.setProperty('--mail-lightness',lightness+'%');
   let version=0;
   async function setTone(saved){
     const request=++version;
@@ -885,8 +927,7 @@ function mailProfile(address,name,contacts){
     }
   }
   setTone();
-  if(company)profile.textContent=company.initials;
-  else if(email && contacts){
+  if(!company && email && contacts){
     profile.updateContactTone=setTone;
     contacts().then(setTone);
   }
@@ -2645,6 +2686,10 @@ async function readCloudMail(key,item,refresh,inlineBody,options={}) {
     if (typeof item.unread==='boolean') message.unread=item.unread;
     if (!body.isConnected || (dialog && !dialog.open)) return;
     if (typeof message.id!=='string' || typeof message.from!=='string') throw Error('The provider returned an incomplete message.');
+    if(options.toolbar && !mailProfileEmail(item.from) && mailProfileEmail(message.from)){
+      options.toolbar.querySelector(':scope > .mail-profile')?.replaceWith(
+        mailProfile(message.from,mailSenderLabel(message),options.contacts));
+    }
     if (options.heading) options.heading.textContent=message.subject || 'No subject';
     const text=plainMail(message);
     body.replaceChildren(mailAddressHeader(message,account,item),emailBody(message,text,account,!!options.toolbar || !!options.child),status);
