@@ -71,6 +71,12 @@ test(async({page,call,type,pane,wait,shot,proof})=>{
   if(!process.env.SCOUT_MEDIA_ONLY){
     await ask('Build an interactive calculator for a workshop in one screen',[demand]);
     await first.getByText('2,580').waitFor();
+    const graph=first.getByRole('slider',{name:'Tickets sold',exact:true});
+    await graph.press('Home');
+    assert.match(await graph.getAttribute('aria-valuetext'),/Revenue 0\nCosts 1,200|Revenue 0, Costs 1,200/);
+    await graph.press('End');
+    assert.match(await graph.getAttribute('aria-valuetext'),/Revenue 10,500/);
+    await graph.press('Tab');
     await layouts(1);
     await ask('Compare costs with two linked calculators in two screens',[demand,margin]);
     await second.getByText('45',{exact:true}).waitFor();
@@ -103,6 +109,49 @@ test(async({page,call,type,pane,wait,shot,proof})=>{
     await fourth.getByText('Run tests').click();
     await fourth.getByText('2 of 2 passed').waitFor();
     await layouts(4);
+    const switchMode=async mode=>{
+      await call.locator('.voice-options').click();
+      await call.locator('#voice-views').getByRole('button',{name:mode,exact:true}).click();
+      await page.locator('#scout-voice[data-view="'+mode+'"]').waitFor();
+      await page.waitForTimeout(350);
+    };
+    const cards=page.locator('#assistant-thread .scout-canvas-receipt');
+    const review=page.locator('dialog.scout-canvas-review[open]');
+    await switchMode('Miniplayer');
+    await cards.last().waitFor();
+    assert.equal(await cards.count(),4);
+    const replies=await page.evaluate(()=>assistantConversation().content.filter(m=>m.visualPlan).map(m=>m.text));
+    assert.equal(replies.length,4);
+    for(const body of [...replies,await page.locator('#assistant-thread').innerText()]){
+      assert.doesNotMatch(body,/qty\*price|ceil\(|if\(gt|example tests\. Run|scout-views|Tickets =/);
+    }
+    for(const theme of ['light','dark']){
+      await page.evaluate(t=>synchronousTheme.set(t),theme);
+      await page.waitForTimeout(240);
+      await shot('chat-'+theme);
+    }
+    await cards.last().click();
+    await page.locator('#scout-voice[data-view="Window"]').waitFor();
+    await fourth.getByText('2 of 2 passed').waitFor();
+    await switchMode('Miniplayer');
+    await cards.nth(1).click();
+    const saved=i=>review.locator('iframe').nth(i).contentFrame();
+    await saved(0).getByText('2,580').waitFor();
+    await saved(1).getByLabel('Price',{exact:true}).fill('48');
+    await saved(1).getByLabel('Price',{exact:true}).press('Tab');
+    await saved(0).getByText('4,400',{exact:true}).waitFor();
+    await shot('reopened');
+    await saved(0).getByLabel('Expand file to fullscreen').click();
+    assert.equal(await review.locator('iframe:visible').count(),1);
+    await page.keyboard.press('Escape');
+    assert.equal(await review.locator('iframe:visible').count(),2);
+    await review.getByLabel('Close canvas').click();
+    await review.waitFor({state:'detached'});
+    await switchMode('Fullscreen');
+    await first.getByText('2,580').waitFor();
+    assert.equal(requests.length,4);
+    console.log('PASS concise chat and saved answers, live reopening, isolated review, linked controls and expansion without a model turn');
+
     const editor=fourth.getByLabel('JavaScript source');
     await editor.fill('function net(){return typeof document === "undefined" && typeof fetch === "undefined" ? 0 : 1}');
     await type('Run the tests');
@@ -153,5 +202,23 @@ test(async({page,call,type,pane,wait,shot,proof})=>{
   await first.getByText(/Ready · 720p · Silent/).waitFor();
   await media.evaluate(async n=>{await n.play();n.pause();});
   await shot('movie');
+  if(!process.env.SCOUT_MEDIA_ONLY){
+    await call.locator('.end-voice').click();
+    await call.waitFor({state:'hidden'});
+    await page.locator('.scout-canvas-receipt').filter({hasText:'Check the ticket model'}).last().click();
+    const saved=page.locator('.scout-canvas-review[open]');
+    const code=saved.locator('iframe').nth(3).contentFrame();
+    await code.getByLabel('JavaScript source').press('Control+Enter');
+    await code.getByText('2 of 2 passed').waitFor();
+    await page.setViewportSize({width:390,height:820});
+    await page.waitForTimeout(300);
+    assert(await saved.evaluate(d=>d.scrollWidth<=d.clientWidth+1 &&
+      [...d.querySelectorAll('iframe')].every(f=>{
+        const a=f.contentDocument.querySelector('.scout-visual');return a && a.scrollWidth<=a.clientWidth+1;
+      })));
+    await saved.getByLabel('Close canvas').click();
+    assert(!await call.isVisible());
+    console.log('PASS saved four-view canvas after hangup, keyboard code run and narrow-screen review');
+  }
   console.log('PASS 720p output, fixture narration, playback, download, local clip import, trim and silent re-render');
 },null,settings).catch(e=>{console.error(e);process.exitCode=1});

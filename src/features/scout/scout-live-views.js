@@ -8,6 +8,65 @@ const scoutLiveViews=(()=>{
     ['theme','style','scout-math','preview-shell','scout-live-views'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">').join('')+
     '</head><body class="workspace-shell scout-pane scout-result-pane pane-library scout-visual-document">'+
     '<header class="pane-head pane-fallback"><div class="pane-name"></div></header></body></html>';
+  // Reuse the actual panel renderer for a saved answer. Opening an old
+  // canvas must not replace a live draft or start another voice session.
+  function review(message,panels){
+    const event=new CustomEvent('scout:reveal-canvas',{cancelable:true,detail:message.id});
+    if(!window.dispatchEvent(event))return;
+    const dialog=element('dialog','','scout-canvas-review');
+    dialog.ariaLabel='Saved canvas';
+    const header=element('header'),close=element('button');
+    close.ariaLabel='Close canvas';close.append(outlineIcon('close'));close.onclick=()=>dialog.close();
+    header.append(element('strong','Canvas'),element('span','Saved with this reply'),close);
+    const grid=element('div','','canvas-review-grid');
+    grid.dataset.views=panels.length;
+    const clock=panels[0].fall && scoutVisuals.clock(panels[0].fall);
+    const channels=scoutVisuals.link(panels),sessions=scoutCanvas.sessions(panels);
+    const frames=panels.map((p,i)=>{
+      const f=element('iframe');
+      f.title=p.name;f.srcdoc=visualDocument;
+      f.scoutDismiss=()=>dialog.close();
+      f.addEventListener('load',async()=>{
+        const win=f.contentWindow,doc=f.contentDocument;
+        if(!dialog.open || !doc?.querySelector('.pane-head'))return;
+        win.synchronousTheme?.follow(window.synchronousTheme.preference,true);
+        installCallFiles('chat',doc.querySelector('.pane-head'),win);
+        win.scoutToggleFile=()=>expand(grid.hasAttribute('data-focus')?null:f);
+        doc.addEventListener('keydown',escape);
+        try{
+          await win.scoutShowOutput({id:message.id,visual:p,clock,channel:channels[i],sources:message.webCitations,
+            session:{...sessions[i],sources:message.webCitations}},()=>dialog.open);
+          f.title=p.name+' in saved canvas';
+          if(panels.length===1)doc.querySelector('.scout-pane-expand')?.remove();
+        }catch{
+          doc.body.replaceChildren(element('p','This view could not be restored.'));
+        }
+      });
+      return f;
+    });
+    function expand(active){
+      grid.toggleAttribute('data-focus',!!active);
+      for(const frame of frames){
+        frame.hidden=!!active && frame!==active;
+        frame.toggleAttribute('data-file-expanded',frame===active);
+        frame.contentWindow?.scoutFileExpanded?.(frame===active);
+      }
+    }
+    function escape(e){
+      if(e.key!=='Escape'||e.defaultPrevented)return;
+      e.preventDefault();
+      if(grid.hasAttribute('data-focus'))expand(null);
+      else dialog.close();
+    }
+    dialog.addEventListener('keydown',escape);
+    dialog.addEventListener('close',()=>{
+      clock?.stop();
+      for(const f of frames)f.contentWindow?.scoutClearVisual?.();
+      dialog.remove();
+    },{once:true});
+    dialog.append(header,grid);document.body.append(dialog);dialog.showModal();
+    grid.append(...frames);
+  }
   const pages={
     Mail:{view:'Email'},CRM:{view:'CRM',crmKind:'person'},Calendar:{view:'Calendar',calendar:'listWeek'},
     Tasks:{view:'Tasks'},Meetings:{view:'Meetings'},Calls:{view:'CRM',crmKind:'call'},Notes:{view:'Notes'},Messages:{view:'Messages'},
@@ -311,6 +370,12 @@ const scoutLiveViews=(()=>{
         for(const key of displayed)if(visual(key))paint(key,frames.get(key));
       });
     }
+    window.addEventListener('scout:reveal-canvas',event=>{
+      if(!event.detail || suspended || !['Miniplayer','Minimize'].includes(dialog.dataset.view) ||
+         !displayed.some(k=>visuals.get(k)?.messageId===event.detail))return;
+      event.preventDefault();
+      showFileMode('Window');
+    },{signal});
     function present({id,presentation:{panels,sheet},webCitations},ready,layout){
       const native=layout || active.filter(v=>!visual(v));
       const clock=panels[0].fall && scoutVisuals.clock(panels[0].fall);
@@ -795,6 +860,6 @@ const scoutLiveViews=(()=>{
         return plan(text,active,recent,previous);
       }};
   }
-  return {plan,create,names:names.slice(),choices:choices.slice(),identify:word=>destinations.get(word.toLowerCase()),
+  return {plan,create,review,names:names.slice(),choices:choices.slice(),identify:word=>destinations.get(word.toLowerCase()),
     params:name=>choices.includes(name)?{...(pages[name] || extras[name])}:null};
 })();

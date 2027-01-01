@@ -82,6 +82,10 @@ const scoutFilm=(()=>{
         button('Add scene',()=>{if(scenes.length<12){scenes.push({title:'New scene',caption:'',seconds:4});show(scenes.length-1);}}),
         button('Move earlier',()=>{if(i){scenes.splice(i,1);scenes.splice(i-1,0,s);show(i-1);}}),
         button('Remove',()=>{if(scenes.length>1){scenes.splice(i,1);show(Math.min(i,scenes.length-1));}}));
+      tabs.children[1].disabled=scenes.length===12;
+      tabs.children[2].disabled=i===0;
+      tabs.children[3].disabled=scenes.length===1;
+      trim.hidden=bar.children[4].hidden=bar.lastChild.hidden=!s.file;
       head.value=s.title;caption.value=s.caption;trim.value=s.start||0;duration.value=s.seconds;trim.disabled=!s.file;
       paint(s,i,0);
       if(s.file){
@@ -188,8 +192,15 @@ const scoutFilm=(()=>{
     const render=button('Render video',renderMovie,'canvas-cta');
     bar.append(el('span','','Seconds'),duration,button('Choose clip',()=>pick.click()),pick,el('span','','Start'),trim,
       button('Use titles',()=>{delete scenes[active].file;scenes[active].start=0;show(active);}));
-    actions.append(render,save,cancel);editor.append(tabs,head,caption,bar,consent);
-    root.append(frame,player,editor,actions,status);show(active);
+    head.type='text';
+    const field=(name,input)=>{
+      const group=el('div','canvas-scene-field');group.append(el('small','',name),input);return group;
+    };
+    actions.append(render,save,cancel);
+    editor.append(tabs,field('Scene heading',head),field('Subtitle',caption),bar,consent);
+    const stage=el('div','canvas-film-stage'),controls=el('div','canvas-film-controls');
+    stage.append(frame,player);
+    controls.append(editor,actions,status);root.append(stage,controls);show(active);
     host.scoutContext=()=>({scene:active+1,scenes:scenes.length});
     host.scoutCommand=cmd=>{
       const n=Number(/^(?:show|preview|go to) scene (\d+)$/.exec(cmd)?.[1]);

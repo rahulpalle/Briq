@@ -548,6 +548,33 @@ function scoutWorkLabel(start,end) {
   return 'Worked for '+(minutes?minutes+'m ':'')+seconds%60+'s';
 }
 
+function scoutCanvasReceipt(thread,message,panels){
+  const focus=panels.at(-1);
+  const title=focus.title && focus.title!=='Overview'?focus.title:focus.name;
+  const names=[...new Set(panels.map(p=>p.name).filter(n=>n!==title && n!=='Visual'))];
+  const receipt=element('button','','scout-canvas-receipt');
+  receipt.type='button';
+  receipt.ariaLabel='Open canvas · '+title;
+  const icon=element('span','','canvas-receipt-icon'),info=element('span');
+  const glyph={lab:'code',prototype:'sessionWindow',film:'video',app:'layout',map:'globe',
+    matrix:'grid',practice:'doc',evidence:'documentSearch',text:'doc',steps:'doc'};
+  icon.append(outlineIcon(glyph[focus.type] || 'chart'));
+  const caption=panels.length>1?panels.length+' views':'Interactive canvas';
+  info.append(element('b',title),element('small',[caption,...names].join(' · ')));
+  receipt.append(icon,info,outlineIcon('expandPreview'));
+  receipt.onclick=()=>{
+    const current=assistantConversation(thread.id)?.content.find(m=>m.id===message.id);
+    const valid=current?.role==='assistant' && current.visualScope===(assistantProjects.get(thread.id)||'current');
+    const saved=valid && scoutVisuals.restore(current.visualPlan);
+    if(!saved){
+      $('assistant-status').textContent='This canvas is unavailable in the current chat scope.';
+      return;
+    }
+    scoutLiveViews.review(current,saved);
+  };
+  return receipt;
+}
+
 // Combine only generated creation receipts. Keep narrative, errors and citations intact.
 function scoutReplyBody(message) {
   const body=typeof message.text==='string'?message.text:'';
@@ -851,7 +878,8 @@ function syncAssistantConversation() {
       }
       if(role==='assistant' && !message.worklog && !message.activity?.steps?.length && Array.isArray(message.milestones) && message.milestones.length>1)
         entry.append(scoutMilestones(message.milestones));
-      const body=scoutReplyBody(message);
+      const panels=role==='assistant' && message.visualPlan && scoutVisuals.restore(message.visualPlan);
+      const body=panels?scoutVisuals.transcript(scoutReplyBody(message),panels):scoutReplyBody(message);
       const rich=role==='assistant' && scoutInline.rich(body,message.inlineKind);
       const paragraph=element(rich?'div':'p','',rich?'scout-rich-reply':'');
       const sources=[];
@@ -887,6 +915,9 @@ function syncAssistantConversation() {
       const bubble=role==='user'?element('div',null,'scout-user-bubble'):entry;
       if(bubble!==entry)entry.append(bubble);
       bubble.append(paragraph);
+      if(panels && message.visualScope===(assistantProjects.get(thread.id)||'current') &&
+          !(panels.length===1 && panels[0].type==='text' && panels[0].text===body))
+        bubble.append(scoutCanvasReceipt(thread,message,panels));
       if(/^[0-9a-f-]{36}$/.test(message.sharedFileId)){
         const url=new URL(window.workspaceRoute?.hrefFromParams({sharedFile:message.sharedFileId}) || ('/?sharedFile='+encodeURIComponent(message.sharedFileId)), location.origin);
         const link=element('a','Open restricted link','assistant-file-link');link.href=url.href;bubble.append(link);

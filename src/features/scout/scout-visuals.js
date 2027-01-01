@@ -162,7 +162,7 @@ const scoutVisuals=(()=>{
   // Use exact data from the selected tab. Never guess how to impute a
   // missing value, interpret text, aggregate, filter or downsample a sheet.
   function fromSheet(matrix,name,request={kind:'chart'}){
-    const report=(panels,speech)=>({panels,speech,text:speech+'\n\n'+panels.map(describe).join('\n\n')});
+    const report=(panels,speech)=>({panels,speech,text:historyText(panels,speech)});
     const fail=text=>({text,speech:text});
     if(!Array.isArray(matrix) || !Array.isArray(matrix[0]))return;
     const [header,...body]=matrix;
@@ -201,7 +201,7 @@ const scoutVisuals=(()=>{
       return result?report(result,'This linear projection uses all '+rows.length+' observations. I held out the last row separately to check the method.'):problem;
     }
     const speech='Showing '+(columns.length-1===1?columns[1]:(columns.length-1)+' series')+' by '+columns[0]+'.';
-    return {panels:[source,{...source,type:'values',name:'Details'}],speech,text:speech+'\n\n'+describe(source)};
+    return report([source,{...source,type:'values',name:'Details'}],speech);
   }
   function plan(panels){
     if(!Array.isArray(panels) || !panels.length || panels.length>4)return;
@@ -353,6 +353,53 @@ const scoutVisuals=(()=>{
       p.shapes.filter(s=>s[0]==='text').map(s=>s[3]).join(', ');
     return [p.name+' · '+p.title,body,p.note].filter(Boolean).join('\n');
   }
+  function historyText(panels,lead){
+    if(plan(panels))return lead;
+    // An unusually large result may be viewable only in this call. Do not
+    // flood the thread with thousands of rows or promise an unavailable card.
+    return lead+'\n\nThis canvas is too large to save. Keep the call open to use it.';
+  }
+  function takeaway(panels,lead){
+    const first=panels[0];
+    if(lead && !/^(?:here(?: is|['’]s) (?:a|an|the|your) (?:interactive )?(?:example|canvas|preview|visual|dashboard)|shown|done)[.!]?$/i.test(lead))return lead;
+    if(first.fall)return fall({height:first.fall.h,gravity:first.fall.g,time:first.fall.t},'')?.description || lead;
+    const last=panels.at(-1);
+    if(last.type==='lab'){
+      const n=last.tests.length;
+      return 'Edit the code and run '+(n===1?'the test':n===2?'both tests':'all '+n+' tests')+' to check your changes.';
+    }
+    if(last.type==='prototype')return last.pages.length>1?
+      'Switch between '+last.pages[0].label+' and '+last.pages[1].label+' to preview the pages. Select Edit copy to change the text.':
+      last.pages[0].body;
+    const results=last.type==='canvas'?scoutCanvas.totals(last):[];
+    if(results.length){
+      const [a,b]=results;
+      return a.label+' '+a.value+(b?' · '+b.label+' '+b.value:'');
+    }
+    if(first.type==='practice')return 'Try the '+first.cards.length+' practice '+(first.cards.length===1?'question':'questions')+' and review your answers.';
+    if(first.type==='explorer')return 'Choose a CSV to compare its values by group.';
+    if(first.type==='film')return 'Preview the scenes, adjust the timing, and export your video.';
+    if(first.type==='app')return first.initial.text || first.initial.heading;
+    if(first.type==='text')return lead || first.text;
+    return lead || first.title;
+  }
+  // Older replies ended with serialized panels. Recognize the generated
+  // suffix by the saved title AND shape. Leave user prose and math intact.
+  function transcript(body,panels){
+    const first=panels[0];
+    if(first.fall)return body;
+    const marker=first.name+' · '+first.title+'\n';
+    const at=body.startsWith(marker)?0:body.indexOf('\n\n'+marker);
+    if(at<0)return body;
+    const suffix=body.slice(at).trimStart();
+    const rest=suffix.slice(marker.length);
+    const exact=suffix===panels.map(describe).join('\n\n') || suffix===describe(first);
+    const oldCanvas=first.type==='canvas' &&
+      [...first.inputs,...first.outputs,...(first.plot?.curves||[])].some(v=>
+        [v.label+' = ',v.label+' · ',v.label+'(x) = '].some(s=>rest.startsWith(s)));
+    const previousLab=panels.some(p=>p.type==='lab') && suffix.endsWith(' example tests. Run them in the call to check the result.');
+    return exact || oldCanvas || previousLab?takeaway(panels,body.slice(0,at).trim()):body;
+  }
   // Keep markup and wire data out of speech and conversation history. A
   // provider returning regular Markdown still gets a useful readable view.
   function prepare(prompt,answer){
@@ -376,14 +423,17 @@ const scoutVisuals=(()=>{
               }
               return panel(raw);
             });
-            if(panels.every(Boolean))output={panels,description:panels.map(describe).join('\n\n')};
+            if(panels.every(Boolean))output={panels};
           }
         }
       }catch{} // No partial JSON or model markup is shown.
     }
     if(output){
-      const speech=plain || output.description.split('\n')[0];
-      return {...output,speech,text:[plain,output.description].filter(Boolean).join('\n\n')};
+      const lead=takeaway(output.panels,plain);
+      const speech=lead;
+      // Retain a readable fallback when the layout exceeds saved-plan limits.
+      const text=historyText(output.panels,lead);
+      return {...output,speech,text};
     }
     const body=plain || 'I couldn’t draw that view. Please try again with the details you want to see.';
     if(!plain || /^(?:i (?:cannot|can’t|can't|couldn’t|couldn't|need|don’t|don't)|which |could you |what (?:would|do) you )/i.test(plain))return {text:body};
@@ -1234,5 +1284,5 @@ const scoutVisuals=(()=>{
     if(p.note)(host.querySelector('.explanation') || host).append(node('div','visual-note',p.note));
     return cleanup;
   }
-  return {requested,publicResearch,project,slots,prepare,render,clock,plan,restore,link,fromSheet,wholeSheet};
+  return {requested,publicResearch,project,slots,prepare,transcript,render,clock,plan,restore,link,fromSheet,wholeSheet};
 })();

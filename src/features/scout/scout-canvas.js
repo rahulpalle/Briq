@@ -88,6 +88,19 @@ const scoutCanvas=(()=>{
       return p;
     }catch{return;}
   }
+  // The chat receipt and the editor use the same validated expressions.
+  // Never echo program text, hidden answers or whole datasets into chat.
+  function totals(p){
+    const env=Object.fromEntries(p.inputs.map(i=>[i.id,i.value]));
+    return p.outputs.map(o=>{
+      const v=compile(o.expr,Object.keys(env)).at(env);
+      if(o.id)env[o.id]=v;
+      const sign=({USD:'$',EUR:'€',GBP:'£','$':'$','€':'€','£':'£'})[o.unit];
+      const value=typeof sign==='string'? (v<0?'−':'')+sign+fmt(Math.abs(v)):
+        display(v,o.unit)+(o.unit && o.unit!=='%'?' '+o.unit:'');
+      return Number.isFinite(v)?{label:o.label,value}:null;
+    }).filter(Boolean);
+  }
   function describe(p){
     switch(p.type){
       case 'app':return p.initial.heading+' · '+p.initial.text+' · '+p.initial.buttons.join(', ');
@@ -97,14 +110,8 @@ const scoutCanvas=(()=>{
       case 'lab':return p.entry+' · '+p.tests.length+' example tests. Run them in the call to check the result.';
       case 'explorer':return p.columns.join(' · ');
       default:{
-        const values=Object.fromEntries(p.inputs.map(i=>[i.id,i.value]));
-        const lines=p.outputs.map(o=>{
-          const v=compile(o.expr,Object.keys(values)).at(values);
-          if(o.id)values[o.id]=v;
-          return o.label+' · '+display(v,o.unit)+(o.unit && o.unit!=='%'?' '+o.unit:'');
-        });
-        return [...lines,...p.inputs.map(i=>i.label+' · '+(i.options?.[i.value]??fmt(i.value))+(i.unit?' '+i.unit:'')),
-          ...(p.plot?.curves||[]).map(c=>c.label+'(x) = '+c.expr)].join('\n') || 'Interactive drawing';
+        return totals(p).map(t=>t.label+' · '+t.value).join('\n') ||
+          (p.plot?'Interactive graph':p.scene?'Interactive diagram':'Interactive calculator');
       }
     }
   }
@@ -176,11 +183,26 @@ const scoutCanvas=(()=>{
     error.role='status';
     const labels=p.outputs.map(o=>{
       const value=el('strong'),row=el('div');
-      row.append(el('small','',o.label),value,el('small','',o.unit==='%'?'':o.unit));metrics.append(row);return value;
+      row.append(el('small','',o.label),value,el('small','canvas-unit',o.unit==='%'?'':o.unit));metrics.append(row);return value;
     });
     const scene=p.scene?.map(([shape,...args])=>({shape,end:args.pop(),coords:args.map(a=>compile(a,names))}));
     const art=svg('svg',{viewBox:'0 0 640 260',role:'img','aria-label':p.title});
     const plot=el('div','canvas-plot'),legend=el('div','canvas-line canvas-key');
+    const readout=el('div','canvas-readout');
+    readout.hidden=true;
+    // Keep the chart keyboard focusable across repaints. Data comes from
+    // the same compiled expressions as the plotted curves, not a screenshot.
+    plot.tabIndex=0;plot.role='slider';plot.ariaLabel=p.plot?.xLabel || 'Inspect graph';
+    plot.onkeydown=event=>{
+      const n=event.key==='Home'?0:event.key==='End'?160:
+        event.key==='ArrowRight'?Math.min(160,(state.sample??80)+1):
+        event.key==='ArrowLeft'?Math.max(0,(state.sample??80)-1):null;
+      if(n!==null){event.preventDefault();cursor(n);}
+    };
+    plot.onfocus=()=>cursor(state.sample??80);
+    plot.onblur=()=>cursor(null);
+    plot.onpointerleave=()=>cursor(null);
+    let cursor=()=>{};
     if(labels.length)root.append(metrics);
     if(scene)root.append(art);
     if(p.plot)root.append(legend,plot);
@@ -268,34 +290,68 @@ const scoutCanvas=(()=>{
         const {min,max,xLabel}=p.plot;
         const samples=fns.map(fn=>Array.from({length:161},(_,j)=>fn.at({...env,x:min+(max-min)*j/160})));
         const values=samples.flat().filter(Number.isFinite);
-        const graph=svg('svg',{viewBox:'0 0 600 224',role:'img','aria-label':p.title});
+        const width=Math.max(340,plot.clientWidth||600),height=Math.max(140,plot.clientHeight||224);
+        const left=width<400?55:65,span=width-left-31,vertical=height-53;
+        const graph=svg('svg',{viewBox:'0 0 '+width+' '+height,role:'img','aria-label':p.title});
         plot.replaceChildren(graph);
+        cursor=()=>{};
         if(!values.length){legend.replaceChildren();plot.textContent='No defined points in this range.';return;}
         let low=Math.min(...values),high=Math.max(...values);
         if(low===high){low-=1;high+=1;}
         if(!Number.isFinite(high-low)||low===high){plot.textContent='Choose a smaller range.';return;}
-        const label=(x,y,text,anchor='middle')=>graph.append(svg('text',{x,y,fill:'var(--soft)','text-anchor':anchor,'font-size':14},text));
-        for(let i=0;i<=4;i++){
-          const y=14+i*40;
-          graph.append(svg('line',{x1:78,x2:576,y1:y,y2:y,stroke:'var(--border)'}));
-          label(70,y+5,Number((high-(high-low)*i/4).toPrecision(4)),'end');
-          label(78+i*124.5,196,Number((min+(max-min)*i/4).toPrecision(4)));
+        function tick(v){
+          return Number(v.toPrecision(4)).toLocaleString('en-US',{notation:Math.abs(v)>=1e6?'compact':Math.abs(v)<0.001&&v!==0?'scientific':'standard',maximumSignificantDigits:4});
         }
-        label(323,220,xLabel);legend.replaceChildren();
+        const label=(x,y,text,anchor='middle')=>graph.append(svg('text',{x,y,fill:'var(--soft)','text-anchor':anchor,'font-size':12},text));
+        for(let i=0;i<=4;i++){
+          const y=10+i*vertical/4;
+          graph.append(svg('line',{x1:left,x2:left+span,y1:y,y2:y,stroke:'var(--border)'}));
+          label(left-9,y+4,tick(high-(high-low)*i/4),'end');
+          if(i%2===0 || width>430)label(left+i*span/4,height-23,tick(min+(max-min)*i/4));
+        }
+        label(left+span/2,height-3,xLabel.length>42?xLabel.slice(0,41)+'…':xLabel);legend.replaceChildren();
         samples.forEach((samples,i)=>{
           let d='',op='M';
           samples.forEach((v,j)=>{
             if(!Number.isFinite(v)){op='M';return;}
-            d+=op+(78+498*j/160)+' '+(14+160*((high-v)/(high-low))).toFixed(2);op='L';
+            d+=op+(left+span*j/160)+' '+(10+vertical*((high-v)/(high-low))).toFixed(2);op='L';
           });
-          graph.append(svg('path',{d,fill:'none',stroke:tone(i),'stroke-width':2.8,'stroke-linejoin':'round'}));
+          graph.append(svg('path',{d,fill:'none',stroke:tone(i),'stroke-width':2.25,'stroke-linejoin':'round'}));
           const key=el('span','',curves[i].label);key.style.setProperty('--key',tone(i));legend.append(key);
           const derivative=fns[i].derivative(env);
           derivatives[i].note.textContent=derivative?'Derivative · '+derivative:'';
         });
+        const marker=svg('g',{'pointer-events':'none'});
+        graph.append(marker);plot.append(readout);
+        plot.setAttribute('aria-valuemin',min);plot.setAttribute('aria-valuemax',max);
+        cursor=n=>{
+          marker.replaceChildren();readout.hidden=n===null;
+          if(n===null)return;
+          state.sample=n;
+          const x=min+(max-min)*n/160,px=left+span*n/160;
+          const entries=[xLabel+' '+fmt(x)];
+          marker.append(svg('line',{x1:px,x2:px,y1:10,y2:10+vertical,stroke:'var(--soft)','stroke-dasharray':'3 4'}));
+          samples.forEach((v,i)=>{
+            if(!Number.isFinite(v[n]))return;
+            marker.append(svg('circle',{cx:px,cy:10+vertical*(high-v[n])/(high-low),r:4.5,fill:tone(i),stroke:'var(--bg)','stroke-width':2}));
+            entries.push(curves[i].label+' '+fmt(v[n]));
+          });
+          readout.textContent=entries.join('\n');
+          readout.style[n>80?'right':'left']='auto';
+          readout.style[n>80?'left':'right']='4%';
+          plot.setAttribute('aria-valuenow',x);plot.setAttribute('aria-valuetext',entries.join(', '));
+        };
+        graph.onpointermove=graph.onpointerdown=e=>{
+          const m=graph.getScreenCTM();
+          if(m)cursor(Math.min(160,Math.max(0,Math.round(((e.clientX-m.e)/m.a-left)*160/span))));
+        };
+        cursor(state.sample??80);
+        if(plot.ownerDocument.activeElement!==plot)cursor(null);
       }
     }
     model.paint.add(paint);paint();
+    const sizing=p.plot && new ResizeObserver(()=>{if(plot.clientWidth)paint();});
+    sizing?.observe(plot);
     host.scoutContext=()=>({inputs:env,formulas:exprs,results:result,calculation:p.outputs.map(o=>o.expr)});
     host.scoutModel=model;
     host.scoutCommand=cmd=>{
@@ -318,7 +374,7 @@ const scoutCanvas=(()=>{
         return error.textContent;
       };
     };
-    return ()=>{stop();model.paint.delete(paint);};
+    return ()=>{stop();sizing?.disconnect();model.paint.delete(paint);};
   }
 
   // A prototype can move between its own pages. Its links are page indices,
@@ -384,7 +440,11 @@ const scoutCanvas=(()=>{
       feedback.textContent=now.fields.length?'Local preview · Use sample data only':'Local preview';
       const controls=el('div','canvas-line'),tiles=el('div','canvas-tiles');
       for(const [label,value] of now.metrics){
-        const tile=el('article');tile.append(el('small','',label),el('strong','',String(value)));tiles.append(tile);
+        const tile=el('article');
+        if(/^#[a-f0-9]{6}$/i.test(String(value))){
+          const swatch=el('span','canvas-swatch');swatch.style.backgroundColor=value;tile.append(swatch);
+        }
+        tile.append(el('small','',label),el('strong','',String(value)));tiles.append(tile);
       }
       const fields=now.fields.map(label=>{
         const input=el('input');
@@ -425,6 +485,20 @@ const scoutCanvas=(()=>{
   }
   function lab(root,p,host,state,lifetime){
     const editor=el('textarea','canvas-code'),report=el('div','canvas-results');
+    const box=el('div','canvas-source'),toolbar=el('div','canvas-line'),keys=el('small','','⌘ / Ctrl + Enter');
+    const copy=button('Copy',async()=>{
+      try{await navigator.clipboard.writeText(editor.value);copy.textContent='Copied';}
+      catch{editor.focus();editor.select();copy.textContent='Selected';}
+      setTimeout(()=>{copy.textContent='Copy';},1500);
+    });
+    toolbar.append(el('b','','JavaScript'),copy);
+    box.append(toolbar,editor);
+    editor.onkeydown=e=>{
+      if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){
+        e.preventDefault();e.stopPropagation();run.click();
+      }
+    };
+    report.role='status';
     editor.ariaLabel='JavaScript source';editor.maxLength=12000;editor.spellcheck=false;editor.value=state.source??p.source;
     const stop=()=>{state.task?.abort();state.task=null;};
     editor.oninput=()=>{stop();state.source=editor.value;report.replaceChildren();state.passed=null;run.disabled=false;};
@@ -441,7 +515,7 @@ const scoutCanvas=(()=>{
         report.replaceChildren(el('strong','',result.passed+' of '+result.total+' passed'));
         result.results.forEach(({pass,actual,error},i)=>{
           const t=p.tests[i];
-          report.append(el('code','',(pass?'✓ ':'✕ ')+p.entry+'('+JSON.stringify(t.args).slice(1,-1)+') → '+
+          report.append(el('code',pass?'test-pass':'test-fail',(pass?'✓ ':'✕ ')+p.entry+'('+JSON.stringify(t.args).slice(1,-1)+') → '+
             (error||JSON.stringify(actual))+(pass?'':' · Expected '+JSON.stringify(t.expected))));
         });
       }catch(e){if(!task.signal.aborted)report.textContent=e.message;}
@@ -449,40 +523,54 @@ const scoutCanvas=(()=>{
     },'canvas-cta');
     const actions=el('div','canvas-line');
     actions.append(run,button('Reset',()=>{editor.value=p.source;editor.oninput();}),el('small','','Isolated JavaScript · '+p.tests.length+' examples'));
-    root.append(editor,actions,report);
+    actions.append(keys);root.append(box,actions,report);
     host.scoutContext=()=>({entry:p.entry,passed:state.passed,total:p.tests.length});
     host.scoutCommand=cmd=>{if(/^(?:run|rerun) (?:the |these )?(?:code tests|tests|example tests)$/.test(cmd))return ()=>{run.click();return '';};};
   }
   function explorer(root,p,host,state){
     const pick=el('input'),status=el('small'),tools=el('div','canvas-line'),chart=el('div','canvas-bars');
     pick.type='file';pick.accept='.csv,text/csv';pick.hidden=true;pick.ariaLabel='Local CSV';
+    tools.classList.add('canvas-filter-bar');
     const methods=['Count','Sum','Average','Min','Max'];
     let group,measure,operation,reader,rows=[];
     const filter=el('input');filter.type='search';filter.placeholder='Filter groups';filter.ariaLabel='Filter groups';
+    let page=0;
     function plot(){
       const shown=rows.filter(r=>r[0].toLowerCase().includes(filter.value.toLowerCase()));
       const max=shown.reduce((m,r)=>Math.max(m,Math.abs(r[1]||0)),0)||1;
       chart.replaceChildren();
-      for(const [label,v] of shown.slice(0,100)){
+      if(!shown.length)chart.append(el('small','','No matching groups. Try another filter.'));
+      if(page*100>=shown.length)page=0;
+      const signed=shown.some(r=>r[1]<0);
+      for(const [label,v] of shown.slice(page*100,page*100+100)){
         const row=el('div','canvas-line'),bar=el('div','canvas-bar');
-        bar.style.setProperty('--w',100*Math.abs(v||0)/max+'%');
+        const width=(signed?50:100)*Math.abs(v||0)/max;
+        bar.style.setProperty('--w',width+'%');
+        bar.style.setProperty('--offset',(signed?50-(v<0?width:0):0)+'%');
+        if(v<0)bar.classList.add('negative');
         row.append(el('span','',label||'(blank)'),bar,el('strong','',fmt(v)));chart.append(row);
       }
-      if(shown.length>100)chart.append(el('small','','Showing 100 of '+shown.length+' groups. Filter to narrow the results.'));
+      if(shown.length>100){
+        const pages=el('nav','canvas-line'),prev=button('Previous',()=>{page--;plot();}),next=button('Next',()=>{page++;plot();});
+        prev.disabled=!page;next.disabled=(page+1)*100>=shown.length;
+        pages.append(prev,el('small','',(page*100+1)+'–'+Math.min(shown.length,(page+1)*100)+' of '+shown.length),next);
+        chart.prepend(pages);
+      }
     }
-    filter.oninput=plot;
+    filter.oninput=()=>{page=0;plot();};
     const exportData=button('Download CSV',()=>{
       const escape=s=>typeof s==='number'?String(s):'"'+String(s??'').replace(/^\s*[=+\-@]/,"'$&").replaceAll('"','""')+'"';
       if(state.matrix)download(new Blob([state.matrix.map(r=>r.map(escape).join(',')).join('\r\n')],{type:'text/csv'}),'summary.csv');
     });
     async function read(file,header=false){
       reader?.abort();const task=reader=new AbortController();
+      page=0;
       status.textContent='Reading locally…';exportData.disabled=true;chart.replaceChildren();rows=[];state.matrix=null;
       const limit=64*1024*1024;
       try{
         if(file.size>limit)throw Error('Choose a CSV up to 64 MiB.');
         if(header){
-          tools.replaceChildren();
+          tools.replaceChildren();filter.value='';filter.hidden=true;
           const cols=await readGroupedCSV(file,null,task.signal,limit);
           task.signal.throwIfAborted();state.columns=cols;state.file=file;
           state.options=[0,Math.min(1,cols.length-1),0];populate();
@@ -500,13 +588,19 @@ const scoutCanvas=(()=>{
       const cols=state.columns;
       group=menu('Group by',cols,state.options[0],change);measure=menu('Measure',cols,state.options[1],change);
       operation=menu('Calculate',methods,state.options[2],change);
-      tools.replaceChildren(group,operation,measure);
+      measure.disabled=methods[operation.value]==='Count';
+      operation.addEventListener('change',()=>{measure.disabled=methods[operation.value]==='Count';});
+      filter.hidden=false;
+      tools.replaceChildren(...[group,operation,measure].map(control=>{
+        const label=el('label');label.append(el('small','',control.ariaLabel),control);return label;
+      }),filter);
     }
     const top=el('div','canvas-line');
     top.append(button('Choose CSV',()=>pick.click(),'canvas-cta'),pick,exportData);
     pick.onchange=()=>{if(pick.files[0])read(pick.files[0],true);};
     status.textContent='Group and compare a local CSV up to 64 MiB. The file stays on this device.';
-    exportData.disabled=true;root.append(top,status,tools,filter,chart);
+    filter.hidden=true;
+    exportData.disabled=true;root.append(top,status,tools,chart);
     if(state.file){populate();read(state.file);}
     host.scoutCancel=()=>reader?.abort();
   }
@@ -534,5 +628,5 @@ const scoutCanvas=(()=>{
       return {type:'canvas',name:'Canvas',title:'Explore a function',inputs:[{id:'a',label:'Scale',min:-5,max:5,step:.1,value:1}],
         plot:{xLabel:'x',min:-5,max:5,curves:[{label:'f',expr:'a*x^2'}]}};
   }
-  return {types,requested,local,panel,describe,render,sessions};
+  return {types,requested,local,panel,describe,totals,render,sessions};
 })();

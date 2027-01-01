@@ -79,3 +79,23 @@ for(let count=1;count<=4;count++)for(let k=0;k<surfaces.length**count;k++){
   combos++;
 }
 console.log('PASS',combos,'ordered combinations of all seven new panel types at 1–4 panes, state initialization, links, persistence and restore');
+
+// An older call saved every expression as assistant text, in addition to the plan.
+{
+  const spec={type:'canvas',name:'Revenue',title:'Workshop',inputs:[{id:'qty',label:'Tickets',min:0,max:300,value:140}],
+    outputs:[{label:'Sales',expr:'qty*35',unit:'USD'},{label:'Remaining',expr:'qty*27-1200',unit:'USD'}]};
+  const lead='Ticket sales cover the costs.';
+  const result=v.prepare('Show a calculator',lead+'\n\n\x60\x60\x60scout-views\n'+JSON.stringify([spec])+'\n\x60\x60\x60');
+  const saved=v.restore(v.plan(result.panels));
+  const legacy='\n\nRevenue · Workshop\nTickets = 140\nSales = qty*35\nRemaining = qty*27-1200';
+  assert.equal(result.text,lead);
+  assert.equal(v.transcript(lead+legacy,saved),lead);
+  assert.equal(v.transcript('Here is an interactive example.'+legacy,saved),'Sales $4,900 · Remaining $2,580');
+  assert.equal(v.transcript(lead+'\n\nThe formula is qty*35.',saved),lead+'\n\nThe formula is qty*35.');
+  assert.equal(saved[0].outputs[0].expr,'qty*35');
+  const matrix=v.prepare('Show my data',JSON.stringify([{type:'matrix',name:'Data',title:'Records',headings:['X','Y'],
+    rows:Array.from({length:100},(_,i)=>[i,i+5])}]));
+  assert(matrix.text.length<100);
+  assert.equal(v.restore(v.plan(matrix.panels))[0].rows.length,100);
+  console.log('PASS concise replies, legacy formula cleanup, preserved explanations and complete saved rows');
+}
