@@ -651,6 +651,7 @@ main:has(>#workspace-content:not([hidden]) .comm-connected-mail .comm-mail-surfa
 .mail-address-line strong{flex:none;max-width:48%}
 .mail-address-line .mail-address-trigger{min-width:0}
 .mail-address-header strong{color:var(--text);font-weight:600}
+.comm-reader-actions .mail-address-line>strong{color:var(--muted)}
 .mail-address-header .mail-address-trigger{display:inline-flex;align-items:center;gap:5px;padding:0;border-radius:999px;background:transparent;border:0;color:inherit;font:inherit;text-align:left}
 .mail-address-trigger:hover{color:var(--text)}
 .mail-address-trigger svg{width:14px;height:14px;flex:none}

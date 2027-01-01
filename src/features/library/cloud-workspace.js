@@ -1983,6 +1983,8 @@ function styleMailDocument(doc,reader) {
     const changes=[];
     images=new WeakSet();
     const branded=new WeakSet();
+    const blue=([r,g,b,a=1])=>a>0 && b-r>16 && b>g && g>=r;
+    const ink=night?'#ededed':'#242424';
     for(const node of doc.querySelectorAll('html,body,body *')){
       const style=doc.defaultView.getComputedStyle(node);
       const bg=style.backgroundColor.match(/[\d.]+/g)?.map(Number);
@@ -1996,15 +1998,26 @@ function styleMailDocument(doc,reader) {
       const paper=canvas && layout && neutral && (light || (night && Math.max(...bg.slice(0,3))<=80));
       if(canvas && node.matches('html,body'))changes.push([node,'padding','0'],[node,'margin','0']);
       if(paper)changes.push([node,'background-color',canvas]);
-      if(!night)continue;
       // Preserve sender text and logos on colored backgrounds that stay intact,
       // including pale panels and their transparent descendants.
-      const preserveColor=light ? canvas && !neutral : Math.max(...bg.slice(0,3))>80;
+      const preserveColor=night ? (light ? canvas && !neutral : Math.max(...bg.slice(0,3))>80) : !paper;
       if(opaque ? preserveColor : branded.has(node.parentElement)){
         if(opaque)changes.push([node,'color',style.color]);
         branded.add(node);
         continue;
       }
+      // Neutralize blue text and linked button outlines only on the reader canvas.
+      if(reader && blue(fg))changes.push([node,'color',ink]);
+      if(reader && node.matches('a')){
+        for(const edge of ['top','right','bottom','left']){
+          const prop='border-'+edge+'-color';
+          if(style.getPropertyValue('border-'+edge+'-style')!=='none' &&
+             blue(style.getPropertyValue(prop).match(/[\d.]+/g)?.map(Number) || [])){
+            changes.push([node,prop,night?'#555':'#aaa']);
+          }
+        }
+      }
+      if(!night)continue;
       // Drop decorative frames without moving the content or hiding
       // one-sided dividers, linked buttons and keyboard focus indicators.
       const container=node.matches('div,section,article,main,header,footer,center,table,td,th,img');
@@ -2021,7 +2034,7 @@ function styleMailDocument(doc,reader) {
         changes.push([node,'background-color',wrapper || Math.min(...bg.slice(0,3))>=247?'#191919':'#2b2b2b']);
       }
       if((fg[3]??1)>0 && fg[0]*.213+fg[1]*.715+fg[2]*.072<128)
-        changes.push([node,'color',node.closest('a')?'#91bdff':'#ededed']);
+        changes.push([node,'color',!reader && node.closest('a')?'#91bdff':ink]);
       if(node.localName==='img')images.add(node);
     }
     for(const change of changes)set(...change);

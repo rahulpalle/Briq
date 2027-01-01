@@ -11,7 +11,7 @@ async function verify(browser,base,colorScheme){
   const provider=colorScheme==='dark'?'gmail':'outlook';
   const connectionId='test_mail_account_123';
   const message={id:'sample1',subject:'Product roadmap review',from:'Alex <alex@example.test>',to:'me@example.test',
-    html:true,body:'<img alt="Logo" src="https://images.example.test/missing" srcset="//images.example.test/logo 2x"><img src="https://images.example.test/pixel" width="1" height="1"><table width="100%" bgcolor="#eeeeee"><tr><td background="https://images.example.test/background"><div style="background:#0044aa url(https://images.example.test/hero);color:white">Product roadmap</div>Can we review the updated roadmap on Friday?</td></tr></table>',date:new Date().toISOString(),unread:false,starred:false};
+    html:true,body:'<img alt="Logo" src="https://images.example.test/missing" srcset="//images.example.test/logo 2x"><img src="https://images.example.test/pixel" width="1" height="1"><table width="100%" bgcolor="#eeeeee"><tr><td background="https://images.example.test/background"><div style="background:#0044aa url(https://images.example.test/hero);color:white">Product roadmap</div>Can we review the updated roadmap on Friday?<a href="https://example.test/terms" style="color:#233848;border:1px solid #233848"><strong>Terms</strong></a></td></tr></table>',date:new Date().toISOString(),unread:false,starred:false};
   // A banner must not wait for slow product images lower in the email.
   message.body+=Array.from({length:6},(_,i)=>'<img src="https://images.example.test/slow'+i+'">').join('');
   message.body+='<p style="height:1600px">Meeting agenda</p><p>End of message</p>';
@@ -118,6 +118,15 @@ async function verify(browser,base,colorScheme){
   });
   for(const mode of [colorScheme==='dark'?'light':'dark',colorScheme]){
     await setTheme(mode);
+    const names=await page.locator('.comm-reader-actions .mail-address-line > :is(strong,.mail-address-trigger)').evaluateAll(
+      els=>els.map(el=>getComputedStyle(el).color));
+    assert.equal(names.length,2);
+    assert.equal(names[0],names[1]);
+    const terms=frame.locator('a[href="https://example.test/terms"]');
+    assert.equal(await terms.locator('strong').evaluate(el=>getComputedStyle(el).color),
+      mode==='dark'?'rgb(237, 237, 237)':'rgb(36, 36, 36)');
+    assert.equal(await terms.evaluate(el=>getComputedStyle(el).borderTopColor),
+      mode==='dark'?'rgb(85, 85, 85)':'rgb(170, 170, 170)');
     for(const tag of ['td','div']){
       assert.ok(await frame.locator(tag).evaluate(el=>getComputedStyle(el).backgroundImage.includes('data:image/png')));
     }
