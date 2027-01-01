@@ -88,6 +88,8 @@ export function roomIntent(text) {
     return {kind:'chat',prompt:''};
   if((match=/^(?:privately[,: ]+|in (?:my )?(?:workspace|private chat)[,: ]+|(?:ask|use|open) (?:private )?scout(?: chat)?[,: ]+)(.+)$/is.exec(original)))
     return {kind:'chat',prompt:match[1]};
+  if(/^(?:compare (?:two frames (?:of|from) |changes (?:on|in) )?|(?:show|tell) me what (?:changes|changed) (?:on|in) |what (?:changes|changed) (?:on|in) )(?:my |the |this )?(?:shared )?(?:screen|tab|window|camera(?: feed)?|video)(?: (?:over|in) (?:the next )?(?:two|2) seconds)?$/i.test(q))
+    return {kind:'vision',prompt:q,camera:/\b(?:camera|video)\b/i.test(q),compare:true};
   if(/^(?:analy[sz]e|describe|explain|read|look at|review|inspect|summari[sz]e) (?:what(?:'s| is) on )?(?:my |the |this )?(?:shared )?(?:screen|window|tab|slide|camera|video|camera feed)(?:[ ,].*)?$|^what (?:can you see|is (?:shown |visible )?on (?:the |my )(?:shared )?screen)$/i.test(q))
     return {kind:'vision',prompt:q,camera:/\b(?:camera|video)\b/i.test(q)};
   if((match=/^(start|stop|pause|resume) (?:the )?(recording|transcription|transcript|recording the meeting)$/i.exec(q)))

@@ -7,8 +7,9 @@ const guidance={
   syntax:'Check syntax and include the complete code block.',
   json:'Return one valid JSON value without a fence, preamble or trailing text.',
   arithmetic:'Recompute using the original numbers, including signs and decimals. Lead with the numeric result.',
+  measurement:'Reconcile dated amounts against the sources. Verify units and magnitude, and keep the same reporting date. If sources conflict, say so.',
   source:'Use the exact document name and ensure each quotation is present verbatim.',
-  tests:'Trace each supplied example against the implementation. Return the complete corrected JavaScript in fenced js blocks.'
+  tests:'Trace each supplied example against the implementation. Return the complete JavaScript in fenced js blocks. For modules use js followed by the filename in each fence, named exports and relative named imports on their own lines. No dynamic imports or external packages.'
 };
 // Bounded, ephemeral feedback. No text, numbers, prompts or model output are
 // stored. Only a successful recheck of the same invariant can promote a hint.
@@ -70,19 +71,38 @@ function normalizeSources(context){
 
 // Compare only explicit, same-date measurements with the same metric and
 // unit. A URL alone never proves the truth of a claim or its publication date.
-export function evidenceReport(rows){
+const months='january february march april may june july august september october november december'.split(' ');
+function dated(line){
+  const iso=line.match(/\b((?:19|20)\d\d-\d{2}-\d{2})\b/);
+  const named=!iso&&line.match(/\b(?:([a-z]{3,9}) (\d{1,2}),? |(\d{1,2}) ([a-z]{3,9}) )((?:19|20)\d\d)\b/i);
+  if(!iso&&!named)return;
+  let date=iso?.[1];
+  if(named){
+    const month=(named[1]||named[4]).toLowerCase();
+    const index=months.findIndex(m=>m===month||m.slice(0,3)===month);
+    if(index<0)return;
+    date=[named[5],String(index+1).padStart(2,'0'),(named[2]||named[3]).padStart(2,'0')].join('-');
+  }
+  if(!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)return;
+  return {date,normalized:line.replace((iso||named)[0],date)};
+}
+export function evidenceReport(rows,onMeasurement){
   const readings=new Map(),dates=new Set(),sources=new Set();
   let conflict=false,agreement=false;
   for(const {name,text} of rows.slice(0,40)){
     sources.add(name);
     for(const line of text.slice(0,60000).split('\n')){
-      const date=line.match(/\b(20\d\d-\d\d-\d\d)\b/)?.[1];
-      if(!date||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)continue;
+      const stamp=dated(line);
+      if(!stamp)continue;
+      const {date,normalized}=stamp;
       dates.add(date);
-      const entry=line.trim().match(/^(20\d\d-\d\d-\d\d)[:, ]+\s*([\w][\w -]{0,60}?)\s*[:=]\s*([$€£]?)\s*(-?\d{1,16}(?:\.\d{1,10})?)\s*(%|[a-z]{1,15})?\.?$/i);
+      const entry=normalized.trim().match(/^((?:19|20)\d\d-\d\d-\d\d)[:, ]+\s*([\w][\w -]{0,60}?)\s*[:=]\s*([$€£]?)\s*(-?(?:\d{1,3}(?:,\d{3}){1,5}|\d{1,16})(?:\.\d{1,10})?)\s*(?:(thousand|million|billion)\b)?\s*(%|[a-z]{1,15})?\.?$/i);
       if(!entry)continue;
-      const key=[date,entry[2].trim().toLowerCase(),entry[3],entry[5]||''].join('|');
-      const prev=readings.get(key),value=fixed(entry[4]);
+      const key=[date,entry[2].trim().replace(/\s+/g,' ').toLowerCase(),entry[3],entry[6]||''].join('|');
+      const multiplier={thousand:1000n,million:1000000n,billion:1000000000n}[entry[5]?.toLowerCase()]||1n;
+      const value=fixed(entry[4].replaceAll(',',''))*multiplier;
+      onMeasurement?.(key,value,name);
+      const prev=readings.get(key);
       if(prev&&prev.name!==name){
         if(prev.value!==value)conflict=true;
         else agreement=true;
@@ -90,6 +110,27 @@ export function evidenceReport(rows){
     }
   }
   return {sources:sources.size,dates:[...dates].sort(),agreement,conflict};
+}
+
+// A dated claim can be compared only with the identical observation in
+// two separate sources. Ambiguous or disputed values never become a key.
+function reconcileFigures(sources,answer){
+  if(sources.length<2||!/\d{4}/.test(answer)||answer.includes('\x60\x60\x60'))return;
+  const expected=new Map();
+  evidenceReport(sources.map(row=>({name:row.domain||row.name,text:row.text})),(key,value,name)=>{
+    let observation=expected.get(key);
+    if(!observation)expected.set(key,observation={value,origins:new Set(),conflict:false});
+    if(value!==observation.value)observation.conflict=true;
+    observation.origins.add(name);
+  });
+  let matches=0,mismatch=false;
+  evidenceReport([{name:'draft',text:answer}],(key,value)=>{
+    const observation=expected.get(key);
+    if(!observation||observation.conflict||observation.origins.size<2)return;
+    if(observation.value===value)matches++;
+    else mismatch=true;
+  });
+  if(mismatch||matches)return {mismatch,matches};
 }
 
 // Reuse only pages actually read by the guarded provider tool. A search
@@ -134,6 +175,10 @@ export function planChecks(prompt,context){
   const sources=normalizeSources(context);
   const report=sources.length>1?evidenceReport(sources):undefined;
   const reasoning=[];
+  const task=utilities.taskKind(prompt);
+  if(task==='knowledge'){
+    reasoning.push('Check the exact entity, place, date and role requested. Separate the original work from its publication, translation or later attribution. Prefer a primary source when available. If you cannot substantiate a specific detail, identify the uncertainty rather than inventing a name, citation or date.');
+  }
   if(/\b(?:some|at least one)\b/i.test(prompt)&&/\b(?:imply|follow|conclude|must|necessarily)\b/i.test(prompt)){
     reasoning.push('Test whether the conclusion must hold. A claim about some members cannot establish a claim about all members. Check for a counterexample involving an additional person outside the original group. Do not reverse a one-way implication.');
   }
@@ -142,8 +187,9 @@ export function planChecks(prompt,context){
   }
   const hint=[...reasoning,json&&guidance.json,spec&&/\b(?:js|javascript)\b/i.test(prompt)&&guidance.tests,
     report?.conflict&&'Supplied sources include conflicting same-date figures. Disclose the discrepancy and cite both sources. Do not pick a number without evidence.',
-    utilities.taskKind(prompt)==='research'&&'Compare independent sources when available, separate publication and event dates, flag disagreements and state what is unconfirmed.'].filter(Boolean).join(' ');
-  return {expected,json,spec,sources,report,hint,quantity,reasoning};
+    task==='research'&&'Compare independent sources when available, separate publication and event dates, flag disagreements and state what is unconfirmed.'].filter(Boolean).join(' ');
+  const compareAmounts=!/\b(?:suppose|estimate|projected|hypothetical|scenario|forecast|assume|sample|example|simulate|what if|adjusted|increase|decrease|change to|replace)\b/i.test(prompt);
+  return {expected,json,spec,sources,report,hint,quantity,reasoning,compareAmounts};
 }
 
 export async function checkedResult(prompt,plan,activity,signal){
@@ -184,10 +230,16 @@ export async function verifyAnswer(text,plan,{activity=()=>{},signal}={}){
     start('Checking source references');
     success('source','Matched named references to supplied text');
   }
+  const claims=plan.compareAmounts&&reconcileFigures(sources,text);
+  if(claims){
+    start('Checking figures against the sources');
+    if(claims.mismatch)return failure('measurement',guidance.measurement,'A figure conflicts with the supplied evidence');
+    success('measurement','Matched '+claims.matches+' dated figure'+(claims.matches===1?'':'s')+' to multiple sources');
+  }
   if(report?.conflict){
     start('Comparing dated figures');
     emit('Sources disagree on a same-date figure',true);
-  }else if(report?.agreement){
+  }else if(report?.agreement&&!claims){
     start('Comparing dated figures');
     emit('Found matching same-date figures');
   }

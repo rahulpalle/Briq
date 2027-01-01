@@ -17,6 +17,7 @@
     "test:scout": "node --test tests/scout-verification.mjs tests/scout-quality.cjs tests/scout-integrity.cjs tests/scout-specialists.mjs tests/scout-providers.mjs tests/scout-jobs.mjs && node tests/scout-intelligence.cjs && node tests/scout-phases.cjs && node tests/scout-boardroom.cjs",
     "test:scout:agent": "node tests/scout-agent-work.cjs && node tests/scout-steering.cjs && node tests/scout-drafts.cjs && node tests/scout-message-files.cjs && node tests/scout-attachments.cjs && node tests/scout-inline.cjs && node tests/scout-outputs.cjs && node tests/scout-changes.cjs",
     "check:scout:live": "node tests/scout-live-parity.mjs",
+    "test:scout:frames": "SCOUT_FRAMES=1 node tests/meeting-scout-stage.cjs",
     "test:scout:timeline": "node tests/scout-timeline.cjs && WEB_RESEARCH=1 node tests/meeting-scout-stage.cjs",
     "test:scout:parity": "node tests/scout-split.cjs && node tests/scout-parity.cjs && node tests/scout-connected-apps.cjs && node tests/scout-connected-apps.cjs --voice",
     "test:scout:voice": "node tests/scout-control-benchmark.cjs --conversation && node tests/scout-voice.mjs && node tests/scout-voice-chat.cjs && node tests/scout-voice-conversation.cjs",

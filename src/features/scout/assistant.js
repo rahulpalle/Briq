@@ -1313,7 +1313,9 @@ function scoutCheckProgress(request,{kind,label,failed}){
 async function scoutReasonLocally(prompt,signal,history=[],request){
   // Only replay a read-only local completion when a successful response
   // carried no usable payload. Never resend the surrounding workspace turn.
-  const body=JSON.stringify({prompt,history,...(request?{liveActivity:true}:{})});
+  const notes=request?scoutApplicableMemories(request.project,prompt,chatAgent(request.thread.id)?.id)
+    .filter(item=>item.kind==='correction').slice(0,3).map(item=>item.text):[];
+  const body=JSON.stringify({prompt,history,...(request?{liveActivity:true}:{}),...(notes.length?{corrections:notes}:{})});
   const started=performance.now();
   for(let attempt=0;attempt<2;attempt++){
     signal?.throwIfAborted();
@@ -2049,7 +2051,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   };
   const recordStep=(action,value,saved=false)=>{
     request.submission?.voice?.live?.step(action,value);
-    if(request.run && action!=='Plan' && !value?.error)request.run.evidence=true;
+    if(request.run && action!=='Plan' && action!=='Unverified plan' && !value?.error)request.run.evidence=true;
     if(action==='Completed workspace actions')milestone('Saved workspace changes');
     if(action==='Completed edit')milestone('Saved the edit');
     if(action==='Mailbox page')milestone('Checked mail');
@@ -2733,6 +2735,14 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         rejected.add(missing.name);
         recordStep(missing.name,{detail:missing.detail,check:'Perform only the requested action with the appropriate review or explain the blocker. Never repeat a completed action.'});
         continue;
+      }
+      if(request.run&&result.text&&!selection){
+        const review=scoutRuns.reconcile(request,result.text,Boolean(completed.length||applied.size||hasDeliveryReceipt));
+        if(review?.resume){
+          recordStep('Unverified plan',{remaining:review.remaining,check:'The plan has no confirmed results. Continue the next permitted step once or state the blocker. Respect all approvals. Never repeat any completed action.'});
+          continue;
+        }
+        if(review?.text)result.text=review.text;
       }
       // A chat answer alone cannot satisfy an explicit file + inline request.
       // Give a missed write one chance only before any action has run.
@@ -3591,7 +3601,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   const previous=priorMessages.at(-1);
   const prior=previous?.role==='assistant' && !previous.retryable && previous.replyTo &&
     priorMessages.findLast(m=>m.role==='user' && m.id===previous.replyTo && m.scopeId===selectedScope)?.text;
-  const {model,fallbackModel,reasoningEffort}=assistantRoute(fullPrompt,{attachmentCount:attached.length,prior});
+  const {model,fallbackModel,reasoningEffort}=assistantRoute(fullPrompt,{attachmentCount:attached.length,prior,hasVisual:attached.some(item=>item.image)});
   const skills=chatSkills(assistantThreadId);
   const agent=chatAgent(assistantThreadId);
   const guided=Boolean(agent || skills.length);
@@ -4497,9 +4507,16 @@ async function prepareScoutMeetingTurn({prompt,context,image}){
   field.value=prompt;
   field.dispatchEvent(new Event('input',{bubbles:true}));
   if(image){
-    const file=new File([image],'Meeting snapshot.jpg',{type:'image/jpeg'});
-    await attachScoutUploads([file]);
-    if(!assistantAttachments.get('upload:'+file.name)?.image)throw Error('The snapshot could not be attached. Try a smaller view.');
+    const frames=Array.isArray(image)?image:[image];
+    if(!frames.length||frames.length>2)throw Error('Choose one or two snapshots.');
+    const files=frames.map((blob,i)=>new File([blob],frames.length===1?'Meeting snapshot.jpg':'Meeting snapshot '+(i+1)+'.jpg',{type:'image/jpeg'}));
+    const target=assistantAttachments;
+    await attachScoutUploads(files);
+    if(files.some(file=>!target.get('upload:'+file.name)?.image)){
+      for(const file of files)target.delete('upload:'+file.name);
+      if(target===assistantAttachments)refreshAssistantContext();
+      throw Error('The snapshots could not be attached. Try a smaller view.');
+    }
   }
   field.focus({preventScroll:true});
 }

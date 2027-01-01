@@ -65,6 +65,21 @@ const scoutRuns=(()=>{
     const seconds=Math.max(1,Math.round(ms/1000));
     return (seconds>=60?Math.floor(seconds/60)+'m ':'')+seconds%60+'s';
   }
+  // A bare completion message cannot stand in for evidence. Never request
+  // another tool round after a possible write, a delivery or a partial run.
+  function reconcile(request,text,hasReceipts){
+    const run=request.run;
+    if(!run||run.review||run.paused||request.signal?.aborted||!run.plan.remaining.length||
+        !/^(?:done|all (?:set|done)|(?:all )?(?:steps|tasks|work) (?:are |is )?(?:complete|completed|done)|completed(?: successfully)?)[.! ]*$/i.test(text.trim()))return;
+    const canResume=!run.checkedCompletion&&!hasReceipts&&!request.applied&&!request.externalAttempt&&
+      !request.checkpoint&&!request.outputs?.length&&!run.done.length&&!run.evidence;
+    if(canResume){
+      run.checkedCompletion=true;
+      return {resume:true,remaining:run.plan.remaining.slice()};
+    }
+    if(run.evidence&&run.plan.remaining.length===1&&hasReceipts)return;
+    return {text:'I could not verify completion of these steps.\n\n'+run.plan.remaining.map(step=>'• '+step).join('\n')};
+  }
   function summary(request,finalWrite){
     const run=request?.run;
     if(!run || run.review)return;
@@ -208,5 +223,5 @@ const scoutRuns=(()=>{
     if(follow || previous!==card)history.scrollTop=history.scrollHeight;
     return true;
   }
-  return {update,checkpoint,render,summary,duration,recover};
+  return {update,checkpoint,render,summary,duration,recover,reconcile};
 })();

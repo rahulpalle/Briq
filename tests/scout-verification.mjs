@@ -192,3 +192,102 @@ test('a meeting can return a bare identifier with transcript evidence and prior 
     signal:AbortSignal.timeout(2500)});
   assert.equal(answer,'008');
 });
+
+test('Auto routes specific factual and visual requests through higher reasoning effort',()=>{
+  assert.equal(tools.turnRoute('Who originally published this paper?').task,'knowledge');
+  assert.equal(tools.turnRoute('Who invented the phonograph?').reasoningEffort,'high');
+  assert.equal(tools.turnRoute('What changed?',2,null,true).task,'visual');
+  assert.equal(tools.turnRoute('What changed?',2,null,true).reasoningEffort,'high');
+  assert.equal(tools.turnRoute('hello').reasoningEffort,'low');
+  assert.match(planChecks('Which scientist investigated this?').hint,/primary source/);
+});
+test('measurements compare unambiguous dates and magnitude while refusing ambiguous dates',()=>{
+  const compare=text=>evidenceReport([{name:'x',text:'2026-01-03 Revenue: $1,500,000'},{name:'y',text}]);
+  assert(compare('January 3, 2026 Revenue: $1.5 million').agreement);
+  assert(compare('3 Jan 2026 Revenue: $1.6 million').conflict);
+  assert(!compare('03/01/2026 Revenue: $1.6 million').conflict);
+  assert(!compare('February 30, 2026 Revenue: $1.6 million').conflict);
+  assert(!compare('2026-01-03 Revenue: €1.6 million').conflict);
+});
+test('sandbox links named in-memory scripts, rejects missing modules, cycles and untested claims',async()=>{
+  const plan=planChecks('Write JavaScript\ncharge(3) => 12\ncharge(5) => 20');
+  const file=(name,code)=>'\x60\x60\x60js '+name+'.js\n'+code+'\n\x60\x60\x60\n';
+  const main=file('main',"import { cost as unit } from './item.js';\nexport function charge(n){return n*unit;}");
+  const helper=file('item','export const cost = 4;');
+  assert((await verifyAnswer(main+helper,plan)).passed.includes('tests'));
+  assert.equal((await verifyAnswer(main+file('item','export const cost = 8;'),plan)).code,'tests');
+  assert((await verifyAnswer(main,plan)).unavailable);
+  assert((await verifyAnswer(main+file('item',"import {charge} from './main.js';\nexport const cost=4;"),plan)).unavailable);
+  assert((await verifyAnswer(main.replace('./item.js','node:fs'),plan)).unavailable);
+  assert((await verifyAnswer(main+helper+helper,plan)).unavailable);
+});
+test('an unsubstantiated completion can resume only once, with no write evidence',async()=>{
+  const {readFileSync}=await import('node:fs'),vm=await import('node:vm');
+  const runs=vm.runInNewContext(readFileSync('src/features/scout/scout-runs.js','utf8')+'\n;scoutRuns');
+  const request=()=>({run:{done:[],plan:{remaining:['Read files','Calculate totals','Explain changes']}}});
+  const r=request();
+  assert(runs.reconcile(r,'Done!',false).resume);
+  assert.match(runs.reconcile(r,'All set.',false).text,/Calculate totals/);
+  for(const state of [{applied:true},{externalAttempt:true},{checkpoint:{}},{outputs:[{}]}])
+    assert(!runs.reconcile({...request(),...state},'All done!',false).resume);
+  assert(!runs.reconcile(request(),'Done.',true).resume);
+  assert.equal(runs.reconcile(request(),'Which file should I use?',false),undefined);
+});
+
+test('dated claims require independent readings, repair wrong scales and skip forecasts',async()=>{
+  const context=JSON.stringify({sources:[
+    {name:'Ledger',text:'2026-01-03 Revenue: $1,500,000'},
+    {name:'Audit',text:'3 Jan 2026 Revenue: $1.5 million'}
+  ]});
+  const wrong='2026-01-03 Revenue: $1,500',correct='2026-01-03 Revenue: $1,500,000';
+  const plan=planChecks('Compare the actual revenue figures.',context);
+  assert.equal((await verifyAnswer(wrong,plan)).code,'measurement');
+  assert((await verifyAnswer(correct,plan)).passed.includes('measurement'));
+  assert(!((await verifyAnswer(wrong,planChecks('Give a hypothetical forecast',context))).error));
+  const {send,calls}=fixture([wrong,correct]);
+  assert.equal((await send('Reconcile the reported revenue.',true,context)).value.text,correct);
+  assert.equal(calls[1].tools,undefined);
+  const disputed=context.replace('1.5 million','1.6 million');
+  const report=await verifyAnswer(wrong,planChecks('Compare revenue.',disputed));
+  assert(!report.error&&!report.passed.includes('measurement'));
+});
+
+test('private corrections prefer exact scopes and require an enabled, matching subject',async()=>{
+  const {readFileSync}=await import('node:fs'),vm=await import('node:vm');
+  const note=(text,scope)=>({text,subject:'Acme rates',kind:'correction',preferenceKey:'correction:acme rates',...scope});
+  const notes=[note('global',{at:300}),note('project',{project:'one'}),note('agent',{agentId:'a'}),
+    note('private',{project:'one',agentId:'a'}),note('expired',{project:'one',agentId:'a',expires:1,at:400})];
+  let enabled='true';
+  const applicable=vm.runInNewContext(readFileSync('src/features/scout/scout-memory.js','utf8')+'\n;scoutApplicableMemories',{
+    workspaceStorage:{getItem:()=>JSON.stringify(notes)},workspacePreference:()=>enabled});
+  const recall=(p,a,q='What are the Acme rates?')=>Array.from(applicable(p,q,a),n=>n.text);
+  assert.deepEqual(recall('one','a'),['private']);
+  assert.deepEqual(recall('one','b'),['project']);
+  assert.deepEqual(recall('two','a'),['agent']);
+  assert.deepEqual(recall('two','b'),['global']);
+  assert.deepEqual(recall('one','a','Acme workforce'),[]);
+  enabled='false';
+  assert.deepEqual(recall('one','a'),[]);
+});
+
+test('local inference keeps user notes out of meeting requests even when submitted',async()=>{
+  const {localReasoning}=await import('../server/scout/local-reasoning.mjs');
+  const {Readable}=await import('node:stream');
+  const prompt='How does our Acme billing work?',note='Acme billing is quarterly.';
+  const calls=[];
+  const handler=localReasoning(21500,'fixture',async(_url,request)=>{
+    calls.push(JSON.parse(request.body).messages);
+    return Response.json({choices:[{finish_reason:'stop',message:{content:'Billing follows the agreed terms.'}}]});
+  });
+  async function run(meetingQuestion,corrections){
+    const request=Readable.from([Buffer.from(JSON.stringify({prompt,corrections}))]);
+    Object.assign(request,{method:'POST',headers:{'content-type':'application/json'},meetingQuestion});
+    assert.equal(await handler(request,new EventEmitter(),status=>status),200);
+    return calls.at(-1);
+  }
+  const privateRequest=await run(undefined,[note]);
+  assert(privateRequest.at(-1).content.includes(note));
+  assert(!privateRequest[0].content.includes(note));
+  assert(!JSON.stringify(await run(prompt,[note])).includes(note));
+  assert(!JSON.stringify(await run(undefined,[note,{},note])).includes(note));
+});

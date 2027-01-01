@@ -41,9 +41,9 @@ function scoutRouteOptions(model,select,complex,task){
   return scoutUtilities.routeOptions(model,ids,complex,reasoningLevelsByModel,scoutBusyUntil,task);
 }
 
-function assistantRoute(prompt,{attachmentCount=assistantAttachments.size,prior}={}) {
+function assistantRoute(prompt,{attachmentCount=assistantAttachments.size,prior,hasVisual=false}={}) {
   const select=$('settings-model');
-  const route=scoutUtilities.turnRoute(prompt,attachmentCount,prior);
+  const route=scoutUtilities.turnRoute(prompt,attachmentCount,prior,hasVisual);
   const [model,fallbackModel]=scoutRouteOptions(resolvedAssistantModel(),select,route.complex,route.task);
   const auto=select.value===':auto';
   const automatic=auto || workspacePreference('assistantEffortAuto')==='true';
