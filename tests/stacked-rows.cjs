@@ -125,7 +125,7 @@ async function checkTaskBadges(page){
           return [css.fontSize,css.fontWeight,css.color];
         })),labels);
         for(const [name,...details] of styles){
-          assert.deepEqual(name.slice(0,2),['13px','500'],path+' '+mode+' title');
+          assert.deepEqual(name.slice(0,2),['13px',['mail','recent'].includes(path)?'600':'500'],path+' '+mode+' title');
           details.forEach(([size,weight,color],i)=>{
             assert.deepEqual([size,weight],['11px','400'],path+' '+mode+' '+labels[i+1]);
             assert.equal(color,details[0][2]);
@@ -156,7 +156,7 @@ async function checkTaskBadges(page){
           for(const pos of positions){
             assert.equal(pos.x,positions[0].x);
             assert.deepEqual(pos.size,[18,18]);
-            assert.equal(pos.gap,9);
+            assert.equal(pos.gap,13);
             assert.equal(pos.starts,0);
             assert.equal(pos.ends,0);
             assert.ok(Math.abs(pos.iconOffset)<1 && Math.abs(pos.menuOffset)<1);
@@ -173,7 +173,7 @@ async function checkTaskBadges(page){
           for(const kind of await snapshot())assert.deepEqual(kind,{icon:true,named:true,compact:true});
           await page.setViewportSize({width:1300,height:740});
           assert.equal(await markers.isVisible(),true);
-          for(const kind of await snapshot())assert.deepEqual(kind,{icon:true,named:true,compact:false});
+          for(const kind of await snapshot())assert.deepEqual(kind,{icon:true,named:true,compact:true});
           await page.setViewportSize({width:344,height:740});
         }
         if(path==='tasks')await checkTaskBadges(page);

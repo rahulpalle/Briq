@@ -1612,7 +1612,7 @@ function spaceFileRow(file,open,{stamp=libraryFileTime(file),actions=actionTrigg
     const preview=spaceFilePreview(file);
     const blurb=element('span',preview,'space-file-blurb');
     blurb.title=preview;
-    row.append(name,blurb,type,metadata);
+    row.append(type,name,blurb,metadata);
     row.addEventListener('click',event=>{
       if(event.defaultPrevented || event.target.closest('button,[popover]'))return;
       name.focus({preventScroll:true});

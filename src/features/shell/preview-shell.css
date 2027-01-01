@@ -200,10 +200,10 @@ main:has(.space-accounts-path) #local-workspace > .tool-page:has(.space-file-lis
   display:grid;grid-template-columns:minmax(0,1fr) clamp(76px,10cqi,120px) minmax(min-content,1fr);
   align-items:center;column-gap:8px;min-height:42px;border-radius:var(--row-radius);
 }
-/* Share the file-type column across Space rows, including rows with markers. */
+/* Align the leading icons across Space rows, including rows with markers. */
 main:has(.space-accounts-path) .space-file-list{
   --space-title-column:calc(9px + clamp(96px,18cqi,215px) + clamp(12px,2cqi,24px));
-  grid-template-columns:minmax(0,var(--space-title-column)) minmax(0,1fr) clamp(76px,12cqi,150px) minmax(min-content,26%);
+  grid-template-columns:max-content minmax(0,var(--space-title-column)) minmax(0,1fr) minmax(min-content,26%);
   column-gap:0;
 }
 main:has(.space-accounts-path) .space-file-row{
@@ -267,6 +267,9 @@ main:has(.space-accounts-path) .space-file-meta>:is(.file-actions,.space-file-op
   grid-column:1;padding-inline-end:calc(var(--space-marker-gap) - var(--space-tool-gap));
 }
 .space-file-markers .mail-tag-dot{flex:none}
+.space-file-row:has(>.space-file-blurb)>.space-file-kind{margin-inline:var(--account-icon-inset) 9px}
+.space-file-row:has(>.space-file-blurb)>.space-file-kind>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.space-file-row:has(>.space-file-blurb)>.space-file-name{padding-inline-start:0}
 @container workspace-page (max-width:536px){
   main:has(.space-accounts-path) .space-file-row{
     position:relative;
@@ -2585,4 +2588,18 @@ body.tab-body-split:has(.global-tab-bar>.preview-sections:not([hidden]))>.split-
   .tab-body-split>.split-pane-nav>button{width:19px;padding:1px}
   .tab-body-split .pane-tab-group{min-width:28px}
   .tab-body-split .global-tab-bar>.preview-sections{left:1px}
+}
+
+@container workspace-page (max-width:536px){
+  .space-file-row:has(>.space-file-blurb)>.space-file-kind{
+    width:28px;justify-content:center;margin-inline:10px 8px;
+  }
+  body.workspace-shell .space-file-row:has(>.space-file-blurb)>.space-file-name{
+    color:var(--text);font-weight:600;
+  }
+}
+@container (max-width:520px){
+  body.workspace-shell .comm-mail-list:not(.record-grid) .mail-list-item .mailbox-row .mail-sender-name{
+    color:var(--text);font-weight:600;
+  }
 }

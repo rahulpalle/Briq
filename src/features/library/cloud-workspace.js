@@ -689,6 +689,34 @@ function openTagDialog({attach,original,tags,colorFor,submit}){
 }
 
 // Keep the original From header for details, search and replies.
+const mailBrandDomains = new Map([
+  ['classmates.com','classmates'],
+  ['menswearhouse.com','menswearhouse'],
+  ['polymarket.com','polymarket'],
+  ['petsmart.com','petsmart'],
+  ['nytimes.com','nytimes'],
+  ['trueclassic.com','trueclassic'],
+  ['alphasignals.com','alphasignals'],
+  ['express.com','express'],
+  ['princetonreview.com','princetonreview'],
+  ['linkedin.com','linkedin'],
+  ['pacsun.com','pacsun'],
+  ['netflix.com','netflix'],
+  ['instacart.com','instacart'],
+  ['alphasights.com','alphasights'],
+  ['linkedinmail.com','linkedin'],
+  ['trueclassictees.com','trueclassic'],
+  ['netflix.net','netflix']
+]);
+function mailProfile(address,name){
+  const domain=address?.match(/@([a-z0-9.-]+)>?$/i)?.[1]?.toLowerCase();
+  const brand=mailBrandDomains.get(domain?.split('.').slice(-2).join('.'));
+  const profile=element('span',brand ? '' : Array.from(name)[0]?.toUpperCase() || '?','mail-profile');
+  profile.setAttribute('aria-hidden','true');
+  if(brand)profile.dataset.brand=brand;
+  return profile;
+}
+
 function mailSenderLabel(item,message={}) {
   const raw=(item.from || message.details?.from || message.from || '').trim();
   const display=raw.replace(/\s*<[^>]+>.*$/, '').trim();
@@ -1273,7 +1301,7 @@ async function renderMailbox(provider, host, tag=null, folder=selectedMailFolder
       if (label === sender.firstElementChild) labelObserver.observe(label);
     }
     labelObserver.observe(summary);
-    row.append(sender,summary);
+    row.append(sender,summary,mailProfile(address,labelName));
     const wrap=element('div','','mail-list-item');
     wrap.append(row);
     const time = element('time');
