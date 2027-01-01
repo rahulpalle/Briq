@@ -54,3 +54,63 @@ for(const gravity of [1.62,3.71,9.8,12,24.79])for(const height of [1,10,31.2,44.
   assert(Math.abs(h-g*duration**2/2)<1e-8);checks++;
 }
 console.log('PASS',checks,'routing, layout, validation and simulation checks');
+
+let connected=0;
+for(const n of [2,3,4,12,60,120,240]){
+  for(let lines=1;lines<=6;lines++){
+    const columns=['Year',...Array.from({length:lines},(_,i)=>'Line '+i)];
+    const rows=Array.from({length:n},(_,i)=>[2000+i,...Array.from({length:lines},(_,j)=>100*i-j)]);
+    const output=prepare([{type:'series',columns,rows},{type:'values',source:1}]);
+    const panels=visuals.restore(JSON.parse(JSON.stringify(visuals.plan(output.panels))));
+    assert.deepEqual(panels,output.panels);
+    const [plot,values]=visuals.link(panels);
+    let index=-1;
+    const stop=values.listen(i=>{index=i;});
+    for(const [i,[x]] of rows.entries()){
+      assert(plot.select(x));
+      assert.equal(index,i);
+      assert.equal(values.x,x);connected++;
+    }
+    stop();
+    plot.select(2000);
+    assert.equal(index,n-1);
+    assert(!values.select(-100));
+  }
+}
+for(const p of [
+  {type:'model',vertices:[[0,2,4]],edges:[[0,1]]},
+  {type:'map',vertices:[[-91,0]]},{type:'map',vertices:[[0,181]]},
+  {type:'model',vertices:Array(97).fill([0,1,2])},{type:'model',vertices:[[3,5,'blob:']]},
+  {type:'values',source:2},{type:'media',file:'https://example.test'},
+  {type:'series',columns:['X','X'],rows:[[1,2],[2,3]]},
+  {type:'series',columns:['Year','Total'],rows:[[2,2],[1,3]]},
+  {type:'series',columns:['Year','Total'],rows:[[1,1],[2,null]]},
+  {type:'laws',fall:{h:1,g:1}},{type:'text',text:[]}
+]){
+  assert(!visuals.restore({panels:[p]}));
+  assert.equal(prepare([p]).panels[0].type,'text');
+}
+for(const order of [['fall','laws','worked','curve'],['worked'],['fall','curve']]){
+  const cards=visuals.restore({order,height:19.6,time:1});
+  assert.deepEqual(cards.map(p=>p.type),order);
+  assert.deepEqual(visuals.restore(visuals.plan(cards)),cards);
+}
+assert(!visuals.restore({order:['fall'],height:'<script>'}));
+assert(!visuals.restore({order:['worked','worked'],height:1}));
+assert(!visuals.restore({panels:Array(5).fill(card)}));
+assert(!visuals.fromSheet([['x','y'],[1,''],[2,'3']],'Sample'));
+assert(!visuals.fromSheet([['x','y'],[1,'2'],[2,'=2+2']],'Sample'));
+for(const q of ['Show an interactive chart of this sheet','Draw a 3D model of a pyramid','Map the route from Paris to London',
+  'Give me an interactive comparison from my spreadsheet','Can you plot the cost against volume?','Show me a globe of the ports']){
+  assert(visuals.requested(q),q);
+}
+for(const q of ['Upload a model of the project','Send the graph to my boss','Create a chart in a file','Update this sheet and make an interactive chart of this sheet']){
+  assert(!visuals.requested(q,true),q);
+}
+const unlabeled=prepare([{type:'plot',points:[[0,7],[1,5]]},{type:'plot',points:[[0,9],[1,3]]}]);
+const [first,other]=visuals.link(unlabeled.panels);
+let chosen;
+other.listen(i=>{chosen=i;});
+first.select(0);
+assert.equal(chosen,1);
+console.log('PASS',connected,'linked selections, serialization, malformed plans and visual routing');

@@ -1034,8 +1034,18 @@ async function scoutStreamResult(response,request,signal){
   const paint=()=>{
     frame=null;
     if(signal.aborted || assistantReadingMode()!==request.scopeMode)return;
-    request.preview=answer;
-    request.submission?.voice?.onPreview?.(answer);
+    const voice=request.submission?.voice;
+    if(voice?.live?.visual){
+      // A complete short spoken lead is unambiguous at the fence. Never
+      // display a partial data block or send its tokens to speech synthesis.
+      const lead=/^\s*([^\x60{}\[\]<>]{1,300}?)\s*\n\s*\x60{3}scout-views\b/i.exec(answer)?.[1]?.trim();
+      if(!lead || request.preview===lead || assistantRequests.get(assistantThreadId)!==request)return;
+      request.preview=lead;
+      voice.onPreview?.(lead,voice.live);
+    }else{
+      request.preview=answer;
+      voice?.onPreview?.(answer);
+    }
     if(assistantRequests.get(assistantThreadId)===request)renderAssistantProgress($('assistant-thread'),request);
   };
   try{
@@ -2086,7 +2096,9 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       // never the private conversation or workspace context.
       if(request.submission?.voice?.live && !selection && !artifactType && !digest)
         payload.callFormat=request.submission.voice.live.visual?'visual':scoutInline.callFormat(question);
-      if(payload.callFormat!=='visual' && !digest && !selection && !webQuery && !readWeb && (briefing || !allowActions &&
+      if(!digest && !selection && !webQuery && !readWeb && !(payload.voiceCall && scoutInline.needsMarketSources(question)) &&
+         !(payload.callFormat==='visual' && /\b(?:live|current|today|latest|real[ -]?time|search the web|online|sources?|citations?|returns?|historical)\b/i.test(question)) &&
+         (briefing || !allowActions &&
           !artifactType && (!request.inlineKind || request.inlineKind==='answer')))payload.previewText=true;
       let bytes=new Blob([JSON.stringify(payload)]).size;
       while(bytes>512000 && payload.messages.length>1+(payload.steerCount || 0)){
@@ -3213,7 +3225,14 @@ function createScoutVoiceSession(signal,onReply,onPreview){
       const live=entry.voice.live;
       if(reply && live?.visual && !reply.retryable && !reply.generatedMedia && !reply.changes?.length && !reply.links?.length && !reply.deliveries?.length){
         const presentation=live.presentation || scoutVisuals.prepare(entry.prompt,scoutInline.callText(reply));
-        if(presentation.panels && (!live.presentation || presentation.text===reply.text))reply={...reply,presentation};
+        if(presentation.panels && (!live.presentation || presentation.text===reply.text))reply={...reply,presentation,spokenLead:live.spokenLead};
+      }
+      if(reply?.generatedMedia && live?.media && here()){
+        const file=live.media.original;
+        if(/^(?:image\/(?:png|jpeg|webp|gif)|video\/(?:webm|mp4))(?:;|$)/i.test(file?.type)){
+          const name=file.type.startsWith('video/')?'Video':'Image';
+          reply={...reply,presentation:{speech:reply.text,panels:[{type:'media',name,title:live.media.name,file}]}};
+        }
       }
       if(here() && reply)live?.step('reply',reply);
       if(here())onReply((reply && entry.voice.mailDraft?.(reply)) || reply || {text:$('assistant-status').textContent || 'Check the chat for the status of this request.'});
@@ -3390,7 +3409,14 @@ function createScoutVoiceSession(signal,onReply,onPreview){
        assistantAgentRuns.has(assistantThreadId) || assistantConversation()?.agentRun)return null;
     return {actions:assistantActionsEnabled()};
   }
-  return {send,status,decide,queueAction,show,preview,listen,mailAccess};
+  function visualHistory(){
+    if(!id || !here() || !mailAccess())return [];
+    const scope=assistantProjects.get(id) || 'current';
+    const thread=assistantConversation(id);
+    if(!thread || thread.trash)return [];
+    return thread.content.filter(m=>m.role==='assistant' && m.visualPlan && m.visualScope===scope).slice(-20).reverse();
+  }
+  return {send,status,decide,queueAction,show,preview,listen,mailAccess,visualHistory};
 }
 
 async function sendAssistantMessage(value,queued=null) {
@@ -3681,6 +3707,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
         onAttachmentSave:promise=>{cached=promise;},
         attachments:[output],attachmentNames:[output.name],sources:[{name:output.name,reattach:true}]}))
         throw Error('Could not save the graphic in this chat.');
+      if(submission.voice?.live)submission.voice.live.media=output;
       // A reload as soon as the turn ends must not race the IndexedDB commit.
       // Bound the wait if the browser cannot open its local cache.
       let timer;
@@ -4126,7 +4153,8 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       throw Error('Please clarify what to create. No changes were made.');
     if(!actionsEnabled && (localActions || artifactType))throw Error('Enable workspace actions in Settings to make this change.');
     let chartSource;
-    if (!sampleFinancialDashboard && (scoutInline.isData(inlineKind) || ['Slide','Chart'].includes(artifactType)) && !attached.length &&
+    const linkedSheet=!guided && !artifactType && !attached.length && submission.voice?.live?.visual && inlineKind==='answer' && scoutVisuals.wholeSheet(prompt);
+    if (!sampleFinancialDashboard && (linkedSheet || scoutInline.isData(inlineKind) || ['Slide','Chart'].includes(artifactType)) && !attached.length &&
         scope?.item?.type==='Sheet' && (contextEditor?.readChartWorksheet || scope.worksheet)) {
       setAssistantProgress(request,'Reading '+scope.item.name);
       const worksheet=prompt.match(/(?:tab|worksheet)\s+["“]([^"”]+)["”]/i)?.[1];
@@ -4157,6 +4185,15 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     }
     request.signal.throwIfAborted();
     let reply, draft, artifact, actions=localActions;
+    if(linkedSheet && chartSource){
+      const {file,matrix,tab}=chartSource;
+      const result=scoutVisuals.fromSheet(matrix,file.name+' · '+tab);
+      if(result){
+        if(!contextEditor)result.sheet={id:file.id,tab,stamp:file.officeBlob || file.updated};
+        submission.voice.live.presentation=result;
+        reply=result.text;
+      }
+    }
     if(submission.voice?.live && standalone && ['chart','bar'].includes(inlineKind)){
       const plot=scoutInline.replot(prompt,latestReply);
       if(plot){reply=plot.text;request.webCitations=plot.citations;}
@@ -4230,7 +4267,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     }else if(artifactType) {
       artifact=await request.buildFile(artifactType,prompt,sources,draft);
       reply='Created '+artifact.name+(sampleFinancialDashboard ? ' with 12 months of sample financial data and editable charts.' : '.');
-    } else if(model==='local'){
+    } else if(model==='local' && !submission.voice?.live?.presentation){
       request.awaitingReply=true;
       const reads=sources.filter(source=>source.key || source.file?.id===scope?.item?.id && !attached.length);
       const table=scoutInline.isData(inlineKind) && (chartSource || reads.length===1) && scoutInline.fromSource(chartSource || reads[0]);
@@ -4258,12 +4295,13 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     const live=submission.voice?.live;
     if(live?.visual && inlineKind==='answer' && !artifact && !actions && typeof reply==='string'){
       const content=scoutInline.callText({text:reply,webCitations:request.webCitations});
-      live.presentation=scoutVisuals.prepare(prompt,content);
+      live.presentation??=scoutVisuals.prepare(prompt,content);
       reply=live.presentation.text;
       // Marker positions in the transport JSON aren't valid in the readable transcript.
       if(request.webCitations?.length)request.webCitations=request.webCitations.map(({url,title})=>({url,title,after:reply.length}));
     }
-    if (latest && !writeAssistantMessage(latest,'assistant',reply,{...(request.localQuestion?{localExchange:readingMode}:{}),inlineKind:request.inlineKind || undefined,links:artifact?[{id:artifact.id,name:artifact.name}]:taskLinks,
+    const visualPlan=live?.presentation?.panels && scoutVisuals.plan(live.presentation.panels);
+    if (latest && !writeAssistantMessage(latest,'assistant',reply,{...(visualPlan?{visualPlan,visualScope:selectedScope,visualLayout:live.layout?.()}:{}),...(request.localQuestion?{localExchange:readingMode}:{}),inlineKind:request.inlineKind || undefined,links:artifact?[{id:artifact.id,name:artifact.name}]:taskLinks,
       edits:artifact?[{after:scoutStoredFile(artifact.id) || artifact}]:[],finalAnswer:!artifact,appTarget:request.appTarget,notificationTarget:request.notificationTarget,
       ...(request.webCitations?{webCitations:request.webCitations}:{})})) throw Error('Could not save the reply.');
     if (assistantThreadId === id) $('assistant-status').textContent = '';

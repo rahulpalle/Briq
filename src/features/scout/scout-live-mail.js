@@ -761,6 +761,15 @@ window.createScoutLiveMail=function({dialog,showReview,showFileMode,chat,signal,
       status('Ask for the action again to review it first.');
       return true;
     }
+    if(!pending && !busy && !start.work && !chat.status().work && !start.mail.draft && canRead() && !chat.status().away){
+      const answer=views.replay(cmd,()=>chat.visualHistory?.() || []);
+      if(answer!==undefined){
+        ++turn;stop();invalidate();hidePanel();workflow.changed();
+        frame=views.mail;
+        if(answer)void say(answer);
+        return true;
+      }
+    }
     const returnTo=/^(?:(?:go |take me |come )?back|return)(?: to (?:the |my )?(inbox|mail|email list|emails|messages|conversations|chats|list|docs|charts|sheets))?$/.exec(cmd);
     if(returnTo && !pending && !busy && !start.work && !chat.status().work && canRead() && !chat.status().away){
       const target=returnTo[1];

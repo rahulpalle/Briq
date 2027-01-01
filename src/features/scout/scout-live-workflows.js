@@ -701,7 +701,7 @@ const scoutLiveWorkflows=(()=>{
         const file=(sheet && shown.find(f=>f.name==='Sheets')) || shown.find(f=>f.name===focus()) ||
           (shown.length===1 && /\b(?:it|this|that|these|the data|chart|graph|plot|rows?|columns?)\b/.test(request)?shown[0]:null);
         return {pageLabel:'Scout call · '+apps.join(', '),liveOverdue:overdue,fileId:file?.id,worksheet:file?.worksheet,selectedCell:file?.cell,
-          text:JSON.stringify({visiblePanes:apps,focusedPane:focus(),selectedItem:item,
+          text:JSON.stringify({visiblePanes:apps,focusedPane:focus(),selectedItem:item,visibleVisuals:views.visualContext?.(),
             openFiles:shown.length?shown.map(({name,id,worksheet,cell})=>({pane:name,id,worksheet,cell})):undefined})};
       };
       function targets(){
@@ -964,7 +964,7 @@ const scoutLiveWorkflows=(()=>{
         try{fn(...args);}catch{pending.clear();}
       };
       if(pending.size)void flush();
-      following={visual:visualRequest,get panes(){return !!views.active.length;},context,editor,targets,indicate,handlesFile,linkChart,previewSource,saved:visual(saved),
+      following={visual:visualRequest,current:valid,layout:()=>valid()?views.active.filter(v=>!scoutVisuals.slots.includes(v)):[],get panes(){return !!views.active.length;},context,editor,targets,indicate,handlesFile,linkChart,previewSource,saved:visual(saved),
         step:visual(step),committed:visual(committed),flush};
       return following;
     }

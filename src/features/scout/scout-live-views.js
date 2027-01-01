@@ -273,20 +273,51 @@ const scoutLiveViews=(()=>{
         if(anchor && valid())data.ready(anchor,frame);
       }).catch(()=>{}).finally(()=>{if(frame.painting===data)delete frame.painting;});
     }
-    function present({id,presentation:{panels},webCitations},ready){
-      const native=active.filter(v=>!visual(v));
+    let reading;
+    function refreshSeries(){
+      const open=visuals,first=open.values().next().value;
+      const link=first?.sheet;
+      if(!link || signal.aborted || suspended || !active.some(visual))return;
+      const file=scoutStoredFile(link.id);
+      const stamp=file?.type==='Sheet'?(file.officeBlob || file.updated):null;
+      if(stamp===link.stamp || reading?.link===link && reading.stamp===stamp)return;
+      const ticket=reading={link,stamp};
+      const update=async()=>{
+        if(!file || file.type!=='Sheet')return;
+        const book=await chartWorkbook(file,undefined,scoutCallCalculate);
+        return scoutVisuals.fromSheet(book.read(link.tab),file.name+' · '+link.tab);
+      };
+      update().catch(()=>null).then(result=>{
+        if(reading!==ticket)return;
+        reading=null;
+        if(open!==visuals || signal.aborted || suspended)return;
+        const panels=result?.panels || Array.from(open.values(),v=>({name:v.visual.name,title:'Source changed',
+          type:'text',text:'This range is no longer available as a numeric series. Check the source worksheet.'}));
+        const channels=scoutVisuals.link(panels);
+        channels[0]?.select(first.channel?.x);
+        const id=crypto.randomUUID();
+        link.stamp=stamp;
+        visuals=new Map([...open].map(([key,data],i)=>[key,{...data,visual:panels[i],channel:channels[i],id,ready:()=>{}}]));
+        for(const key of displayed)if(visual(key))paint(key,frames.get(key));
+      });
+    }
+    function present({id,presentation:{panels,sheet},webCitations},ready,layout){
+      const native=layout || active.filter(v=>!visual(v));
       const clock=panels[0].fall && scoutVisuals.clock(panels[0].fall);
-      const next=new Map(panels.map((visual,i)=>[scoutVisuals.slots[i],{visual,id,clock,sources:webCitations,ready}]));
+      const channels=scoutVisuals.link(panels);
+      const next=visuals.size && visuals.values().next().value.id===id?visuals:
+        new Map(panels.map((visual,i)=>[scoutVisuals.slots[i],{visual,id,messageId:id,clock,sheet,channel:channels[i],sources:webCitations,ready}]));
       const available=[...next.keys()].slice(0,limit-native.length);
       const old=visuals;
       visuals=next;
       const error=available.length && apply({views:[...native,...available]});
       if(error){visuals=old;return error;}
-      old.values().next().value?.clock?.stop();
+      if(old!==next)old.values().next().value?.clock?.stop();
       const keep=name=>!visual(name) || next.has(name);
       previous=previous.filter(keep);
       recent=recent.filter(keep);
       for(const name of old.keys())if(!next.has(name) && frames.has(name))remove(name);
+      if(available.length && available.length<next.size)return 'I kept the open apps. The remaining visuals are in Manage views.';
       if(!available.length)return 'All four views are in use. Choose a visual in Manage views to replace one.';
     }
     const menuIcon=name=>viewIcon(visual(name)?'Dashboard':name);
@@ -441,6 +472,7 @@ const scoutLiveViews=(()=>{
       for(const [name,f] of frames){
         const slot=displayed.indexOf(name);
         const returning=f.hidden && slot>=0;
+        if(slot<0 && !f.hidden && visual(name))f.contentDocument?.querySelector('video.call-media')?.pause();
         f.hidden=slot<0;
         f.inert=slot<0;
         if(returning)f.contentWindow?.scoutRefreshPreview?.();
@@ -474,6 +506,7 @@ const scoutLiveViews=(()=>{
       if(widgets.includes(name))frame.dataset.scoutWidget=name;
       if(templates[name])frame.scoutTemplate=templates[name];
       if(visual(name)){
+        frame.scoutRefreshSeries=refreshSeries;
         frame.scoutTemplate='Explain visually ';
         frame.scoutDismiss=()=>change({views:active.filter(v=>v!==name),drop:[name]});
       }
@@ -574,6 +607,7 @@ const scoutLiveViews=(()=>{
       resize();
       // Observe the available space, not the grid resized by the callback.
       size.observe(stage);
+      if(added.some(visual))refreshSeries();
       return '';
     }
     function ensureMail(initial){
@@ -587,6 +621,7 @@ const scoutLiveViews=(()=>{
     function suspend(){
       if(!active.length || suspended)return;
       exitFile();
+      for(const name of displayed)if(visual(name))frames.get(name)?.contentDocument?.querySelector('video.call-media')?.pause();
       suspended=true;
       toggle(false);
       size.disconnect();
@@ -598,6 +633,7 @@ const scoutLiveViews=(()=>{
       if(!suspended)return;
       suspended=false;
       apply({views:active});
+      refreshSeries();
     }
     function reveal(name){
       if(!active.includes(name) || suspended)return false;
@@ -605,18 +641,89 @@ const scoutLiveViews=(()=>{
       if(!displayed.includes(name)){promoted=name;resize();}
       return displayed.includes(name);
     }
-    return {back,clear,apply,present,ensureMail,suspend,resume,reveal,resize,exitFile,restoreFile,
+    function visualContext(){
+      if(suspended)return;
+      const data=displayed.flatMap(key=>{
+        const item=visuals.get(key);
+        if(!item)return [];
+        const {visual:p,channel,clock}=item;
+        const i=channel?.values.indexOf(channel.x);
+        const selected=i>=0?{columns:p.columns || [p.x,p.y],values:(p.points || p.rows)[i],unit:p.unit}:undefined;
+        return [{pane:key,name:p.name,title:p.title,type:p.type,selected,
+          ...(p.fall?{height:p.fall.h,gravity:p.fall.g,seconds:clock.time}:{})}];
+      });
+      return data.length?data:undefined;
+    }
+    function replay(cmd,history){
+      const saved=/^(?:(?:please|can you|could you|can u|would you) )*(?:(?:go |take me )?back to|show|bring back|reopen|restore|return to|load|pull up)(?: me)? (?:(?:my|the|our) )?(last|previous|latest|prior|earlier|first) (?:visuals?|explanation|lesson|simulation|diagram|generated (?:views?|screens?)|visual layout)(?: again)?$/.exec(cmd);
+      const visible=displayed.map(k=>visuals.get(k)).filter(Boolean);
+      if(saved){
+        const list=history();
+        const current=list.findIndex(m=>m.id===visible[0]?.messageId);
+        const index=saved[1]==='first'?list.length-1:/previous|prior|earlier/.test(saved[1])?current+1:0;
+        const result=list[index],panels=scoutVisuals.restore(result?.visualPlan);
+        if(!panels)return 'I couldn’t find that visual in this chat.';
+        const restoreLayout=cmd.includes('visual layout') && Array.isArray(result.visualLayout);
+        const layout=restoreLayout?unique(result.visualLayout.filter(v=>choices.includes(v))).slice(0,limit-1):undefined;
+        const issue=present({...result,presentation:{panels}},()=>{},layout);
+        return issue || 'Showing '+panels.slice(0,active.filter(visual).length).map(p=>p.name).join(', ')+'.';
+      }
+      if(!visible.length)return;
+      const controls=displayed.filter(visual).map(k=>frames.get(k)?.contentDocument?.querySelector('.scout-visual')).filter(Boolean);
+      const rotate=/^(?:please )?(?:rotate|turn) (?:the )?(?:3d )?(model|globe|map) (left|right|up|down)$/.exec(cmd);
+      const zoom=/^(?:please )?(zoom in|zoom out|reset)(?: on)? (?:the )?(?:3d )?(model|globe|map)$/.exec(cmd);
+      const center=/^(?:please )?(?:center|centre|focus) (?:the )?(?:globe|map) on (.+)$/.exec(cmd);
+      if(rotate || zoom || center){
+        const target=(rotate?.[1] || zoom?.[2])==='model'?'model':'map';
+        const matches=controls.filter(c=>c.scoutOrbit && c.dataset.spatial===target);
+        if(matches.length>1)return 'Which '+target+' should I move?';
+        if(matches.length===1){
+          const key=rotate?'Arrow'+rotate[2][0].toUpperCase()+rotate[2].slice(1):zoom?
+            ({'zoom in':'+','zoom out':'-',reset:'Home'})[zoom[1]]:'center';
+          if(matches[0].scoutOrbit(key,center?.[1]))return '';
+        }
+        return;
+      }
+      const timelines=[...new Set(controls.map(c=>c.scoutTimeline).filter(Boolean))];
+      const timeline=timelines.length===1 && timelines[0];
+      if(timeline && /^(?:please )?(?:play|pause|resume|restart|reset|replay)(?: the)? (?:simulation|animation|motion|drop)$/.test(cmd)){
+        if(/\b(?:restart|reset|replay)\b/.test(cmd))timeline.seek(0);
+        if(/\bpause\b/.test(cmd))timeline.stop();
+        else if(!/\breset\b/.test(cmd) && !timeline.running)timeline.play();
+        return '';
+      }
+      const seek=/^(?:please )?(?:jump to|go to|show|pause at|scrub to|set (?:the )?time to) (\d+(?:\.\d+)?) (?:s|secs?|seconds?)$/.exec(cmd);
+      if(timeline && seek){
+        if(+seek[1]>timeline.duration)return 'That time is past the end of the simulation.';
+        timeline.seek(+seek[1]);return 'At '+seek[1]+' seconds.';
+      }
+      const point=/^(?:please )?(?:highlight|select|focus on|inspect|jump to|show me|show|compare at|go to)(?: the)?(?: point (?:at|for)| year| value (?:at|for))? (-?\d+(?:\.\d+)?|first|last|next|previous)(?: (?:on (?:the )?(?:graph|chart|plot)|point|observation|year))?$/.exec(cmd);
+      const linked=visible.filter(d=>d.channel);
+      if(!linked.length || !point || (displayed.length!==visible.length && !/\b(?:point|observation|graph|chart|plot|year)\b/.test(cmd)))return;
+      const matches=linked.filter(d=>!Number.isFinite(+point[1]) || d.channel.values.includes(+point[1]));
+      if(!matches.length)return 'That value isn’t in the displayed data.';
+      if(new Set(matches.map(d=>d.channel.axis.toLowerCase())).size>1)return 'Which graph should I use?';
+      const {channel,visual:p}=matches[0],v=channel.values;
+      const cur=v.includes(channel.x)?v.indexOf(channel.x):Math.floor(v.length/2);
+      const x=({first:v[0],last:v.at(-1),next:v[cur+1],previous:v[cur-1]})[point[1]] ?? Number(point[1]);
+      if(!channel.select(x))return 'There are no more points in that direction.';
+      const row=(p.points || p.rows)[v.indexOf(x)];
+      const labels=p.columns || [p.x,p.y];
+      return row.map((n,i)=>labels[i]+' '+n).join(', ')+'.';
+    }
+    return {visualContext,replay,back,clear,apply,present,ensureMail,suspend,resume,reveal,resize,exitFile,restoreFile,
       get active(){return active.slice();},get displayed(){return suspended?[]:displayed.slice();},
       get suspended(){return suspended;},frame:name=>frames.get(name),get mail(){return frames.get('Mail');},
       visible:name=>!suspended && displayed.includes(name),get open(){return active.length>0;},
       parse:text=>{
         // Only treat a generated heading as a target in a layout command.
         // It is a label, never a route or an instruction.
-        const cmd=/^(?:please )?(remove|close|hide|show only|keep only|focus on|just show|only show) (?:the )?(.+?)(?: (?:pane|view|screen))?[.?!]*$/i.exec(text.trim());
+        const cmd=/^(?:please )?(remove|close|hide|show only|keep only|focus on|just show|only show|bring back|add|reopen|restore) (?:the )?(.+?)(?: (?:pane|view|screen))?[.?!]*$/i.exec(text.trim());
         if(cmd){
           const matches=[...visuals.keys()].filter(v=>label(v).toLowerCase()===cmd[2].toLowerCase());
-          if(matches.length===1)return /^(remove|close|hide)$/i.test(cmd[1])?
-            {views:active.filter(v=>v!==matches[0]),drop:matches}:{views:matches};
+          if(matches.length===1 && !destinations.has(cmd[2].toLowerCase()))return /^(remove|close|hide)$/i.test(cmd[1])?
+            {views:active.filter(v=>v!==matches[0]),drop:matches}:/^(bring back|add|reopen|restore)$/i.test(cmd[1])?
+            {views:unique([...active,...matches])}:{views:matches};
         }
         return plan(text,active,recent,previous);
       }};

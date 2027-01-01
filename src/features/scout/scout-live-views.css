@@ -422,8 +422,8 @@ body.scout-pane .scout-output-tools .scout-note-toggle {display:none}
 
 /* Read-only, in-call visual explanations. The native title and expansion
    controls remain outside of the scrolling body. */
-body.scout-pane > .scout-output.scout-visual{color:var(--text);padding:0;overflow:auto;--blue:#6ca9ff;--soft:#a7a8ac;--hi:#ebedf0;--border:rgba(255,255,255,.086);--accent-bg:#182843;font-variant-numeric:tabular-nums;text-align:left;}
-html[data-theme=light] .scout-output.scout-visual{--blue:#2266c8;--hi:#202226;--soft:#63666e;--border:rgba(0,0,0,.085);--accent-bg:#e2edff}
+body.scout-pane > .scout-output.scout-visual{color:var(--text);padding:0;overflow:auto;--visual-ink:var(--text);--soft:var(--muted);--hi:var(--text);--border:var(--divider);--accent-bg:var(--selected);--series-0:var(--text);--series-1:#65c9aa;--series-2:#efa55e;--series-3:#ba99f4;--series-4:#ee86a7;--series-5:#69aceb;font-variant-numeric:tabular-nums;text-align:left;}
+html[data-theme=light] .scout-output.scout-visual{--series-1:#21806c;--series-2:#b05a12;--series-3:#8051c1;--series-4:#bf4971;--series-5:#2b71ae}
 .scout-visual *{box-sizing:border-box}
 .scout-visual .part{display:flex;flex-direction:column;height:100%;padding:0 31px}
 .scout-visual .part>div{flex:1;display:flex;align-items:center;gap:20px}
@@ -444,8 +444,8 @@ html[data-theme=light] .scout-output.scout-visual{--blue:#2266c8;--hi:#202226;--
 .scout-visual .frac span:first-child{border-bottom:1.3px solid currentColor;padding-bottom:1px;margin-bottom:1px}
 .scout-visual .worked .math{font-size:22px}
 .scout-visual .worked>div{gap:13px}
-.scout-visual .worked>div:last-child .math{font:bold 23px Inter,system-ui;color:var(--blue);letter-spacing:-.5px}
-.scout-visual .worked>div:last-child .num{background:var(--accent-bg);color:var(--blue)}
+.scout-visual .worked>div:last-child .math{font:bold 23px Inter,system-ui;color:var(--visual-ink);letter-spacing:-.5px}
+.scout-visual .worked>div:last-child .num{background:var(--accent-bg);color:var(--visual-ink)}
 .scout-visual svg{text-rendering:geometricPrecision;display:block;font-family:Inter,system-ui;letter-spacing:-.1px;}
 .scout-visual .diagram{width:100%}
 .scout-visual .play{display:flex;height:46px;align-items:center;padding:0 20px;gap:14px;font-size:12px;color:var(--soft)}
@@ -453,7 +453,7 @@ html[data-theme=light] .scout-output.scout-visual{--blue:#2266c8;--hi:#202226;--
 
 .scout-visual .play button {border:0;padding:5px;background:none;color:inherit;border-radius:50%;cursor:pointer}
 .scout-visual .play button:hover {background:var(--hover)}
-.scout-visual .play input {min-width:24px;flex:1;accent-color:var(--blue);cursor:pointer}
+.scout-visual .play input {min-width:24px;flex:1;accent-color:var(--visual-ink);cursor:pointer}
 .scout-visual .play span {white-space:nowrap}
 .scout-visual .part {min-height:min-content;box-sizing:border-box}
 .scout-visual .part>div {padding:12px 0;min-height:min-content;overflow-wrap:anywhere}
@@ -472,7 +472,7 @@ html[data-theme=light] .scout-output.scout-visual{--blue:#2266c8;--hi:#202226;--
 .scout-visual .explanation .math {font-size:clamp(17px,3.6vw,25px);white-space:pre-wrap;text-align:right}
 .scout-visual .explanation:is(.visual-flow,.visual-timeline) article {position:relative}
 .scout-visual .explanation:is(.visual-flow,.visual-timeline) article+article {border:0}
-.scout-visual .step-dot {width:10px;height:10px;background:var(--blue);border-radius:50%;box-shadow:0 0 0 4px var(--accent-bg);flex-shrink:0}
+.scout-visual .step-dot {width:10px;height:10px;background:var(--visual-ink);border-radius:50%;box-shadow:0 0 0 4px var(--accent-bg);flex-shrink:0}
 .scout-visual .explanation:is(.visual-flow,.visual-timeline) article:not(:last-of-type):after {content:'';width:2px;position:absolute;left:4px;top:calc(50% + 9px);bottom:-50%;background:var(--accent-bg)}
 @media(min-height:460px) and (min-width:600px){
   .scout-visual .explanation {font-size:16px}
@@ -481,11 +481,11 @@ html[data-theme=light] .scout-output.scout-visual{--blue:#2266c8;--hi:#202226;--
   .scout-visual .explanation.visual-timeline .label {flex:.7;font-size:18px}
 }
 .scout-visual .explanation .bar {height:7px;margin-top:6px;background:var(--border);border-radius:8px;position:relative}
-.scout-visual .explanation .bar span {position:absolute;height:100%;background:var(--blue);border-radius:8px}
+.scout-visual .explanation .bar span {position:absolute;height:100%;background:var(--visual-ink);border-radius:8px}
 .scout-visual .visual-note,.scout-visual .voice-sources {padding:12px 18px;color:var(--soft);line-height:1.5}
 .scout-visual .explanation .visual-note {padding:12px 0;border-top:1px solid var(--border)}
 .scout-visual .visual-plot {touch-action:pan-y}
-.scout-visual .visual-plot:focus-visible {outline:2px solid var(--blue);outline-offset:-3px}
+.scout-visual .visual-plot:focus-visible {outline:2px solid var(--visual-ink);outline-offset:-3px}
 .scout-visual .visual-plot [data-focus] {pointer-events:none}
 .scout-visual .visual-plot [data-focus].scout-pointed {outline:none!important;box-shadow:none!important}
 @media(max-width:580px),(max-height:300px){
@@ -512,8 +512,29 @@ html[data-theme=light] .scout-output.scout-visual{--blue:#2266c8;--hi:#202226;--
 html[data-theme=light] .scout-visual .scene {background:linear-gradient(#d5e8fc,#edf4fb 70%,#fff4e3)}
 .scout-visual .scene .diagram {height:100%}
 .scout-visual.scout-output-inline > .explanation.scout-rich-reply {display:flex;align-items:stretch}
-.scout-visual .play input:focus-visible {outline:2px solid var(--blue)}
+.scout-visual .play input:focus-visible {outline:2px solid var(--visual-ink)}
 
-.scout-visual .play input {appearance:none;border:0;padding:0;height:4px;border-radius:4px;background:linear-gradient(to right,var(--blue) var(--played),var(--border) var(--played))}
-.scout-visual .play input::-webkit-slider-thumb {appearance:none;height:10px;width:10px;border-radius:50%;background:var(--blue)}
-.scout-visual .play input::-moz-range-thumb {height:10px;width:10px;border:0;border-radius:50%;background:var(--blue)}
+.scout-visual .play input {appearance:none;border:0;padding:0;height:4px;border-radius:4px;background:linear-gradient(to right,var(--visual-ink) var(--played),var(--border) var(--played))}
+.scout-visual .play input::-webkit-slider-thumb {appearance:none;height:10px;width:10px;border-radius:50%;background:var(--visual-ink)}
+.scout-visual .play input::-moz-range-thumb {height:10px;width:10px;border:0;border-radius:50%;background:var(--visual-ink)}
+
+.scout-visual .call-media{display:block;width:100%;height:100%;object-fit:contain}
+.scout-visual .comparison,.scout-visual .spatial{height:100%;min-height:195px;display:flex;flex-direction:column}
+.scout-visual .comparison .visual-plot,.scout-visual .spatial svg{flex:1;min-height:140px;width:100%;height:0}
+.scout-visual .series-key,.scout-visual .waypoints,.scout-visual .spatial-controls{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;padding:12px 16px;gap:8px 16px;font-size:13px;color:var(--text-soft)}
+.scout-visual .series-key span{overflow-wrap:anywhere}
+.scout-visual .comparison .label:before,.scout-visual .series-key span:before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--dot);margin-right:8px}
+.scout-visual .comparison .explanation{width:100%;padding-block:14px;min-height:min-content}
+.scout-visual .comparison .value{text-align:right;color:var(--text)}
+.scout-visual .comparison .reading{font-weight:600;font-size:18px;text-align:center}
+.scout-visual .comparison .value small{display:block;margin-top:3px;color:var(--muted)}
+.scout-visual .comparison input{width:100%;accent-color:var(--text);margin:14px 0 4px;cursor:pointer}
+.scout-visual .spatial svg{cursor:grab;touch-action:none;user-select:none}
+.scout-visual .spatial svg:active{cursor:grabbing}
+.scout-visual .spatial-controls,.scout-visual .waypoints{gap:5px;padding:8px;flex-shrink:0}
+.scout-visual .spatial-controls button,.scout-visual .waypoints button{font:inherit;color:var(--text-soft);border-radius:20px;background:var(--hover);border:0;padding:6px 11px;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
+.scout-visual .spatial-controls button:hover,.scout-visual .waypoints button:hover{background:var(--selected)}
+.scout-visual .spatial:has(+ .waypoints){height:calc(100% - 48px)}
+
+.scout-visual .comparison .explanation article{padding-block:clamp(8px,3.3vh,22px)}
+.scout-visual .comparison .explanation .value small{font-size:12px}

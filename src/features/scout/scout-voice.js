@@ -161,7 +161,7 @@ window.installScoutVoice=function(logo){
       c.capture?.port.postMessage({playback:false})
     }
   }
-  function speak(c,text,answerText=false){
+  function speak(c,text,answerText=false,lead){
     const generation=c.generation
     const current=()=>c===active && generation===c.generation
     c.playback=c.playback.then(async()=>{
@@ -211,6 +211,7 @@ window.installScoutVoice=function(logo){
           audio=prepared.value
         }
       }catch{
+        if(lead)lead.failed=true
         // Keep the response or approval visible if speech is unavailable.
         if(current()){
           if(answerText && c.unheard && c.stream)
@@ -426,7 +427,7 @@ window.installScoutVoice=function(logo){
     review(c,decision,true)
     const content=document.createElement('div')
     content.className='voice-content'
-    c.chat.preview(content,reply,()=>setView('Miniplayer'))
+    if(!reply.presentation)c.chat.preview(content,reply,()=>setView('Miniplayer'))
     const visual=!!content.childElementCount
     if(visual)panel.prepend(content)
     if(!decision && (visual || reply.deliveries?.length || reply.agentDelivery || reply.changes?.length || reply.webCitations?.length)){
@@ -444,7 +445,7 @@ window.installScoutVoice=function(logo){
           actions.prepend(back)
           // A receipt can arrive before the saved file loads. Keep its
           // controls available unless the exact results are visible.
-          if(!math && !reply.generatedMedia && !reply.deliveries?.length && !reply.webCitations?.length){
+          if(!math && !reply.generatedMedia && !reply.deliveries?.length){
             outputReady=()=>{
               if(c!==active || !back.isConnected)return
               if(c.live.showing(reply)){
@@ -467,6 +468,7 @@ window.installScoutVoice=function(logo){
     listen(c,visual && panel.querySelector('.scout-rich-reply')?'':reply.webCitations?.length?spoken:body)
     c.last=spoken
     c.live?.rememberMail(spoken)
+    if(reply.spokenLead?.text===spoken && !reply.spokenLead.failed)return
     c.unheard=spoken
     speak(c,spoken,true)
   }
@@ -705,8 +707,15 @@ window.installScoutVoice=function(logo){
     const ctx=new AudioContext({sampleRate:16000})
     const chatPane=scoutVisiblePanes().find(pane=>scoutIsChatPane(pane) && pane.scoutChatVisible?.())
     const lifecycle=new AbortController()
-    const session=owner=>owner.createScoutVoiceSession(lifecycle.signal,reply=>answer(c,reply),preview=>{
-      if(active===c && !c.pending && !c.recording && !c.displayed && !c.chat.status().away){
+    const session=owner=>owner.createScoutVoiceSession(lifecycle.signal,reply=>answer(c,reply),(preview,live)=>{
+      if(active===c && !c.outside && !c.pending && !c.recording && !c.displayed && !c.chat.status().away){
+        if(live && !live.spokenLead && live.current() && !c.speech && !c.player &&
+            !/https?:|[*#|_\\$]/.test(preview)){
+          const text=scoutMath.speech(preview).replace(/\s+/g,' ').trim()
+          const lead=live.spokenLead={text}
+          c.unheard=text
+          speak(c,text,true,lead)
+        }
         listen(c,preview)
         scoutMath.show(caption,scoutMath.preview(preview))
       }
@@ -723,7 +732,7 @@ window.installScoutVoice=function(logo){
       }).catch(()=>false).finally(()=>{opening=null})
     }
     c.live=window.createScoutLiveMail?.({
-      dialog,showReview:()=>setView('Window'),showFileMode:mode=>setView(mode,true),chat:{status:()=>c.chat.status(),mailAccess:()=>c.chat.mailAccess()},signal:lifecycle.signal,reduced,hidePanel,
+      dialog,showReview:()=>setView('Window'),showFileMode:mode=>setView(mode,true),chat:{status:()=>c.chat.status(),mailAccess:()=>c.chat.mailAccess(),visualHistory:()=>c.chat.visualHistory()},signal:lifecycle.signal,reduced,hidePanel,
       stopSpeaking:()=>{interrupt(c);listen(c)},
       say:line=>{c.last=line;listen(c,line);return speak(c,line)},
       status:line=>listen(c,line)

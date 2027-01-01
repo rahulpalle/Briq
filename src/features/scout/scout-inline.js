@@ -66,8 +66,12 @@ const scoutInline=(()=>{
     if(/\b(?:search (?:the )?(?:web|internet)|look (?:up .+ )?online|from (?:the )?(?:web|internet)|web results)\b/.test(text))return 'web';
   }
   function needsMarketSources(prompt){
-    return /\b(?:stocks?|tickers?|share prices?|watch ?list|market movers|stock quotes?)\b/i.test(prompt) &&
-      /\b(?:live|current|today|now|latest|recent|real[ -]?time|web|online)\b/i.test(prompt) &&
+    const current=/\b(?:stocks?|tickers?|share prices?|watch ?list|market movers|stock quotes?)\b/i.test(prompt) &&
+      /\b(?:live|current|today|now|latest|recent|real[ -]?time|web|online)\b/i.test(prompt);
+    const performance=/\b(?:returns?|cagr|adjusted close|total shareholder return|stock performance|stock price history)\b/i.test(prompt) &&
+      /\b(?:past|over|last|since|yearly|annual(?:i[sz]ed)?|historical|\d+\s*[- ]?\s*(?:years?|yrs?|y|months?)|(?:19|20)\d\d)\b/i.test(prompt) &&
+      /\b(?:stocks?|tickers?|shares?|etfs?|funds?|indices|index|market|spy|qqq|googl?|meta|apple|google|microsoft|nvidia)\b/i.test(prompt);
+    return (current || performance) &&
       !/\b(?:mock|demo|sample|example|simulated|hypothetical|fictional|my data|using these|from this)\b/i.test(prompt);
   }
   function callIntent(prompt,live){

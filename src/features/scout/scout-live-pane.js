@@ -25,6 +25,7 @@ window.addEventListener('scout-data-changed',({detail})=>{
     if(view==='Scheduled' && !document.querySelector('dialog[open]'))render();
   }
   if(app==='Mail')document.querySelector('.comm-connected-mail')?.dispatchEvent(new CustomEvent('scout-mail-refresh',{detail}));
+  if(app==='Sheets')window.frameElement?.scoutRefreshSeries?.();
   if(app==='Sheets' && window.frameElement?.dataset.scoutView==='Charts'){
     scoutSyncFiles();
     document.querySelector('.report-editor,.scout-output-inline')?.dispatchEvent(new Event('scout-sheet-updated'));
@@ -65,6 +66,7 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
         return true;
       }
       if(records)return view!=='Meetings' && view!=='Scheduled';
+      window.frameElement?.scoutRefreshSeries?.();
       window.scoutRefreshPreview?.();
       if(name==='Charts' && scoutEditorHere()?.type==='Chart'){
         const report=scoutEditorHere().readFile().content;
@@ -554,7 +556,7 @@ function installCallFiles(name,strip){
       }
     }));
     if(data.visual){
-      panel.disposeVisual=scoutVisuals.render(panel,data.visual,data.clock);
+      panel.disposeVisual=scoutVisuals.render(panel,data.visual,data.clock,data.channel);
       const links=scoutInline.callSources(data.sources);
       if(links.childElementCount)panel.append(links);
     }
