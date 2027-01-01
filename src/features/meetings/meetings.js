@@ -85,19 +85,10 @@ function meetingParticipantLabel(name,email){
   return (name && name!==email ? name : email.split('@')[0])+' ('+email+')';
 }
 function meetingSections(record){
-  const tasks=[];
-  if(record.id && !record.provider){
-    for(const folder of files.filter(file=>!file.trash && isContainer(file))){
-      for(const task of folder.tasks || []){
-        if(task.source?.kind==='record' && task.source.id===record.id)tasks.push({folder,task});
-      }
-    }
-  }
   const local=record.provider?[]:files.filter(file=>!file.trash && ((record.id && file.meetingId===record.id) || (file.scoutArtifact?.room && !file.meetingId && file.scoutArtifact.room===meetingRoomId(record.url))));
   const notes=local.filter(file=>file.type==='Note' && !file.scoutArtifact && !file.meetingArchiveKey);
   function updateCounts(saved={}){
     const values={
-      tasks:tasks.length,
       artifacts:local.length-notes.length+(saved.files?.length || 0),
       chat:saved.chatCount ?? (saved.chat?.match(/^\[\d{4}-\d\d-\d\dT/gm)?.length || 0),
       transcript:Number(Boolean(saved.transcriptLines?.length || saved.transcript?.trim())),
@@ -110,7 +101,7 @@ function meetingSections(record){
   const slots={updateCounts};
   slots.review=createMeetingReviewTabs(slots);
   updateCounts();
-  for(const {folder,task} of tasks)slots.tasks.append(button(task.title,()=>projectTaskDialog(folder,task)));
+  slots.refreshTasks=meetingTasks.attach(record,slots.tasks);
   if(!record.provider){
     const artifacts=element('div','','attachment-group');
     for(const file of local){
@@ -144,6 +135,7 @@ function createMeetingReviewTabs(slots){
       tab.setAttribute('aria-selected',String(i===index));
       tab.tabIndex=i===index?0:-1;
       panel.hidden=i!==index;
+      if(i===index && panel.dataset.material==='tasks')slots.refreshTasks?.();
     });
   }
   review.append(tablist);
@@ -552,6 +544,7 @@ function showAutomaticMeetingArchives(record,area,material,slots) {
                 slots.summary.textContent=hasSummary ? summarizeMeetingTranscript(lines,saved.notes || '').replace(/^Meeting summary\n/,'') : '';
               }
               if(saved.notes)slots.notes.replaceChildren(element('pre',saved.notes));
+              slots.refreshTasks(saved);
             }else if(material)notes.replaceChildren(material==='notes' ? element('pre',saved.notes || 'No notes') : transcriptView);
             else notes.replaceChildren(element('h4','Summary'),element('pre',summarizeMeetingTranscript(saved.transcriptLines || parseMeetingTranscript(saved.transcript),saved.notes || '')),
               element('h4','Notes'),element('pre',saved.notes || 'No notes'),
@@ -2841,8 +2834,10 @@ function commitMeetingDraft(kind,data,room,previous){
   if(kind==='task'){
     const folder=data.folder?files.find(f=>f.id===data.folder&&f.type==='Folder'&&!f.trash):create('Folder',data.newFolder);
     if(!folder?.name?.trim())throw Error('Select or name a folder.');
+    const record=room && workspaceRecords.find(r=>r.type==='meeting' && !r.trash && !r.provider && meetingRoomId(r.url)===room);
     const task={id:crypto.randomUUID(),title,description:body,assignee:data.assignee,due:data.due,
-      priority:data.priority,status:'To do',workedAt:Date.now(),fileId:null};
+      priority:data.priority,status:'To do',workedAt:Date.now(),fileId:null,
+      ...(record && {source:{kind:'record',id:record.id,name:record.title}})};
     const next={...folder,updated:Date.now(),tasks:[...(folder.tasks||[]),task]};
     if(!save(data.folder?files.map(f=>f.id===folder.id?next:f):[...files,next]))throw Error('Could not save the task.');
     return task.id;
