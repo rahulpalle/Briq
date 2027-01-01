@@ -44,7 +44,7 @@ test(async({page,call,pane,type,wait})=>{
     }
     await pane('Visual 2').locator('.reading').waitFor();
     await pane('Calendar').locator('body.scout-pane').waitFor();
-    assert.deepEqual(await call.locator('iframe[data-scout-view]:visible').evaluateAll(fs=>fs.map(f=>f.contentWindow.canPreloadWorkspace())),[false,false,false]);
+    assert.deepEqual(await call.locator('iframe[data-scout-view]:visible').evaluateAll(fs=>fs.map(f=>f.hasAttribute("srcdoc")?!!f.contentDocument.querySelector('script[src="/office-opening.js"]'):f.contentWindow.canPreloadWorkspace())),[false,false,false]);
   };
   await linked();
   console.log('PASS cited views before reload');

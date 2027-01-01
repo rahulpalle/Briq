@@ -1,6 +1,13 @@
 // Calls and meeting previews use route keys, never model-provided URLs,
 // HTML, message text or commands to run inside another workspace.
 const scoutLiveViews=(()=>{
+  // Static same-origin document for generated visuals. No prompt, provider
+  // text or file data enters srcdoc. The parent supplies the validated UI.
+  const visualDocument='<!doctype html><html lang="en"><head><meta charset="utf-8">'+
+    '<script src="/theme.js" data-workspace></script>'+
+    ['theme','style','scout-math','preview-shell','scout-live-views'].map(name=>'<link rel="stylesheet" href="/'+name+'.css">').join('')+
+    '</head><body class="workspace-shell scout-pane scout-result-pane pane-library scout-visual-document">'+
+    '<header class="pane-head pane-fallback"><div class="pane-name"></div></header></body></html>';
   const pages={
     Mail:{view:'Email'},CRM:{view:'CRM',crmKind:'person'},Calendar:{view:'Calendar',calendar:'listWeek'},
     Tasks:{view:'Tasks'},Meetings:{view:'Meetings'},Calls:{view:'CRM',crmKind:'call'},Notes:{view:'Notes'},Messages:{view:'Messages'},
@@ -273,6 +280,9 @@ const scoutLiveViews=(()=>{
         if(anchor && valid())data.ready(anchor,frame);
       }).catch(()=>{}).finally(()=>{if(frame.painting===data)delete frame.painting;});
     }
+    // The parent owns links to saved sheets. A visual frame never opens
+    // storage, starts an Office engine, or requests workspace credentials.
+    window.addEventListener('storage',()=>queueMicrotask(refreshSeries),{signal});
     let reading;
     function refreshSeries(){
       const open=visuals,first=open.values().next().value;
@@ -285,19 +295,19 @@ const scoutLiveViews=(()=>{
       const update=async()=>{
         if(!file || file.type!=='Sheet')return;
         const book=await chartWorkbook(file,undefined,scoutCallCalculate);
-        return scoutVisuals.fromSheet(book.read(link.tab),file.name+' · '+link.tab);
+        return scoutVisuals.fromSheet(book.read(link.tab),file.name+' · '+link.tab,link.request);
       };
       update().catch(()=>null).then(result=>{
         if(reading!==ticket)return;
         reading=null;
         if(open!==visuals || signal.aborted || suspended)return;
         const panels=result?.panels || Array.from(open.values(),v=>({name:v.visual.name,title:'Source changed',
-          type:'text',text:'This range is no longer available as a numeric series. Check the source worksheet.'}));
+          type:'text',text:result?.text || 'This range is no longer available. Check the source worksheet.'}));
         const channels=scoutVisuals.link(panels);
         channels[0]?.select(first.channel?.x);
         const id=crypto.randomUUID();
         link.stamp=stamp;
-        visuals=new Map([...open].map(([key,data],i)=>[key,{...data,visual:panels[i],channel:channels[i],id,ready:()=>{}}]));
+        visuals=new Map([...open].map(([key,data],i)=>[key,{...data,visual:panels[i],session:{},channel:channels[i],id,ready:()=>{}}]));
         for(const key of displayed)if(visual(key))paint(key,frames.get(key));
       });
     }
@@ -306,7 +316,7 @@ const scoutLiveViews=(()=>{
       const clock=panels[0].fall && scoutVisuals.clock(panels[0].fall);
       const channels=scoutVisuals.link(panels);
       const next=visuals.size && visuals.values().next().value.id===id?visuals:
-        new Map(panels.map((visual,i)=>[scoutVisuals.slots[i],{visual,id,messageId:id,clock,sheet,channel:channels[i],sources:webCitations,ready}]));
+        new Map(panels.map((visual,i)=>[scoutVisuals.slots[i],{visual,id,messageId:id,clock,sheet,session:{},channel:channels[i],sources:webCitations,ready}]));
       const available=[...next.keys()].slice(0,limit-native.length);
       const old=visuals;
       visuals=next;
@@ -316,7 +326,12 @@ const scoutLiveViews=(()=>{
       const keep=name=>!visual(name) || next.has(name);
       previous=previous.filter(keep);
       recent=recent.filter(keep);
-      for(const name of old.keys())if(!next.has(name) && frames.has(name))remove(name);
+      // Keep empty visual frames warm when a lesson shrinks and expands.
+      // apply() still evicts them for any new app at the four-frame limit.
+      for(const name of old.keys())if(!next.has(name)){
+        const f=frames.get(name);
+        if(f?.hidden)f.contentWindow?.scoutClearVisual?.();
+      }
       if(available.length && available.length<next.size)return 'I kept the open apps. The remaining visuals are in Manage views.';
       if(!available.length)return 'All four views are in use. Choose a visual in Manage views to replace one.';
     }
@@ -522,6 +537,11 @@ const scoutLiveViews=(()=>{
         if(frames.get(name)!==frame || !frame.contentDocument)return;
         const doc=frame.contentDocument,win=frame.contentWindow;
         if(mounted.has(doc))return;
+        if(visual(name)){
+          const strip=doc.querySelector('.pane-fallback');
+          if(!strip)return;
+          installCallFiles(name,strip,win);
+        }
         mounted.add(doc);
         doc.documentElement.toggleAttribute('data-scout-three',displayed.length===3);
         win.scoutToggleFile=()=>toggleFile(name,frame);
@@ -543,7 +563,8 @@ const scoutLiveViews=(()=>{
         if(visual(name))paint(name,frame);
       };
       frame.addEventListener('load',frame.scoutPaneReady);
-      frame.src=workspaceRoute.hrefFromParams(params);
+      if(visual(name))frame.srcdoc=visualDocument;
+      else frame.src=workspaceRoute.hrefFromParams(params);
       frames.set(name,frame);
       surface.insertBefore(frame,pointer);
     }
@@ -649,7 +670,8 @@ const scoutLiveViews=(()=>{
         const {visual:p,channel,clock}=item;
         const i=channel?.values.indexOf(channel.x);
         const selected=i>=0?{columns:p.columns || [p.x,p.y],values:(p.points || p.rows)[i],unit:p.unit}:undefined;
-        return [{pane:key,name:p.name,title:p.title,type:p.type,selected,
+        const interaction=frames.get(key)?.contentDocument?.querySelector('.scout-visual')?.scoutContext?.();
+        return [{pane:key,name:p.name,title:p.title,type:p.type,selected,interaction,
           ...(p.fall?{height:p.fall.h,gravity:p.fall.g,seconds:clock.time}:{})}];
       });
       return data.length?data:undefined;
@@ -670,6 +692,9 @@ const scoutLiveViews=(()=>{
       }
       if(!visible.length)return;
       const controls=displayed.filter(visual).map(k=>frames.get(k)?.contentDocument?.querySelector('.scout-visual')).filter(Boolean);
+      const interactions=controls.map(c=>c.scoutCommand?.(cmd)).filter(Boolean);
+      if(interactions.length>1)return 'Expand the pane you want to control first.';
+      if(interactions.length===1)return interactions[0]();
       const rotate=/^(?:please )?(?:rotate|turn) (?:the )?(?:3d )?(model|globe|map) (left|right|up|down)$/.exec(cmd);
       const zoom=/^(?:please )?(zoom in|zoom out|reset)(?: on)? (?:the )?(?:3d )?(model|globe|map)$/.exec(cmd);
       const center=/^(?:please )?(?:center|centre|focus) (?:the )?(?:globe|map) on (.+)$/.exec(cmd);

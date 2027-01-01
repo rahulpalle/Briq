@@ -6,6 +6,7 @@ window.scoutDataChanged=change=>{
     const host=window.frameElement?.hasAttribute('data-scout-view')?parent:window;
     const panes=host.document.querySelectorAll('#scout-voice iframe[data-scout-view]');
     if(!panes.length)return;
+    if(change.app==='Sheets')Array.from(panes).find(f=>f.scoutRefreshSeries)?.scoutRefreshSeries();
     if(host===window)workspaceDashboard.refresh(change.app);
     for(const target of [host,...Array.from(panes,f=>f.contentWindow)]){
       if(!target || target===window)continue;
@@ -312,7 +313,10 @@ if(window.frameElement?.hasAttribute('data-scout-view')){
 
 // Keep saved files inside their own same-origin call pane. The workbook
 // inspector never registers a second editing session or saves a preview.
-function installCallFiles(name,strip){
+function installCallFiles(name,strip,realm=globalThis){
+  const window=realm,document=realm.document;
+  const visualOnly=!!window.frameElement?.scoutDismiss;
+  const currentEditor=()=>visualOnly?null:scoutEditorHere();
   let output,refreshTimer,sequence=0;
   // Storage changes also arrive for every new chat turn. Refresh a
   // read-only preview only if its own saved file changed. Let the call's
@@ -380,7 +384,7 @@ function installCallFiles(name,strip){
   }
   if(name==='Files' || name==='Space'){
     document.addEventListener('workspace-page-navigated',()=>{
-      if(!output && !scoutEditorHere())showLibrary();
+      if(!output && !currentEditor())showLibrary();
     });
     window.scoutOpenContainer=async(id,title,valid)=>{
       const ticket=++sequence;
@@ -417,24 +421,28 @@ function installCallFiles(name,strip){
     };
   }
   function safeToSwitch(){
-    const editor=scoutEditorHere();
+    const editor=currentEditor();
     return !document.querySelector('dialog[open]') && !editor?.dirty?.() && !editor?.busy?.() && !editor?.isNew?.();
   }
   window.scoutFileContext=()=>{
-    const id=scoutEditorHere()?.routeFile?.id || output?.dataset.fileId;
+    const id=currentEditor()?.routeFile?.id || output?.dataset.fileId;
     if(id && scoutStoredFile(id))return {id,worksheet:output?.dataset.sheet,cell:output?.dataset.cell};
   };
+  // Dedicated visual frames only render the already validated turn. They
+  // never need the file library or a provider connection to become ready.
+  if(visualOnly)window.scoutClearVisual=close;
   window.scoutShowOutput=async(data,valid)=>{
     const ticket=++sequence;
-    await window.workspaceShellReady;
+    if(visualOnly && !data.visual)return;
+    if(!visualOnly)await window.workspaceShellReady;
     // A linked report refresh uses normal autosave. Give it time to finish
     // before switching reports, without saving or discarding user changes.
-    const current=scoutEditorHere();
+    const current=currentEditor();
     if(current?.type==='Chart' && !current.isNew() && autosaveEnabled()){
       const until=Date.now()+autosaveDelay+750;
       while(current.dirty() && Date.now()<until){
         await new Promise(resolve=>setTimeout(resolve,100));
-        if(ticket!==sequence || !valid() || current!==scoutEditorHere() || !autosaveEnabled())return;
+        if(ticket!==sequence || !valid() || current!==currentEditor() || !autosaveEnabled())return;
       }
     }
     const available=()=>ticket===sequence && valid() && window.frameElement && !window.frameElement.hidden && safeToSwitch();
@@ -446,7 +454,7 @@ function installCallFiles(name,strip){
       scoutSyncFiles();
       file=scoutStoredFile(data.fileId);
       if(!file || file.type!==data.type || file.assistantChat || isContainer(file))return;
-      if(scoutEditorHere()?.routeFile?.id===file.id)return strip;
+      if(currentEditor()?.routeFile?.id===file.id)return strip;
     }
     const panel=element('section','','scout-output');
     if(data.preview){
@@ -530,7 +538,7 @@ function installCallFiles(name,strip){
       }
     }
     if(!available())return;
-    if(scoutEditorHere() && !closeEditor())return;
+    if(currentEditor() && !closeEditor())return;
     close();
     if(!panel.childElementCount && !data.visual){
       if(file)openWorkspaceFile(file,false,{nativeFileTab:true});
@@ -556,7 +564,8 @@ function installCallFiles(name,strip){
       }
     }));
     if(data.visual){
-      panel.disposeVisual=scoutVisuals.render(panel,data.visual,data.clock,data.channel);
+      document.adoptNode(panel);
+      panel.disposeVisual=scoutVisuals.render(panel,data.visual,data.clock,data.channel,data.session);
       const links=scoutInline.callSources(data.sources);
       if(links.childElementCount)panel.append(links);
     }
@@ -565,6 +574,7 @@ function installCallFiles(name,strip){
     selected?.scrollIntoView({block:'nearest',inline:'nearest'});
     return panel.querySelector('[data-focus]') || selected || panel.querySelector('.scout-data-title,td') || strip;
   };
+  if(visualOnly)return;
   const editor=document.getElementById('editor');
   // The standard file path is hidden in a call. Keep its native Back action
   // available, including the existing save-before-leaving checks.

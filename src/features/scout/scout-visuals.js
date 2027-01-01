@@ -2,17 +2,40 @@
 // vocabulary, geometry, playback and calculations all belong to Briq.
 const scoutVisuals=(()=>{
   const slots=['Visual 1','Visual 2','Visual 3','Visual 4'];
+  // Read-only experiences can use a visible file as a source. Keep explicit
+  // workspace writes, navigation and delivery on their original action path.
+  function activity(input){
+    // "Build a quiz from my notes" is a preview. "Build a quiz in a
+    // document" goes through the regular file tools instead.
+    const task=input.replace(/\b(?:from|based on|using|about|on|of|for|out of) (?:my |our |the |this |that |these |current |visible |selected )*(?:notes?|files?|slides?|documents?|docs?|pdfs?|spreadsheet|workbook|sheet|report|data|reading|chapter|email|calendar|messages?)\b/g,'');
+    if(/\b(?:update|modify|create|make|add|build|set|write|populate|insert|append|change|fill|put)\b.{0,55}\b(?:new |in |to |a |an |the |my |our |this |that )(?:spreadsheet|workbook|sheet|doc|document|presentation|slides?|event|reminder|task|message|file|folder|email|note|form|quiz form|calendar)\b/.test(task) ||
+       /\b(?:as (?:a |an )?(?:file|pdf|docx|csv|xlsx|pptx|sheet|document)|set cell|change cell|insert|append|paste|update|set a reminder|don'?t|do not|never)\b/.test(input))return false;
+    const learn=/\b(?:quiz me|test me (?:on|about|with)|give me a quiz|pop quiz|practice (?:exam|problems?|test|quiz|questions?)|flash[ -]?cards?|study (?:guide|session|plan)|help me (?:study|revise|practice|learn|prepare for)|multiple[ -]choice (?:quiz|questions?|test)|drill me|exam prep|walk me through (?:this|my|the) (?:reading|chapter|pdf|notes)|mock interview|interactive (?:quiz|exercise))\b/.test(input) ||
+      /\b(?:make|create|generate|build|prepare|give me) (?:me )?(?:a |an |some )?(?:short |quick |new |interactive )?quiz\b/.test(input) ||
+      /(?:hazme (?:un examen|preguntas)|ponme a prueba|ayúdame a estudiar|tarjetas de estudio|interroge-moi|quizze mich|问我问题|帮我复习|クイズを出して)/u.test(input);
+    const compare=/\b(?:(?:interactive|sortable|filterable|searchable) (?:table|matrix)|research (?:matrix|grid|table|brief)|(?:decision|evidence|comparison|risk|priority|trade[ -]?off|pricing|vendor|literature|feature) matrix|literature review|compare (?:these|the|my) (?:sources|studies|papers|articles|reports|proposals|vendors)|research .{1,200} (?:with (?:sources|citations)|and compare|side by side))\b/.test(input);
+    const forecast=/\b(?:interactive forecast|scenario (?:analysis|comparison|planner|planning)|what[ -]if (?:analysis|scenario|model|calculator)|model (?:the |my |our )?(?:growth|cash flow|revenue|demand|budget|inventory|capacity|costs?|savings))\b/.test(input) ||
+      /\b(?:show|make|give|run|build|create|calculate|compare|project|estimate|simulate|predict|model|plot|visualize) .{0,60}(?:forecast|projections?|growth scenarios?|break[ -]?even|best and worst case)\b/.test(input) ||
+      /^(?:(?:hey scout|please|can you|could you|can u)[ ,]+)*(?:forecast|project) (?:the|my|our|how|what|next|sales|costs?|revenue|demand|inventory|growth|cash|attendance|expenses|traffic|monthly|quarterly|\d+)\b/.test(input);
+    return learn || compare || forecast;
+  }
+  function publicResearch(prompt){
+    return /\b(?:from (?:the )?(?:web|internet)|search (?:the )?(?:web|internet)|web (?:research|sources)|online sources|published studies|peer.reviewed (?:sources|studies|papers)|with (?:public |web |online )?(?:sources|citations)|cite (?:your |the )?sources)\b/i.test(prompt) &&
+      !/\b(?:my |our |this |these |attached |uploaded |workspace |provided |given )(?:sources?|papers?|documents?|articles?|pdfs?|notes?|files?|studies|reports?|data|citations?)\b/i.test(prompt);
+  }
   function requested(input,active=false){
     const s=input.trim().toLowerCase().replaceAll('’',"'").replace(/\s+/g,' ');
     if(typeof scoutMedia!=='undefined' && scoutMedia.intent(input))return false;
     if(scoutLiveWorkflows.noScreens(s) ||
        /\b(?:send|forward|publish|schedule|delete|archive|save|export|download|write to|rename|edit|add to|attach|share|invite|open|close|pin|unpin|upload|import|move|switch to|in a file|draft|compose|remind|set up|mark as|generate (?:an? )?(?:image|video))\b/.test(s))return false;
+    if(activity(s))return true;
     if(/\b(?:interactive (?:graph|chart|comparison|visual)|visual explanation|animated diagram|diagram|visuali[sz]e|illustrate)\b/.test(s) &&
        /\b(?:based on|using|from|of|about|in) (?:the |my |this |that |these |our |selected |connected |open |current )*(?:workspace|spreadsheet|sheet|doc|notes?|file|mail|emails?|calendar|tasks?|report|data|results|crm|plugins?)\b/.test(s) &&
        !/\b(?:create (?:a |an |new )?(?:task|event|file|sheet|doc)|add .+ to|update|change|modify|paste|insert)\b/.test(s))return true;
     if(/\b(?:my |our |the |this |a |an |new )?(?:inbox|emails?|messages?|gmail|calendar|tasks?|meetings?|crm|files?|workbooks?|spreadsheets?|sheets?|docs?|slides?|documents?|presentations?|folders?|notes?|pdfs?|pptx|csv|plugins?|bots?|workspace|connected apps?|my (?:contacts|customers|projects|chats|dashboard|messages|deals|leads|schedule|day|week))\b/.test(s) ||
        /^(?:(?:hey )?scout,? |please |can you )*(?:go back|back|return|stop|pause|resume|undo|redo|cancel|repeat|start over|remove|hide|clear|replace|swap|focus|expand|minimize|maximize|add (?:a )?(?:screen|view|pane))\b/.test(s))return false;
     if(/\b(?:3-?d (?:view|model|shape|diagram|structure|plot|scene|drawing|of)|rotat(?:e|able) .+ (?:object|model)|globe|map (?:the |of |a route|these )|interactive (?:graph|chart|model|plot|simulation|comparison)|side.by.side (?:graphs?|plots?)|multi[ -]?(?:line|series) (?:chart|graph|plot)|plot .+ (?:vs\.?|versus|over time|against)|graph .+(?: vs | versus | compared (?:to|with) | and )|visuali[sz]e .+ together|show (?:a |the )?(?:route|anatomy|structure) of)\b/.test(s))return true;
+    if(active && /^(?:(?:please|now|and|then|next)[, ]+)*(?:harder|easier|quiz me again|more practice|give me (?:a hint|another question|more questions)|explain (?:my|that|the) answer|what did i miss|change (?:the )?(?:rate|growth|assumptions)|switch to flashcards|compare scenarios)\b/.test(s))return true;
     if(active && /^(?:(?:ok(?:ay)?|please|and|but|now|then|next|instead|so)[, ]+)*(?:add (?:another |one more )?(?:curve|series|line|dimension|scenario|label)|include |compare (?:it|them|that|those)|zoom (?:in|out)|label |recalculate|plot (?:it|that|those)|simplify|what changes|how (?:would|does) (?:this|that|it)|can (?:u|you) (?:add|include|plot|highlight|label|compare|adjust) )\b/.test(s))return true;
     if(active && /^(?:(?:ok(?:ay)?|please|and|but|now|then|next|instead|so)[, ]+)*(?:what (?:about|if|happens)|how about|why|try |change |use |assume |make (?:it|that|this|those|the) |redo |run (?:that|it)|zoom in on|add (?:a |an )?(?:graph|example|diagram|plot|chart|equation|comparison)|show (?:me )?(?:it|that|this|the same|another)|slower|faster|simpler|again|give me another|more detail|do (?:that|it|the same)|can (?:you|u) (?:change|make it|use|do that))\b/.test(s))return true;
     if(/\b(?:walk me through|teach me|help me understand|break (?:it|this|that|.{1,120}?) down|show (?:me )?how|let me see how|map out|break down|help me picture|picture this|help me visualize|show what|can i see how|show me why|demonstrate|explain|illustrate|visual(?:ly|s)?|diagram|infographic|visuali[sz]ation of how|animate|simulate|step.by.step|worked example|in (?:one|two|three|four|[1-4]) (?:panes?|views?|screens?)|what would .+ look like|draw .+ (?:works?|cycle|path)|solve .+ (?:and show|with)|how (?:do|does) .+ work|graph .+ against .+)\b/.test(s) ||
@@ -73,25 +96,90 @@ const scoutVisuals=(()=>{
     const {columns,rows}=raw;
     if(!Array.isArray(columns) || columns.length<2 || columns.length>7 ||
         !columns.every(c=>text(c,36)) || new Set(columns.map(c=>text(c,36).toLowerCase())).size!==columns.length ||
-        !Array.isArray(rows) || rows.length<2 || rows.length>240 ||
+        !Array.isArray(rows) || rows.length<2 || rows.length>(raw.observed?360:240) ||
+        (raw.observed!=null && (!Number.isInteger(raw.observed) || raw.observed<2 || raw.observed>240 || raw.observed>=rows.length)) ||
         !rows.every((r,i)=>Array.isArray(r) && r.length===columns.length && r.every(number) &&
           (!i || r[0]>rows[i-1][0])))return;
-    return {...base,columns:columns.map(c=>text(c,36)),rows,unit:text(raw.unit,22)};
+    return {...base,columns:columns.map(c=>text(c,36)),rows,unit:text(raw.unit,22),...(raw.observed?{observed:raw.observed}:{})};
   }
   function wholeSheet(prompt){
-    return /^(?:(?:please|(?:can|could|would) (?:you|u)) )*(?:show|give|make|create|draw|build|plot)(?: me)? (?:an? )?(?:interactive|linked) (?:graph|chart|comparison|plot) (?:of|from|for|using) (?:this|the|my|that|current|visible) (?:spreadsheet|worksheet|sheet|workbook)(?: (?:and|with) (?:the |a )?(?:details|values)(?: pane)?)?[.!?]*$/i.test(prompt.trim());
+    const cmd=prompt.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.!?]+$/,'')
+      .replace(/^(?:(?:hey scout,?|please|(?:can|could|would) (?:you|u)) )+/,'');
+    const src=/ (?:of|from|for|using|based on) (?:this|the|my|that|current|visible) (?:spreadsheet|worksheet|sheet|workbook)(?: (?:and|with) (?:the |a )?(?:details|values)(?: pane)?)?$/.exec(cmd);
+    if(!src)return;
+    const verb=cmd.slice(0,src.index).replace(/^(?:show|give|make|create|draw|build|plot|generate)(?: me)? (?:an? )?/,'');
+    if(/^(?:interactive|linked) (?:graph|chart|comparison|plot)$/.test(verb))return {kind:'chart'};
+    if(/^(?:sortable|interactive|searchable|filterable) table$/.test(verb))return {kind:'table'};
+    if(/^(?:study )?flash[ -]?cards$/.test(verb))return {kind:'cards'};
+    const trend=/^(?:(?:linear )?forecast(?: for)?|project) (?:the )?next (\d{1,3}) (?:periods?|steps?|rows?)$/.exec(verb);
+    if(trend)return {kind:'trend',horizon:Number(trend[1])};
+  }
+  // A transparent baseline for evenly spaced data. Hold out the final row
+  // to show a real one-step error, then refit on all observations.
+  function trend(source,horizon){
+    const {columns,rows,title}=source;
+    const n=rows.length,step=rows[1][0]-rows[0][0];
+    if(n<4 || horizon<1 || horizon>120 || !Number.isInteger(horizon) ||
+      rows.some((r,i)=>Math.abs((r[0]-rows[0][0])-step*i)>Math.abs(step)*1e-7))return;
+    const fit=(size,j)=>{
+      const center=(size-1)/2;
+      let sum=0,xy=0,xx=0;
+      for(let i=0;i<size;i++){
+        const d=i-center;
+        sum+=rows[i][j];xy+=d*rows[i][j];xx+=d*d;
+      }
+      return i=>sum/size+(i-center)*xy/xx;
+    };
+    const rounded=x=>Number(x.toPrecision(6));
+    const forecasts=columns.slice(1).map((_,i)=>fit(n,i+1));
+    const estimates=Array.from({length:horizon},(_,i)=>[
+      Number((rows[n-1][0]+step*(i+1)).toPrecision(14)),...forecasts.map(fn=>rounded(fn(n+i)))]);
+    const checks=columns.slice(1).map((label,i)=>{
+      const actual=rows[n-1][i+1],prediction=fit(n-1,i+1)(n-1);
+      return [label,actual,rounded(prediction),rounded(Math.abs(prediction-actual))];
+    });
+    const graph=panel({...source,name:'Linear trend',observed:n,rows:[...rows,...estimates],
+      note:'Dashed lines show projections from '+n+' observations. Seasonality and changes in conditions are not modeled.'});
+    const table=panel({type:'matrix',name:'Projections',title,headings:columns,rows:estimates});
+    const check=panel({type:'matrix',name:'Backtest',title:'Held out '+columns[0]+' '+rows[n-1][0],
+      headings:['Series','Actual','Predicted','Absolute error'],rows:checks,
+      note:'The last observation was excluded when computing this check. One error does not establish accuracy.'});
+    if(graph && table && check)return [graph,table,check];
   }
   // Use exact data from the selected tab. Never guess how to impute a
   // missing value, interpret text, aggregate, filter or downsample a sheet.
-  function fromSheet(matrix,name){
-    if(!Array.isArray(matrix) || matrix.length<3 || matrix.length>241 ||
-        !matrix.every(row=>Array.isArray(row) && row.length===matrix[0].length))return;
+  function fromSheet(matrix,name,request={kind:'chart'}){
+    const report=(panels,speech)=>({panels,speech,text:speech+'\n\n'+panels.map(describe).join('\n\n')});
+    const fail=text=>({text,speech:text});
+    if(!Array.isArray(matrix) || !Array.isArray(matrix[0]))return;
+    const [header,...body]=matrix;
+    if(request.kind==='cards'){
+      const deck=body.every(row=>Array.isArray(row) && row.length===2) && header.length===2 &&
+        panel({type:'practice',name:'Flashcards',title:name,cards:body.map(([q,a])=>({
+          question:number(q)?String(q):q,answer:number(a)?String(a):a
+        }))});
+      if(!deck)return fail('Use two columns with headers, then 1 to 60 complete question and answer rows.');
+      return report([deck],'There are '+body.length+' cards. The first column holds the questions.');
+    }
+    if(request.kind==='table'){
+      const rows=body.map(row=>Array.isArray(row)?row.map(v=>typeof v==='string' && String(Number(v))===v?Number(v):v):row);
+      const table=panel({type:'matrix',name:'Table',title:name,headings:header,rows});
+      if(!table || !plan([table]))return fail('Choose a smaller table with distinct headers, up to 12 columns and 500 rows.');
+      return report([table],'Showing '+rows.length+' rows. Search or select a column to sort.');
+    }
+    const problem=request.kind==='trend'?fail('For a linear forecast, use 4–240 equally spaced numeric observations with headers and 1–120 future periods. Check for missing cells.'):undefined;
+    if(matrix.length<3 || matrix.length>241 ||
+        !matrix.every(row=>Array.isArray(row) && row.length===matrix[0].length))return problem;
     const columns=matrix[0].map(v=>String(v??''));
-    if(columns.length>7 || columns.some(s=>s.length>36))return;
+    if(columns.length>7 || columns.some(s=>s.length>36))return problem;
     const numeric=v=>number(v)?v:typeof v==='string' && /^-?\d+(?:\.\d+)?$/.test(v.trim())?Number(v):NaN;
     const rows=matrix.slice(1).map(r=>r.map(numeric));
     const source=panel({type:'series',name:'Graph',title:name,columns,rows});
-    if(!source)return;
+    if(!source)return problem;
+    if(request.kind==='trend'){
+      const result=trend(source,request.horizon);
+      return result?report(result,'This linear projection uses all '+rows.length+' observations. I held out the last row separately to check the method.'):problem;
+    }
     const speech='Showing '+(columns.length-1===1?columns[1]:(columns.length-1)+' series')+' by '+columns[0]+'.';
     return {panels:[source,{...source,type:'values',name:'Details'}],speech,text:speech+'\n\n'+describe(source)};
   }
@@ -140,10 +228,69 @@ const scoutVisuals=(()=>{
     });
     return channels;
   }
+  const validText=(s,max)=>typeof s==='string' && s.trim().length>0 && s.length<=max;
+  const distinct=words=>new Set(words.map(w=>w.trim().toLowerCase())).size===words.length;
+  function practice(raw,base){
+    const {cards}=raw;
+    if(!Array.isArray(cards) || !cards.length || cards.length>60)return;
+    const clean=[];
+    for(const c of cards){
+      if(!validText(c?.question,700) || !validText(c.answer,1000) ||
+          (c.why!=null && (typeof c.why!=='string' || c.why.length>700)))return;
+      const item={question:c.question.trim(),answer:c.answer.trim(),why:text(c.why,700)};
+      if(c.options!=null){
+        if(!Array.isArray(c.options) || c.options.length<2 || c.options.length>6 ||
+          !c.options.every(opt=>validText(opt,300)) || !distinct(c.options))return;
+        item.options=c.options.map(opt=>opt.trim());
+        if(!item.options.includes(item.answer))return;
+      }
+      clean.push(item);
+    }
+    return {...base,cards:clean};
+  }
+  function matrix(raw,base){
+    const {headings,rows}=raw;
+    if(!Array.isArray(headings) || headings.length<2 || headings.length>12 ||
+      !headings.every(h=>validText(h,64)) || !distinct(headings) ||
+      !Array.isArray(rows) || rows.length<1 || rows.length>500 ||
+      !rows.every(row=>Array.isArray(row) && row.length===headings.length &&
+        row.every(v=>number(v) || typeof v==='string' && v.length<=1000) &&
+        row.some(v=>number(v) || v.trim())))return;
+    return {...base,headings:headings.map(h=>h.trim()),rows:rows.map(r=>r.slice())};
+  }
+  // Only the starting value and explicit assumptions come from the plan.
+  // Calculate the trajectory ourselves, without rounding between periods.
+  function project(p){
+    if(!p || !number(p.initial) || !Number.isInteger(p.periods) || p.periods<1 || p.periods>120 ||
+        !Array.isArray(p.scenarios) || !p.scenarios.length || p.scenarios.length>6 ||
+        !p.scenarios.every(c=>validText(c?.name,32) && number(c.growth) && c.growth>=-100 && number(c.net)) ||
+        !distinct(p.scenarios.map(c=>c.name)))return;
+    const rows=[[0,...p.scenarios.map(()=>p.initial)]];
+    for(let t=1;t<=p.periods;t++){
+      const values=p.scenarios.map(({growth,net},j)=>rows[t-1][j+1]*(1+growth/100)+net);
+      if(!values.every(number))return;
+      rows.push([t,...values]);
+    }
+    return rows;
+  }
+  function forecast(raw,base){
+    if(!validText(raw.period,22) || !validText(raw.unit,22) || !validText(raw.basis,300) || !project(raw))return;
+    return {...base,initial:raw.initial,period:raw.period.trim(),periods:raw.periods,
+      unit:raw.unit.trim(),basis:raw.basis.trim(),scenarios:raw.scenarios.map(({name,growth,net})=>({name:name.trim(),growth,net}))};
+  }
+  function projectionText(p){
+    const values=project(p).at(-1);
+    return [p.basis,'Starting value '+p.initial+' '+p.unit+'. Growth applies before each net change.',
+      ...p.scenarios.map(({name,growth,net},i)=>name+' · '+growth+'% and '+net+' net per '+p.period.toLowerCase()+
+        ' → '+Number(values[i+1].toPrecision(12))+' '+p.unit+' at '+p.period+' '+p.periods)].join('\n');
+  }
   function panel(raw){
     if(!raw || typeof raw!=='object')return;
     const type=raw.type;
     const base={type,name:text(raw.name,32) || 'Visual',title:text(raw.title,90) || 'Overview',note:text(raw.note,300)};
+    if(type==='practice')return practice(raw,base);
+    if(type==='matrix')return matrix(raw,base);
+    if(type==='forecast')return forecast(raw,base);
     if(type==='map' || type==='model')return spatial(raw,base);
     if(type==='series' || type==='values')return series(raw,base);
     if(type==='text' && text(raw.text))return {...base,text:text(raw.text,6000)};
@@ -174,7 +321,10 @@ const scoutVisuals=(()=>{
       description:'Dropped from rest at '+fmt(h)+' m, with gravity '+fmt(g)+' m/s² and no air resistance. At '+fmt(t)+' s, d = ½gt² = '+fmt(d)+' m. Height above ground = '+fmt(h)+' − '+fmt(d)+' = '+fmt(h-d)+' m.'};
   }
   function describe(p){
-    const body=p.text || (p.vertices && p.vertices.map(v=>v.join(' ')).join(', ')) ||
+    const body=p.text || (p.cards && p.cards.map((c,i)=>(i+1)+'. '+c.question).join('\n')) ||
+      (p.type==='forecast' && projectionText(p)) ||
+      (p.headings && [p.headings,...p.rows].map(row=>row.join(' · ')).join('\n')) ||
+      (p.vertices && p.vertices.map(v=>v.join(' ')).join(', ')) ||
       (p.columns && [p.columns.join(' · ')+(p.unit?' ('+p.unit+')':''),...p.rows.map(r=>r.join(' · '))].join('\n')) ||
       p.rows?.map(row=>row.filter(v=>v!=='').join(' · ')).join('\n') ||
       p.points?.map(([a,b])=>a+' '+p.x+' → '+b+' '+p.y).join(', ') ||
@@ -379,9 +529,10 @@ const scoutVisuals=(()=>{
     play.onclick=clock.play;
     range.oninput=()=>clock.seek(Number(range.value));
     reset.onclick=()=>clock.seek(0);
-    return clock.listen(window.frameElement,update);
+    return clock.listen(host.ownerDocument.defaultView.frameElement,update);
   }
   function simulation(host,fall,clock){
+    const document=host.ownerDocument;
     const art=node('div','scene');
     const {duration,h,g}=fall;
     let last;
@@ -407,8 +558,8 @@ const scoutVisuals=(()=>{
   }
   function worked(host,fall,clock){
     host.innerHTML=example(fall);
-    const {h,g}=fall,heading=document.querySelector('.scout-output-tools span');
-    return clock.listen(window.frameElement,t=>{
+    const {h,g}=fall,heading=host.ownerDocument.querySelector('.scout-output-tools span');
+    return clock.listen(host.ownerDocument.defaultView.frameElement,t=>{
       const d=t===fall.duration?h:Math.min(h,g*t*t/2);
       const time=fmt(t);
       if(heading)heading.textContent=heading.title='Height after '+time+(time==='1'?' second':' seconds');
@@ -422,7 +573,7 @@ const scoutVisuals=(()=>{
   function comparison(host,p,channel){
     const [axis,...names]=p.columns;
     const {rows}=p;
-    const group=node('div','comparison');
+    const group=node('div',p.observed?'comparison trend':'comparison');
     host.append(group);
     if(p.type==='values'){
       const body=node('div','explanation');
@@ -465,8 +616,9 @@ const scoutVisuals=(()=>{
   function graph(host,p,clock,channel,labelsBySeries){
     const {fall,points}=p;
     const wrap=node('div','visual-plot');
+    const {innerHeight,innerWidth}=host.ownerDocument.defaultView;
     const width=694;
-    const height=innerHeight>=540 && innerWidth<920?500:306;
+    const height=p.forecast && innerHeight<470?182:innerHeight>=540 && innerWidth<920 && !p.forecast?500:306;
     const plot=svg('svg',{width:'100%',height:'100%',viewBox:'0 0 694 '+height,role:'img','aria-label':p.title});
     wrap.append(plot);host.append(wrap);
     const start=fall?0:points[0][0],end=fall?fall.duration:points.at(-1)[0];
@@ -493,7 +645,7 @@ const scoutVisuals=(()=>{
     }
     const n=fall?6:Math.min(6,points.length-1);
     for(let i=0;i<=n;i++){
-      const x=fall?end*i/n:start+(end-start)*i/n;
+      const x=fall?end*i/n:p.observed || p.forecast?points[Math.round((points.length-1)*i/n)][0]:start+(end-start)*i/n;
       const tick=label(X(x),bottom+20,axis(x));
       labels.append(tick);ticks.push([x,tick]);
     }
@@ -505,7 +657,10 @@ const scoutVisuals=(()=>{
     const highlights=[];
     if(p.columns){
       p.columns.slice(1).forEach((name,i)=>{
-        const path=p.rows.map((r,j)=>(j?'L':'M')+X(r[0])+' '+Y(r[i+1])).join(' ');
+        const pathFor=rows=>rows.map((r,j)=>(j?'L':'M')+X(r[0])+' '+Y(r[i+1])).join(' ');
+        const path=pathFor(p.observed?p.rows.slice(0,p.observed):p.rows);
+        if(p.observed)plot.append(svg('path',{d:pathFor(p.rows.slice(p.observed-1)),stroke:swatch(i),
+          'stroke-width':3,'stroke-dasharray':'7 5',fill:'none','stroke-linejoin':'round'}));
         const title=svg('title',{},name),line=svg('path',{d:path,stroke:swatch(i),'stroke-width':3,fill:'none','stroke-linejoin':'round'});
         line.append(title);
         plot.append(line);
@@ -516,6 +671,9 @@ const scoutVisuals=(()=>{
     const dot=svg('g'),guide=svg('path',{stroke:'var(--visual-ink)','stroke-width':1.4,'stroke-dasharray':'4 4'});
     const bubble=svg('rect',{height:28,rx:14,fill:'var(--accent-bg)'});
     const reading=label(0,0,'',{fill:'var(--visual-ink)','font-weight':600,'font-size':14});
+    // Projections already display the selected period above the chart.
+    // A second floating value can obscure the other scenario lines.
+    if(p.forecast){bubble.setAttribute('visibility','hidden');reading.setAttribute('visibility','hidden');}
     dot.append(guide,svg('circle',{r:13,fill:'var(--visual-ink)',opacity:.22}),
       svg('circle',{r:6.5,fill:'var(--visual-ink)',stroke:'var(--bg)','stroke-width':2,'data-focus':''}),bubble,reading);
     if(p.columns)dot.replaceChildren(guide,bubble,reading);
@@ -527,16 +685,16 @@ const scoutVisuals=(()=>{
       const x=fall?t:points[t][0],px=X(x),py=Y(h);
       dot.setAttribute('transform','translate('+px+' '+py+')');
       guide.setAttribute('d','M0 0V'+(bottom-py));
-      const value=fall?fmt(h)+' m':p.columns?fmt(x):fmt(x)+' · '+fmt(h);
+      const value=fall?fmt(h)+' m':p.observed?(t>=p.observed?'Projected ':'Observed ')+fmt(x):p.columns?fmt(x):fmt(x)+' · '+fmt(h);
       highlights.forEach((mark,i)=>{
         mark.setAttribute('cx',px);mark.setAttribute('cy',Y(p.rows[t][i+1]));
-        labelsBySeries[i].textContent=p.rows[t][i+1];
+        if(labelsBySeries)labelsBySeries[i].textContent=p.rows[t][i+1];
       });
       const w=Math.max(74,value.length*8+20),dx=Math.max(margin+w/2+4-px,Math.min(0,width-5-w/2-px));
       const dy=py<64?22:-51;
       bubble.setAttribute('width',w);bubble.setAttribute('x',dx-w/2);bubble.setAttribute('y',dy);
       reading.textContent=value;reading.setAttribute('x',dx);reading.setAttribute('y',dy+18.5);
-      wrap.setAttribute('aria-valuenow',t);wrap.setAttribute('aria-valuetext',p.columns?p.columns.map((k,i)=>k+' '+p.rows[t][i]).join(', '):fmt(x)+', '+value);
+      wrap.setAttribute('aria-valuenow',t);wrap.setAttribute('aria-valuetext',p.columns?p.columns.map((k,i)=>k+' '+(p.forecast?fmt(p.rows[t][i]):p.rows[t][i])).join(', '):fmt(x)+', '+value);
       for(const [v,tick] of ticks){
         const selected=Math.abs(v-x)<1e-7;
         tick.setAttribute('fill',selected?'var(--visual-ink)':'var(--soft)');
@@ -560,7 +718,7 @@ const scoutVisuals=(()=>{
     }
     wrap.onpointerdown=e=>{wrap.setPointerCapture(e.pointerId);inspect(e);};
     wrap.onpointermove=e=>{if(wrap.hasPointerCapture(e.pointerId) || !fall && e.pointerType==='mouse')inspect(e);};
-    if(fall)return clock.listen(window.frameElement,update);
+    if(fall)return clock.listen(host.ownerDocument.defaultView.frameElement,update);
     return channel.listen(update);
   }
   function sketch(host,p){
@@ -706,11 +864,307 @@ const scoutVisuals=(()=>{
     }
     draw();
   }
-  function render(host,p,clock,channel){
+  function action(label,run,kind=''){
+    const button=node('button',kind,label);
+    button.type='button';
+    button.onclick=run;
+    return button;
+  }
+  function studyView(host,p,state){
+    const group=node('section','call-activity study');
+    group.ariaLabel=p.title;
+    host.append(group);
+    const all=p.cards.map((_,i)=>i);
+    const restart=(order=all)=>{
+      Object.assign(state,{order,index:0,answers:{},revealed:false});
+    };
+    if(!state.order)restart();
+    const key=()=>state.order[state.index];
+    const missed=()=>state.order.filter(i=>state.answers[i]?.correct===false);
+    const completed=()=>Object.keys(state.answers).length;
+    const score=()=>completed()-missed().length;
+    host.scoutContext=()=>{
+      const c=p.cards[key()],answer=state.answers[key()];
+      return {question:c?.question,options:c?.options,choice:answer?.choice,
+        ...(state.revealed || answer?{answer:c?.answer,why:c?.why}:{}),
+        correct:score(),attempts:completed(),total:state.order.length,
+        review:missed().map(i=>p.cards[i].question).join(' · ').slice(0,900)};
+    };
+    function change(op,choice){
+      const i=key(),c=p.cards[i],answered=state.answers[i];
+      let response='';
+      if(op==='restart')restart();
+      else if(op==='missed'){
+        if(!missed().length)return 'There are no missed questions to review.';
+        restart(missed());
+      }else if(op==='back'){
+        if(state.index===0)return 'This is the first question.';
+        state.index--;state.revealed=false;
+      }else if(!c)return 'The round is over. You can restart or review missed questions.';
+      else if(op==='next'){
+        if(!answered)return c.options?'Choose an option or reveal the answer first.':'Reveal the answer, then mark how you did.';
+        state.index++;state.revealed=false;
+      }else if(op==='reveal'){
+        state.revealed=true;
+        if(c.options && !answered)state.answers[i]={correct:false};
+        response=c.answer+'. '+c.why;
+      }else if(op==='answer'){
+        if(answered)return 'Already recorded. Say next question to continue.';
+        if(c.options && !c.options.includes(choice))return 'Choose one of the options shown.';
+        if(!c.options && !state.revealed)return 'Reveal the answer first.';
+        const correct=c.options?c.answer===choice:choice;
+        state.answers[i]={correct,choice};
+        state.revealed=true;
+        response=c.options?(correct?'Correct. ':'The answer is '+c.answer+'. ')+c.why:correct?'Got it.':'Marked for review.';
+      }
+      draw();
+      return response || p.cards[key()]?.question || 'You got '+score()+' out of '+completed()+'.';
+    }
+    function draw(){
+      const i=key(),c=p.cards[i],answer=state.answers[i];
+      const deck=node('div','study-body');
+      const meter=node('progress');meter.ariaLabel='Round progress';meter.max=state.order.length;meter.value=completed();
+      const detail=node('div','activity-status');
+      detail.append(node('span','',c?'Question '+(state.index+1)+' of '+state.order.length:'Round complete'),
+        node('span','',score()+' correct'));
+      const nav=node('div','activity-actions');
+      deck.append(detail,meter);
+      if(!c){
+        deck.append(node('h3','',score()+' / '+completed()),node('p','',missed().length?missed().length+' to review':'All correct'));
+        nav.append(action('Start over',()=>change('restart')));
+        if(missed().length)nav.append(action('Review missed',()=>change('missed'),'solid'));
+      }else{
+        deck.append(node('h3','',c.question));
+        const shown=state.revealed || answer;
+        if(c.options){
+          const opts=node('div','study-options');
+          c.options.forEach((opt,j)=>{
+            const correct=shown && opt===c.answer,wrong=answer?.choice===opt && !correct;
+            const choice=action(opt,()=>change('answer',opt),correct?'correct':wrong?'incorrect':'');
+            choice.prepend(node('span','',correct?'✓':wrong?'×':'ABCDEF'[j]));
+            choice.disabled=!!shown;
+            opts.append(choice);
+          });
+          deck.append(opts);
+        }
+        if(shown){
+          const feedback=node('div','study-feedback');
+          feedback.setAttribute('role','status');
+          feedback.append(node('strong','',!c.options?c.answer:answer?.correct?'Correct':'Answer · '+c.answer));
+          if(c.why)feedback.append(node('div','',c.why));
+          deck.append(feedback);
+        }
+        if(state.index)nav.append(action('Previous',()=>change('back')));
+        const last=state.index===state.order.length-1;
+        if(answer)nav.append(action(last?'Finish':'Next question',()=>change('next'),'solid'));
+        else if(!shown)nav.append(action('Reveal answer',()=>change('reveal'),c.options?'':'solid'));
+        else nav.append(action('Review later',()=>change('answer',false)),action('Got it',()=>change('answer',true),'solid'));
+      }
+      deck.append(nav);
+      group.replaceChildren(deck);
+      host.scrollTop=0;
+    }
+    host.scoutCommand=cmd=>{
+      const s=cmd.replace(/^(?:(?:please|okay|now|can you|can u|could you) )+/,'');
+      const c=p.cards[key()];
+      if(/^(?:show|tell|give|reveal)(?: me)? (?:the |this )?(?:correct )?answer$|^(?:flip|turn over)(?: the| this)? (?:card|flashcard)$/.test(s))return ()=>change('reveal');
+      if(/^(?:go to |give me |show me )?(?:the )?next (?:card|question|flashcard|problem)$|^finish (?:the )?(?:quiz|round)$/.test(s))return ()=>change('next');
+      if(/^(?:go back to )?(?:the )?(?:previous|last) (?:question|card|flashcard)$/.test(s))return ()=>change('back');
+      if(/^(?:review|retry|practice|repeat)(?: the| my)? (?:missed|wrong|incorrect)(?: questions| ones| cards)?$/.test(s))return ()=>change('missed');
+      if(/^(?:restart|reset|repeat) (?:the )?(?:quiz|flashcards|practice|round)$/.test(s))return ()=>change('restart');
+      if(!c)return;
+      if(/^(?:read|repeat|say) (?:me )?(?:this |the |that )?question(?: again)?$/.test(s))
+        return ()=>[c.question,...(c.options || []).map((o,i)=>'ABCDEF'[i]+'. '+o)].join(' ');
+      if(!c.options && /^(?:got it|i got it|i knew it|review later|i missed it)$/.test(s))return ()=>change('answer',/got|knew/.test(s));
+      if(c.options){
+        const letter=/^(?:(?:i (?:choose|pick|think)|my answer is|the answer is|answer|choose|pick|option|letter) )*(?:it's )?([a-f])$/.exec(s);
+        if(letter)return ()=>change('answer',c.options['abcdef'.indexOf(letter[1])]);
+        const exact=c.options.find(o=>o.toLowerCase()===s.replace(/^(?:my answer is|the answer is|i choose) /,''));
+        if(exact && /^(?:my answer is|the answer is|i choose) /.test(s))return ()=>change('answer',exact);
+      }
+    };
+    draw();
+  }
+  function matrixView(host,p,state){
+    const group=node('section','call-activity matrix');
+    const search=node('input'),bar=node('div','activity-status');
+    search.type='search';search.placeholder='Find in table';search.ariaLabel=search.placeholder;
+    search.value=state.query || '';
+    const count=node('span');count.setAttribute('role','status');
+    bar.append(search,count);
+    const scroll=node('div','matrix-scroll'),table=node('table'),head=table.createTHead().insertRow(),body=table.createTBody();
+    scroll.tabIndex=0;scroll.ariaLabel=table.ariaLabel=p.title;scroll.append(table);
+    group.append(bar,scroll);
+    host.append(group);
+    const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+    const heads=p.headings.map((name,i)=>{
+      const th=node('th');
+      th.scope='col';
+      const b=action(name,()=>sort(i,state.by===i?!state.desc:false));
+      th.append(b);head.append(th);
+      return {b,th,name};
+    });
+    let size;
+    function draw(){
+      const {query='',by,desc}=state;
+      heads.forEach(({th,b,name},i)=>{
+        th.setAttribute('aria-sort',i!==by?'none':desc?'descending':'ascending');
+        b.textContent=name+(i===by?desc?' ↓':' ↑':'');
+      });
+      const list=p.rows.filter(r=>r.some(v=>String(v).toLowerCase().includes(query.toLowerCase())));
+      if(Number.isInteger(by))list.sort((r,s)=>{
+        const a=r[by],b=s[by];
+        if(a==='' || b==='')return (a==='')-(b==='');
+        return (desc?-1:1)*(number(a) && number(b)?a-b:collator.compare(String(a),String(b)));
+      });
+      size=list.length;
+      count.textContent=(query?size+' of ':'')+p.rows.length+(p.rows.length===1?' row':' rows');
+      body.replaceChildren();
+      for(const row of list){
+        const tr=body.insertRow();
+        for(const value of row){
+          const cell=tr.insertCell();
+          cell.textContent=value===''?'—':value;
+          if(number(value))cell.className='numeric';
+        }
+      }
+      scroll.scrollTop=0;
+      if(!size){
+        const cell=body.insertRow().insertCell();
+        cell.colSpan=p.headings.length;cell.textContent='No matching rows';
+      }
+      host.scoutContext=()=>({filter:query,sort:p.headings[by],descending:desc,total:size,
+        firstMatches:list.slice(0,3).map(row=>row.map(v=>typeof v==='string'?v.slice(0,110):v))});
+    }
+    function sort(by,desc){Object.assign(state,{by,desc});draw();}
+    search.oninput=()=>{state.query=search.value;draw();};
+    host.scoutCommand=cmd=>{
+      const order=/^(?:please )?sort (?:the |this )?(?:table |matrix |rows )?by (.+?)(?: (ascending|descending|highest first|lowest first))?$/.exec(cmd);
+      const filter=/^(?:please )?(?:filter (?:the |this )?(?:table|matrix|rows) (?:by|for|to)|find in (?:the )?(?:table|matrix)) (.+)$/.exec(cmd);
+      if(order)return ()=>{
+        const by=p.headings.findIndex(h=>h.toLowerCase()===order[1]);
+        if(by===-1)return 'Which column should I sort by?';
+        sort(by,/descending|highest/.test(order[2]));
+        return 'Sorted by '+p.headings[by]+'.';
+      };
+      if(filter || /^(?:reset|clear|remove) (?:the )?(?:table|matrix) filters?$/.test(cmd))return ()=>{
+        search.value=state.query=filter?.[1] || '';draw();
+        return count.textContent+'.';
+      };
+    };
+    draw();
+  }
+  function forecastView(host,original,state){
+    const group=node('section','call-activity projection');
+    const chart=node('div','projection-chart'),info=node('div','activity-status');
+    const controls=node('div','assumptions');
+    const error=node('div','projection-error');error.setAttribute('role','alert');
+    const summary=node('div','forecast-values');
+    const details=node('details'),caption=node('summary','','Assumptions and method');
+    details.append(caption,node('div','',original.basis),
+      node('div','','Each period starts with the previous value × (1 + growth ÷ 100), followed by the net change. Constant rates are assumptions. Actual results can differ.'));
+    group.append(info,summary,chart,controls,error,details);
+    host.append(group);
+    const fmtValue=x=>x!==0 && Math.abs(x)<.01?fmt(x):x.toLocaleString('en-US',{maximumFractionDigits:2});
+    const current=()=>state.plan || original;
+    let stop;
+    function draw(){
+      const p=current(),rows=project(p);
+      const series={type:'series',title:p.title,unit:p.unit,columns:[p.period,...p.scenarios.map(s=>s.name)],rows};
+      const channel=link([series])[0];
+      const initial=state.at==null?p.periods:Math.min(state.at,p.periods);
+      channel.select(initial);
+      stop?.();
+      const end=rows.at(-1);
+      const selected=node('span');
+      info.replaceChildren(node('strong','','Scenario projection'),selected);
+      summary.replaceChildren();
+      const labels=p.scenarios.map((c,i)=>{
+        const tag=node('div'),name=node('span','',c.name);
+        name.style.setProperty('--dot',swatch(i));
+        const value=node('strong');
+        tag.append(name,value);
+        summary.append(tag);
+        return value;
+      });
+      chart.replaceChildren();
+      const points=rows.map(([x,y])=>[x,y]);
+      const lines=graph(chart,{...series,forecast:true,x:p.period,y:p.unit,points},null,channel);
+      const inspect=channel.listen(i=>{
+        state.at=i;
+        selected.textContent=p.period+' '+i+' of '+p.periods+' · '+p.unit;
+        labels.forEach((label,j)=>{
+          label.textContent=fmtValue(rows[i][j+1]);
+          label.title=String(Number(rows[i][j+1].toPrecision(12)));
+        });
+      });
+      stop=()=>{lines?.();inspect();};
+      const picker=node('select');picker.ariaLabel='Scenario';
+      for(const [i,c] of p.scenarios.entries()){
+        const option=node('option','',c.name);option.value=i;picker.append(option);
+      }
+      picker.value=state.scenario || 0;
+      picker.onchange=()=>{state.scenario=Number(picker.value);draw();controls.querySelector('select').focus();};
+      const wrap=node('label','','Scenario');wrap.append(picker);
+      controls.replaceChildren(wrap);
+      const config=p.scenarios[Number(picker.value)];
+      for(const [k,label,value] of [['initial','Start',p.initial],['periods','Periods',p.periods],['growth','Growth %',config.growth],['net','Net per period',config.net]]){
+        const field=node('label','',label),input=node('input');input.type='number';input.value=value;
+        input.step=k==='periods'?'1':'any';input.dataset.field=k;
+        input.onchange=()=>{
+          const focused=host.ownerDocument.activeElement===input;
+          change(k,input.valueAsNumber,Number(picker.value));
+          if(focused && !input.isConnected)controls.querySelector('[data-field="'+k+'"]').focus();
+        };
+        field.append(input);controls.append(field);
+      }
+      controls.append(action('Reset',()=>change('reset')));
+      error.textContent='';
+      host.scoutContext=()=>({assumptions:p.scenarios,initial:p.initial,unit:p.unit,period:p.period,periods:p.periods,
+        projection:end,selected:rows[state.at],basis:p.basis});
+    }
+    function change(key,value,i=state.scenario || 0){
+      if(key==='reset'){
+        delete state.plan;delete state.at;delete state.scenario;
+        draw();return 'Original assumptions restored.';
+      }
+      const old=current(),p={...old,scenarios:old.scenarios.map(s=>({...s}))};
+      if(key==='initial' || key==='periods')p[key]=value;
+      else p.scenarios[i][key]=value;
+      if(!project(p)){
+        const msg='Check the inputs. Use 1–120 whole periods, growth of at least −100%, and values within ±1 trillion. The chart is unchanged.';
+        error.textContent=msg;return msg;
+      }
+      state.plan=p;state.scenario=i;
+      if(key==='periods' && state.at===old.periods)state.at=p.periods;
+      draw();
+      return p.scenarios[i].name+' projects to '+fmtValue(project(p).at(-1)[i+1])+' '+p.unit+' at '+p.period+' '+p.periods+'.';
+    }
+    host.scoutCommand=cmd=>{
+      if(/^(?:please )?reset (?:the )?(?:forecast|projection|assumptions)$/.test(cmd))return ()=>change('reset');
+      const m=/^(?:please )?(?:set|change|adjust|make) (?:the )?(?:forecast )?(?:(.+?) )?(growth(?: rate)?|net(?: change| per period)?|initial value|starting value|periods|horizon) (?:to )?(-?\d+(?:\.\d+)?)(%| percent)?$/.exec(cmd);
+      if(!m)return;
+      const field=m[2].split(' ')[0],key=({starting:'initial',horizon:'periods'})[field] || field;
+      if(m[4] && key!=='growth')return;
+      return ()=>{
+        const p=current();
+        if(key==='initial' || key==='periods')return m[1]?'The starting value and horizon apply to every scenario.':change(key,+m[3]);
+        const i=m[1]?p.scenarios.findIndex(c=>c.name.toLowerCase()===m[1]):p.scenarios.length===1?0:-1;
+        if(i===-1)return 'Which scenario? '+p.scenarios.map(c=>c.name).join(', ')+'.';
+        return change(key,+m[3],i);
+      };
+    };
+    draw();
+    return ()=>stop?.();
+  }
+  function render(host,p,clock,channel,session={}){
     let cleanup;
     host.classList.add('scout-visual','scout-output-inline');
     if(clock)host.scoutTimeline=clock;
     switch(p.type){
+      case 'practice':studyView(host,p,session);break;
+      case 'matrix':matrixView(host,p,session);break;
+      case 'forecast':cleanup=forecastView(host,p,session);break;
       case 'media':{
         // Only local, already-generated attachments reach this path. They
         // cannot be provided by a model plan or an untrusted remote URL.
@@ -757,5 +1211,5 @@ const scoutVisuals=(()=>{
     if(p.note)(host.querySelector('.explanation') || host).append(node('div','visual-note',p.note));
     return cleanup;
   }
-  return {requested,slots,prepare,render,clock,plan,restore,link,fromSheet,wholeSheet};
+  return {requested,publicResearch,project,slots,prepare,render,clock,plan,restore,link,fromSheet,wholeSheet};
 })();

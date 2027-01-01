@@ -1035,6 +1035,7 @@ async function scoutStreamResult(response,request,signal){
     frame=null;
     if(signal.aborted || assistantReadingMode()!==request.scopeMode)return;
     const voice=request.submission?.voice;
+    if(voice?.live && request.optionalViews && /\x60{3}scout-views\b/i.test(answer))return;
     if(voice?.live?.visual){
       // A complete short spoken lead is unambiguous at the fence. Never
       // display a partial data block or send its tokens to speech synthesis.
@@ -2096,8 +2097,14 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       // never the private conversation or workspace context.
       if(request.submission?.voice?.live && !selection && !artifactType && !digest)
         payload.callFormat=request.submission.voice.live.visual?'visual':scoutInline.callFormat(question);
+      // A speaker can describe a new activity without naming a UI or
+      // using a particular language. Allow an optional read-only plan when
+      // the local router has no specialized result format.
+      if(request.submission?.voice?.live && !payload.callFormat && !artifactType && !selection &&
+          !digest && !briefing && !webQuery && !request.inlineKind && !scoutLiveWorkflows.noScreens(question))
+        payload.optionalViews=request.optionalViews=true;
       if(!digest && !selection && !webQuery && !readWeb && !(payload.voiceCall && scoutInline.needsMarketSources(question)) &&
-         !(payload.callFormat==='visual' && /\b(?:live|current|today|latest|real[ -]?time|search the web|online|sources?|citations?|returns?|historical)\b/i.test(question)) &&
+         !(payload.callFormat==='visual' && (scoutVisuals.publicResearch(question) || /\b(?:live|current|today|latest|real[ -]?time|search the web|online|sources?|citations?|returns?|historical)\b/i.test(question))) &&
          (briefing || !allowActions &&
           !artifactType && (!request.inlineKind || request.inlineKind==='answer')))payload.previewText=true;
       let bytes=new Blob([JSON.stringify(payload)]).size;
@@ -2717,7 +2724,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     }
     request.signal.throwIfAborted();
   }
-  if(result.text && callSources.size){
+  if(result.text && callSources.size && !/^\s*\x60{3}scout-views\b/im.test(result.text)){
     scoutCallPreview(request,'Connected apps',[{name:[...callSources].join(' · '),text:result.text}],'Scout summary');
   }
   if(result.text && mailReviews.length){
@@ -3223,7 +3230,10 @@ function createScoutVoiceSession(signal,onReply,onPreview){
       promptId=entry.voice.promptId;
       let reply=promptId && assistantConversation(id)?.content.findLast(m=>m.replyTo===promptId);
       const live=entry.voice.live;
-      if(reply && live?.visual && !reply.retryable && !reply.generatedMedia && !reply.changes?.length && !reply.links?.length && !reply.deliveries?.length){
+      // A read-only plan can have source file links. Keep its evidence and
+      // the interactive answer together, while leaving write receipts alone.
+      if(reply && live?.visual && !reply.retryable && !reply.generatedMedia && !reply.changes?.length &&
+          (!reply.links?.length || live.presentation?.panels) && !reply.deliveries?.length){
         const presentation=live.presentation || scoutVisuals.prepare(entry.prompt,scoutInline.callText(reply));
         if(presentation.panels && (!live.presentation || presentation.text===reply.text))reply={...reply,presentation,spokenLead:live.spokenLead};
       }
@@ -4187,9 +4197,9 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     let reply, draft, artifact, actions=localActions;
     if(linkedSheet && chartSource){
       const {file,matrix,tab}=chartSource;
-      const result=scoutVisuals.fromSheet(matrix,file.name+' · '+tab);
+      const result=scoutVisuals.fromSheet(matrix,file.name+' · '+tab,linkedSheet);
       if(result){
-        if(!contextEditor)result.sheet={id:file.id,tab,stamp:file.officeBlob || file.updated};
+        if(!contextEditor && result.panels)result.sheet={id:file.id,tab,request:linkedSheet,stamp:file.officeBlob || file.updated};
         submission.voice.live.presentation=result;
         reply=result.text;
       }
@@ -4215,7 +4225,18 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       if(result.completed){committed=true;return;}
       if(result.webCitations)request.webCitations=result.webCitations;
       reply=result.text;draft=result.draft;actions=result.actions;artifactType=draft?(result.artifactType || artifactType):null;
-      if(submission.voice?.live && inlineKind && !attached.length && !request.webCitations?.length &&
+      const optionalView=submission.voice?.live && request.optionalViews && !actions && !draft && !request.applied && !request.externalAttempt &&
+        !request.outputs?.length && !request.inlineKind && /^\s*\x60{3}scout-views\b/im.test(reply || '');
+      if(optionalView){
+        submission.voice.live.visual=true;
+        request.inlineKind='answer';
+      }
+      if(submission.voice?.live?.visual && scoutVisuals.publicResearch(prompt) &&
+          !scoutInline.callSources(request.webCitations).childElementCount &&
+          /\x60{3}(?:scout-views|json)|^\s*\[\s*\{|^\s*#{1,3} |^\s*\|.+\|/im.test(reply || '')){
+        reply='I couldn’t verify the requested public sources. Please try again or share the material you want to use.';
+      }
+      if(submission.voice?.live && request.inlineKind && !attached.length && !request.webCitations?.length &&
           scoutInline.needsMarketSources(prompt) && /\d/.test(reply || '')){
         reply='I couldn’t verify current market data from a public source. Please try again or provide a dated dataset.';
       }
@@ -4293,7 +4314,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     }
     const latest = assistantConversation(id);
     const live=submission.voice?.live;
-    if(live?.visual && inlineKind==='answer' && !artifact && !actions && typeof reply==='string'){
+    if(live?.visual && request.inlineKind==='answer' && !artifact && !actions && typeof reply==='string'){
       const content=scoutInline.callText({text:reply,webCitations:request.webCitations});
       live.presentation??=scoutVisuals.prepare(prompt,content);
       reply=live.presentation.text;

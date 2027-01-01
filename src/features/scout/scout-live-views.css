@@ -538,3 +538,91 @@ html[data-theme=light] .scout-visual .scene {background:linear-gradient(#d5e8fc,
 
 .scout-visual .comparison .explanation article{padding-block:clamp(8px,3.3vh,22px)}
 .scout-visual .comparison .explanation .value small{font-size:12px}
+
+/* In-call study, research and scenario controls inherit the pane theme. */
+.scout-visual .call-activity {
+  max-width:1050px;margin:auto;padding:clamp(12px,3.5vw,30px);box-sizing:border-box;
+  line-height:1.45;font-size:14px;overflow-wrap:anywhere;color:var(--text);
+}
+.scout-visual .call-activity :is(button,input,select) {
+  font:inherit;color:var(--text);background:var(--hover);border:1px solid transparent;
+  cursor:pointer;padding:7px 14px;border-radius:22px;box-sizing:border-box;min-width:0;max-width:100%;
+}
+.scout-visual .call-activity :is(input,select) {border-color:var(--border);background:var(--bg);padding:6px 10px}
+.scout-visual .call-activity input {cursor:text}
+.scout-visual .call-activity button:enabled:hover {background:var(--selected)}
+.scout-visual .call-activity button.solid {background:var(--text);color:var(--bg)}
+.scout-visual .call-activity button.solid:hover {background:var(--text-soft)}
+.scout-visual .call-activity :focus-visible {outline:2px solid var(--text);outline-offset:1px}
+.scout-visual .activity-status,.scout-visual .activity-actions {
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between;
+}
+.scout-visual .activity-status {font-size:13px;color:var(--muted)}
+.scout-visual .activity-status strong {color:var(--text);font-weight:600}
+.scout-visual .activity-actions {justify-content:flex-end;margin-top:16px}
+.scout-visual .study {display:grid;align-items:center;min-height:100%;max-width:710px}
+.scout-visual .study-body {min-width:0}
+.scout-visual .study progress {display:block;appearance:none;width:100%;height:4px;border:0;border-radius:9px;overflow:hidden;margin:9px 0 0;background:var(--selected)}
+.scout-visual .study progress::-webkit-progress-bar {background:var(--selected)}
+.scout-visual .study progress::-webkit-progress-value {background:var(--text)}
+.scout-visual .study progress::-moz-progress-bar {background:var(--text)}
+.scout-visual .study h3 {font-size:clamp(17px,3.6vw,26px);letter-spacing:-.025em;line-height:1.28;margin:clamp(12px,4vh,30px) 0;font-weight:600}
+.scout-visual .study-options {display:grid;gap:7px}
+.scout-visual .study-options button {display:flex;align-items:center;gap:12px;line-height:1.4;text-align:left;background:transparent;border-color:var(--border);border-radius:14px;padding:9px 12px}
+.scout-visual .study-options button:disabled {opacity:1;cursor:default}
+.scout-visual .study-options button span {width:24px;flex-shrink:0;text-align:center;font-size:12px;font-weight:600;color:var(--muted);background:var(--hover);padding:3px 0;border-radius:18px}
+.scout-visual .study-options button.correct {border-color:var(--series-1)}
+.scout-visual .study-options button.incorrect {border-color:var(--series-2)}
+.scout-visual .study-feedback {margin-top:16px;color:var(--text-soft)}
+.scout-visual .study-feedback strong {color:var(--text);display:block;margin-bottom:5px}
+.scout-visual .matrix {display:flex;flex-direction:column;gap:12px;height:100%;min-height:210px;max-width:1450px}
+.scout-visual .matrix:has(~.voice-sources) {height:calc(100% - 58px)}
+.scout-visual .matrix input {flex:1;max-width:340px;padding:8px 14px;min-width:min(100%,100px)}
+.scout-visual .matrix-scroll {overflow:auto;flex:1}
+.scout-visual .matrix table {width:100%;font-size:14px;border-spacing:0;line-height:1.45;color:var(--text-soft)}
+.scout-visual .matrix :is(th,td) {text-align:left;border:0;border-bottom:1px solid var(--border);padding:12px 9px;min-width:76px;vertical-align:top;white-space:pre-line}
+.scout-visual .matrix th {padding:0;position:sticky;top:0;background:var(--bg)}
+.scout-visual .matrix th button {font-weight:600;background:transparent;padding:10px 8px;border-radius:8px;width:100%;text-align:left}
+.scout-visual .matrix td:first-child {color:var(--text);font-weight:550}
+.scout-visual .matrix td.numeric {white-space:nowrap}
+.scout-visual .matrix tbody tr:hover {background:var(--hover)}
+.scout-visual .projection {min-height:100%;display:flex;flex-direction:column;gap:12px;justify-content:center}
+.scout-visual .projection-chart {height:clamp(210px,100vh - 325px,440px)}
+.scout-visual .projection-chart .visual-plot {min-height:0}
+.scout-visual .forecast-values {display:flex;gap:12px 26px;flex-wrap:wrap}
+.scout-visual .forecast-values span {font-size:13px;color:var(--muted)}
+.scout-visual .forecast-values span:before {content:'';display:inline-block;width:8px;height:8px;background:var(--dot);border-radius:50%;margin-right:6px}
+.scout-visual .forecast-values strong {font-size:clamp(17px,3.5vw,25px);display:block;font-weight:590;letter-spacing:-.03em}
+.scout-visual .assumptions {display:flex;flex-wrap:wrap;align-items:flex-end;gap:9px;font-size:13px}
+.scout-visual .assumptions label {min-width:0;flex:1 1 90px;color:var(--muted)}
+.scout-visual .assumptions label:first-child {flex-basis:130px}
+.scout-visual .assumptions :is(input,select) {width:100%;display:block;height:34px;margin-top:5px;border-radius:11px}
+.scout-visual .projection details {font-size:13px;color:var(--muted)}
+.scout-visual .projection details div {margin-top:6px}
+.scout-visual .projection summary {cursor:pointer}
+.scout-visual .projection-error:empty {display:none}
+@media(max-height:420px) {
+  .scout-visual .call-activity {padding:11px 14px;font-size:13px}
+  .scout-visual .study h3 {font-size:17px;margin:12px 0}
+  .scout-visual .study-options button {padding:6px 10px}
+  .scout-visual .projection {gap:6px}
+  .scout-visual .projection-chart {height:clamp(116px,100vh - 253px,210px)}
+  .scout-visual .forecast-values {gap:6px 20px}
+  .scout-visual .forecast-values strong {font-size:18px}
+}
+.scout-visual .comparison.trend:has(+.visual-note),.scout-visual .matrix:has(+.visual-note) {height:calc(100% - 55px)}
+.scout-visual .comparison.trend+.visual-note,.scout-visual .matrix+.visual-note {font-size:12px;padding:8px 16px}
+.scout-visual .comparison.trend .visual-plot {outline:none}
+.scout-visual .comparison.trend .visual-plot:focus-visible {outline:1px solid var(--divider);outline-offset:-2px}
+/* Generated visuals have no sidebar track. Their strip fills the frame. */
+body.workspace-shell.scout-visual-document {display:block;margin:0;padding:0;overflow:hidden}
+body.workspace-shell.scout-visual-document > .pane-fallback.pane-head:not([hidden]) {margin:0;width:100%;inset-inline:auto}
+@media(max-height:370px) {
+  .scout-visual .study {padding-block:8px}
+  .scout-visual .study h3 {margin-block:8px;font-size:16px}
+  .scout-visual .study progress {margin-top:5px}
+  .scout-visual .study-options {gap:4px}
+  .scout-visual .study-options button {padding:3px 9px;border-radius:10px}
+  .scout-visual .study-feedback,.scout-visual .study .activity-actions {margin-top:8px}
+  .scout-visual .study .activity-actions button {padding-block:5px}
+}

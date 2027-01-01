@@ -114,3 +114,78 @@ other.listen(i=>{chosen=i;});
 first.select(0);
 assert.equal(chosen,1);
 console.log('PASS',connected,'linked selections, serialization, malformed plans and visual routing');
+
+const activities=[
+  {type:'practice',cards:[{question:'2 × 4?',answer:'8',options:['8','16']},{question:'Start',answer:'Inicio'}]},
+  {type:'matrix',headings:['Region','Count'],rows:[['West',50],['North',0]]},
+  {type:'forecast',basis:'Illustrative',period:'Week',unit:'visits',initial:0,periods:4,scenarios:[{name:'Trial',growth:10,net:5}]}
+];
+let activitiesChecked=0;
+for(const q of ['Quiz me on','Give me flashcards about','Help me study','prepare a study guide on',
+   'Give me practice problems on','Create a decision matrix for','Give me a research matrix for',
+   'Show me a scenario comparison for','Build a searchable table about','Make me a quiz on','Test me on',
+   'I need a literature review on','Drill me on','Build an interactive forecast of','Show a risk matrix for']){
+  for(const topic of [...subjects,'my notes','these slides','my PDF','this spreadsheet','my calendar']){
+    const prompt=q+' '+topic;
+    assert(visuals.requested(prompt),prompt);
+    activitiesChecked++;
+  }
+}
+for(const q of ['Give me a forecast, chat only','Create a new document with a study plan','Send flashcards to Ann',
+  'Save those flashcards','Create a new sheet with a research matrix','Edit my forecast','Open my forecast file',
+  'Add a task to review the study guide','Open calendar and my study guide','Email the forecast to Sam and attach the file']){
+  assert(!visuals.requested(q),q);activitiesChecked++;
+}
+for(const c of activities){
+  const p=prepare([c]);
+  assert.equal(p.panels[0].type,c.type);
+  assert.deepEqual(visuals.restore(visuals.plan(p.panels)),p.panels);
+  if(c.type==='practice')assert(!p.text.includes('Inicio'));
+}
+for(const bad of [
+  {...activities[0],cards:[]},{...activities[0],cards:[{question:'x',answer:'y',options:['a','b']}]},
+  {...activities[0],cards:[{question:'x',answer:'y',options:['y','Y']}]},
+  {...activities[0],cards:[{question:'x',answer:{}}]},
+  {...activities[1],rows:[['x',{}]]},{...activities[1],rows:[['x']]},{...activities[1],headings:['Cost','cost']},
+  {...activities[2],initial:null},{...activities[2],periods:0},{...activities[2],periods:121},
+  {...activities[2],periods:1.5},{...activities[2],basis:''},
+  {...activities[2],scenarios:[{name:'Bad',growth:-101,net:0}]},
+  {...activities[2],scenarios:[{name:'Bad',growth:1000,net:1e12}]},
+  {...activities[2],scenarios:[{name:'Bad',growth:'0',net:1}]}
+]){
+  assert(!visuals.restore({panels:[bad]}));activitiesChecked++;
+}
+console.log('PASS',activitiesChecked,'activity routing, source material, protected action paths and invalid panels');
+let samples=0;
+for(const initial of [-30,0,5,5000])for(const net of [-6,0,13])for(const growth of [-100,-13,0,3,10])for(const periods of [1,2,12,60,120]){
+  const plan={initial,scenarios:[{name:'Sample',growth,net}],periods};
+  const rows=visuals.project(plan);
+  assert.equal(rows.length,periods+1);
+  for(const [i,actual] of rows){
+    const rate=1+growth/100,factor=rate**i;
+    const expected=initial*factor+net*(growth?(factor-1)/(rate-1):i);
+    assert(Math.abs(actual-expected)<1e-9*Math.max(1,Math.abs(expected)));
+    samples++;
+  }
+}
+console.log('PASS',samples,'projection values against closed-form solutions including losses and net flows');
+const link=visuals.wholeSheet('Forecast the next 6 periods from this spreadsheet.');
+assert.deepEqual(link,{kind:'trend',horizon:6});
+assert(!visuals.wholeSheet('Make flashcards from this sheet and send them'));
+for(const n of [4,5,28,80,200,240]){
+  const actual=Array.from({length:n},(_,i)=>[i,2*i+3,700-i]);
+  const matrix=[['Session','A','B'],...actual];
+  const before=JSON.stringify(matrix);
+  const output=visuals.fromSheet(matrix,'Trial',link);
+  assert.equal(output.panels[0].observed,n);
+  assert.equal(output.panels[0].rows.length,n+6);
+  assert.deepEqual(output.panels[1].rows[0],[n,2*n+3,700-n]);
+  assert(output.panels[2].rows.every(r=>r.at(-1)===0));
+  assert.equal(JSON.stringify(matrix),before);
+  assert.deepEqual(visuals.restore(visuals.plan(output.panels)),output.panels);
+  matrix.at(-1)[1]+=7;
+  assert.equal(visuals.fromSheet(matrix,'Trial',link).panels[2].rows[0][3],7);
+  matrix[2][0]=1.01;
+  assert(!visuals.fromSheet(matrix,'Trial',link).panels);
+}
+console.log('PASS linear fits through 240 observations, held-out error, replay and uneven-spacing refusal');
