@@ -747,10 +747,11 @@ const mailProductIcons=new Map([
 for(const domain of mailSiteIcons)mailBrandDomains.set(domain,domain.split('.')[0]);
 for(const [brand,domain] of mailProductIcons)mailBrandDomains.set(domain,brand);
 mailBrandDomains.set('supabase.io','supabase');
-mailBrandDomains.set('bestbuy.ca','bestbuy');
+mailBrandDomains.set('bestbuy.ca','bestbuyca');
 
 // Shared newsletter delivery domains cannot identify the publisher on their own.
 const mailBrandNames=new Map([
+  ['best buy','bestbuyca'],
   ['alpha signals','alphasignals'],
   ['capital one','capitalone'],
   ['taco bell','tacobell'],
@@ -768,7 +769,8 @@ const mailBrandNames=new Map([
   ['zillow','zillow'],
 ]);
 function mailAddressBrand(address){
-  let domain=address?.trim().match(/@([a-z0-9.-]+)>?$/i)?.[1]?.toLowerCase();
+  let domain=mailProfileEmail(address).split('@')[1];
+  if(!domain || domain.split('.').some(label=>!label || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)))return;
   while(domain?.includes('.')){
     if(mailBrandDomains.has(domain))return mailBrandDomains.get(domain);
     domain=domain.slice(domain.indexOf('.')+1);
@@ -799,7 +801,8 @@ function mailCompanyProfile(address,name){
   const abercrombie=/(^|\.)abercrombie\.com$/.test(domain) &&
     /^(abercrombie(and)?fitch|abercrombiekids)$/.test(key);
   const organization=companyMailbox || abercrombie || domain.split('.').some(part=>part.replaceAll('-','')===key) ||
-    (brand && (key.startsWith(brand) || mailBrandNames.get(name.toLowerCase())===brand));
+    (brand && (key===brand || (brand.length>1 && key.startsWith(brand) && user!==key) ||
+      mailBrandNames.get(name.toLowerCase())===brand));
   // A work domain alone does not make an employee a corporate mailbox.
   if(!shared && !organization){
     if(user===key || user===words[0].toLowerCase() ||
@@ -894,6 +897,29 @@ function mailProfileTone(email,name,company){
   return {hue:hash%360,saturation:76+(hash>>>12)%21,lightness:82+(hash>>>20)%8};
 }
 
+// Verify each local asset once, including logos supplied by CSS. Do not make
+// network requests based on a sender's address. Failed images use initials.
+const mailLogoChecks=new Map();
+function checkMailLogo(profile,brand){
+  if(!mailLogoChecks.has(brand)){
+    const check=new Promise(resolve=>requestAnimationFrame(()=>{
+      const probe=profile.cloneNode(false);
+      probe.style.display='none';
+      document.body.append(probe);
+      const url=getComputedStyle(probe).backgroundImage.match(/^url\("(data:image\/[^"]+)"\)$/)?.[1];
+      probe.remove();
+      if(!url)return resolve(false);
+      const image=new Image();
+      image.onload=()=>resolve(image.naturalWidth>0 && image.naturalHeight>0);
+      image.onerror=()=>resolve(false);
+      image.src=url;
+    }));
+    mailLogoChecks.set(brand,check);
+    check.then(ok=>{if(!ok)mailLogoChecks.delete(brand);});
+  }
+  return mailLogoChecks.get(brand);
+}
+
 function mailProfile(address,name,contacts){
   const company=mailCompanyProfile(address,name);
   const profile=element('span',mailInitials(name),'mail-profile');
@@ -902,36 +928,48 @@ function mailProfile(address,name,contacts){
     const product=mailProductIcons.get(company.brand);
     const icon=product && typeof workspaceAppIcons!=='undefined' && workspaceAppIcons[product];
     if(!product || icon){
-      profile.textContent='';
       profile.dataset.brand=company.brand;
       if(icon || mailSiteIcons.includes(company.brand+'.com'))profile.dataset.siteIcon='';
       if(icon)profile.style.backgroundImage='url("'+icon+'")';
+      profile.textContent='';
+      checkMailLogo(profile,company.brand).then(ok=>{
+        if(ok)return;
+        delete profile.dataset.brand;
+        delete profile.dataset.siteIcon;
+        profile.style.removeProperty('background-image');
+        profile.textContent=mailInitials(name);
+        applyInitials();
+      });
       return profile;
     }
   }
-  const email=mailProfileEmail(address);
-  const {hue,saturation,lightness}=mailProfileTone(email,name,company);
-  profile.style.setProperty('--mail-saturation',saturation+'%');
-  profile.style.setProperty('--mail-lightness',lightness+'%');
-  let version=0;
-  async function setTone(saved){
-    const request=++version;
-    const contact=saved && await saved.has(email);
-    if(request!==version)return;
-    if(contact){
-      delete profile.dataset.tone;
-      profile.style.removeProperty('--company-hue');
-    }else{
-      profile.dataset.tone=hue;
-      profile.style.setProperty('--company-hue',hue);
+  applyInitials();
+  return profile;
+
+  function applyInitials(){
+    const email=mailProfileEmail(address);
+    const {hue,saturation,lightness}=mailProfileTone(email,name,company);
+    profile.style.setProperty('--mail-saturation',saturation+'%');
+    profile.style.setProperty('--mail-lightness',lightness+'%');
+    let version=0;
+    async function setTone(saved){
+      const request=++version;
+      const contact=saved && await saved.has(email);
+      if(request!==version)return;
+      if(contact){
+        delete profile.dataset.tone;
+        profile.style.removeProperty('--company-hue');
+      }else{
+        profile.dataset.tone=hue;
+        profile.style.setProperty('--company-hue',hue);
+      }
+    }
+    setTone();
+    if(!company && email && contacts){
+      profile.updateContactTone=setTone;
+      contacts().then(setTone);
     }
   }
-  setTone();
-  if(!company && email && contacts){
-    profile.updateContactTone=setTone;
-    contacts().then(setTone);
-  }
-  return profile;
 }
 
 function mailSenderLabel(item,message={}) {

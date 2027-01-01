@@ -63,6 +63,29 @@ async function checkProfile(browser,base,compact){
     }
     await page.goto(base+'/mail');
     const colors=await snapshot();
+    // Verify every bundled logo, plus exact domain boundaries and a failed asset.
+    const audit=await page.evaluate(async()=>{
+      const problems=[];
+      for(const [domain,brand] of mailBrandDomains){
+        const logo=mailProfile('news@'+domain,'Newsletter');
+        if(logo.dataset.brand!==brand || !await checkMailLogo(logo,brand))problems.push(domain);
+      }
+      for(const address of ['news@bestbuy.com.example.org','news@notbestbuy.com','news@bad..bestbuy.com','xavier@x.com']){
+        if(mailProfile(address,address.startsWith('xavier')?'Xavier Chen':'Best Buy').dataset.brand)problems.push(address);
+      }
+      const override=document.createElement('style');
+      override.textContent='.mail-profile[data-brand=bestbuyca]{background-image:url(data:image/png;base64,AAAA)!important}';
+      document.head.append(override);
+      mailLogoChecks.delete('bestbuyca');
+      const broken=mailProfile('news@bestbuy.ca','Best Buy');
+      await checkMailLogo(broken,'bestbuyca');
+      if(broken.dataset.brand || !broken.dataset.tone || broken.textContent!=='BB')problems.push('initials fallback');
+      override.remove();
+      const retry=mailProfile('news@bestbuy.ca','Best Buy');
+      if(!await checkMailLogo(retry,'bestbuyca'))problems.push('logo retry');
+      return problems;
+    });
+    assert.deepEqual(audit,[]);
     assert.equal(colors[0],'abercrombie');
     assert.equal(colors[3],colors[14]);
     assert.notEqual(colors[1],colors[15]);
