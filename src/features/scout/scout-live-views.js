@@ -315,8 +315,9 @@ const scoutLiveViews=(()=>{
       const native=layout || active.filter(v=>!visual(v));
       const clock=panels[0].fall && scoutVisuals.clock(panels[0].fall);
       const channels=scoutVisuals.link(panels);
+      const sessions=scoutCanvas.sessions(panels);
       const next=visuals.size && visuals.values().next().value.id===id?visuals:
-        new Map(panels.map((visual,i)=>[scoutVisuals.slots[i],{visual,id,messageId:id,clock,sheet,session:{},channel:channels[i],sources:webCitations,ready}]));
+        new Map(panels.map((visual,i)=>[scoutVisuals.slots[i],{visual,id,messageId:id,clock,sheet,session:{...sessions[i],sources:webCitations},channel:channels[i],sources:webCitations,ready}]));
       const available=[...next.keys()].slice(0,limit-native.length);
       const old=visuals;
       visuals=next;
@@ -487,7 +488,7 @@ const scoutLiveViews=(()=>{
       for(const [name,f] of frames){
         const slot=displayed.indexOf(name);
         const returning=f.hidden && slot>=0;
-        if(slot<0 && !f.hidden && visual(name))f.contentDocument?.querySelector('video.call-media')?.pause();
+        if(slot<0 && !f.hidden && visual(name))f.contentDocument?.querySelector('video.call-media,.canvas-film video')?.pause();
         f.hidden=slot<0;
         f.inert=slot<0;
         if(returning)f.contentWindow?.scoutRefreshPreview?.();
@@ -642,7 +643,7 @@ const scoutLiveViews=(()=>{
     function suspend(){
       if(!active.length || suspended)return;
       exitFile();
-      for(const name of displayed)if(visual(name))frames.get(name)?.contentDocument?.querySelector('video.call-media')?.pause();
+      for(const name of displayed)if(visual(name))frames.get(name)?.contentDocument?.querySelector('video.call-media,.canvas-film video')?.pause();
       suspended=true;
       toggle(false);
       size.disconnect();
@@ -677,7 +678,44 @@ const scoutLiveViews=(()=>{
       return data.length?data:undefined;
     }
     function replay(cmd,history){
-      const saved=/^(?:(?:please|can you|could you|can u|would you) )*(?:(?:go |take me )?back to|show|bring back|reopen|restore|return to|load|pull up)(?: me)? (?:(?:my|the|our) )?(last|previous|latest|prior|earlier|first) (?:visuals?|explanation|lesson|simulation|diagram|generated (?:views?|screens?)|visual layout)(?: again)?$/.exec(cmd);
+      // A bookmark stores numeric control positions only. Reopen through the
+      // conversation's existing authorized history, never from a cached plan.
+      if(/^(?:bookmark (?:this|the) canvas|(?:restore|reopen|load|show) (?:my |the )?bookmarked canvas|(?:remove|forget|clear) (?:my |the )?canvas bookmark)$/.test(cmd)){
+        const list=history();
+        const key='synchronous.scoutCanvasBookmarks';
+        try{
+          const entries=JSON.parse(workspaceStorage.getItem(key)||'[]');
+          const saved=entries.find(entry=>list.some(m=>m.id===entry.id));
+          const remaining=entries.filter(entry=>!list.some(m=>m.id===entry.id)).slice(0,49);
+          if(cmd.startsWith('bookmark')){
+            const current=[...visuals.values()];
+            const result=list.find(r=>r.id===current[0]?.messageId);
+            if(!result || !displayed.some(k=>visuals.get(k)?.visual.type==='canvas'))return 'Open an adjustable canvas first.';
+            const values=current.map(v=>v.session?.model?.values||null);
+            workspaceStorage.setItem(key,JSON.stringify([{id:result.id,values},...remaining]));
+            return 'Bookmarked this canvas and its controls for this chat on this device.';
+          }
+          if(!saved)return 'No canvas bookmark in this chat.';
+          if(/^(remove|forget|clear)/.test(cmd)){
+            workspaceStorage.setItem(key,JSON.stringify(remaining));return 'Removed the canvas bookmark.';
+          }
+          const result=list.find(m=>m.id===saved.id);
+          const panels=scoutVisuals.restore(result.visualPlan);
+          if(!panels)return 'The saved canvas is unavailable.';
+          for(const [i,p] of panels.entries()){
+            if(p.type!=='canvas')continue;
+            const values=saved.values[i];
+            if(!Array.isArray(values) || values.length!==p.inputs.length)return 'The canvas controls changed.';
+            const updated=scoutCanvas.panel({...p,inputs:p.inputs.map((f,j)=>({...f,value:values[j]}))},p);
+            if(!updated)return 'The canvas controls changed.';
+            panels[i]=updated;
+          }
+          const issue=present({...result,id:crypto.randomUUID(),presentation:{panels}},()=>{});
+          if(!issue)for(const v of visuals.values())v.messageId=result.id;
+          return issue||'Restored the bookmarked canvas.';
+        }catch{return 'The canvas bookmark is unavailable on this device.';}
+      }
+      const saved=/^(?:(?:please|can you|could you|can u|would you) )*(?:(?:go |take me )?back to|show|bring back|reopen|restore|return to|load|pull up)(?: me)? (?:(?:my|the|our) )?(last|previous|latest|prior|earlier|first) (?:visuals?|canvas|explanation|lesson|simulation|diagram|generated (?:views?|screens?)|visual layout)(?: again)?$/.exec(cmd);
       const visible=displayed.map(k=>visuals.get(k)).filter(Boolean);
       if(saved){
         const list=history();
@@ -692,9 +730,13 @@ const scoutLiveViews=(()=>{
       }
       if(!visible.length)return;
       const controls=displayed.filter(visual).map(k=>frames.get(k)?.contentDocument?.querySelector('.scout-visual')).filter(Boolean);
-      const interactions=controls.map(c=>c.scoutCommand?.(cmd)).filter(Boolean);
-      if(interactions.length>1)return 'Expand the pane you want to control first.';
-      if(interactions.length===1)return interactions[0]();
+      const interactions=new Map();
+      for(const c of controls){
+        const action=c.scoutCommand?.(cmd);
+        if(action)interactions.set(c.scoutModel || c,action);
+      }
+      if(interactions.size>1)return 'Expand the pane you want to control first.';
+      if(interactions.size===1)return interactions.values().next().value();
       const rotate=/^(?:please )?(?:rotate|turn) (?:the )?(?:3d )?(model|globe|map) (left|right|up|down)$/.exec(cmd);
       const zoom=/^(?:please )?(zoom in|zoom out|reset)(?: on)? (?:the )?(?:3d )?(model|globe|map)$/.exec(cmd);
       const center=/^(?:please )?(?:center|centre|focus) (?:the )?(?:globe|map) on (.+)$/.exec(cmd);

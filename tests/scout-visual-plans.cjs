@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {runInThisContext}=require('node:vm');
-const modules=['scout-inline','scout-live-workflows','scout-visuals'];
+const modules=['scout-inline','scout-live-workflows','scout-canvas-math','scout-film','scout-canvas','scout-visuals'];
 const visuals=runInThisContext('(()=>{'+modules.map(n=>readFileSync(require.resolve('../src/features/scout/'+n+'.js'),'utf8')).join('\n')+';return scoutVisuals})()');
 const subjects=['moon phases','a city transit plan','binary search','photosynthesis','supply and demand','Spanish past tense','a soccer formation',
   'the water cycle','the history of printing','how a piano works','a product rollout','a sales funnel','sorting algorithms','heart anatomy','a polynomial',

@@ -34,6 +34,16 @@ test(async({page,call,type,pane,wait,shot,cell})=>{
     await page.waitForTimeout(450);
     await shot('forecast-'+theme);
   }
+  await command('Forecast the next 4 periods with a 2 period cycle from this spreadsheet');
+  await v(3).getByText('RMSE',{exact:true}).waitFor();
+  assert.equal((await row(2,0).allTextContents())[2],'24');
+  assert.deepEqual(await row(3,0).allTextContents(),['Morning','0','0']);
+  await shot('seasonal');
+  console.log('PASS seasonal worksheet, prediction intervals and a full held-out cycle');
+  await command('Forecast the next 4 periods from this spreadsheet');
+  await v(3).getByText('Evening',{exact:true}).waitFor();
+  await row(3,1).nth(3).waitFor();
+  await v(1).getByRole('slider').press('End');
   await command('Set cell C7 to 25');
   await cell('C7').filter({hasText:'25'}).waitFor();
   await row(3,1).nth(3).filter({hasText:'0'}).waitFor();

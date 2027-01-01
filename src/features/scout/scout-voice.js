@@ -178,9 +178,20 @@ window.installScoutVoice=function(logo){
         const remaining=rest
         const speak=rest.slice(0,cut)
         rest=rest.slice(cut).trimStart()
-        const {sound}=await request({speak},controller.signal)
-        controller.signal.throwIfAborted()
-        const buffer=await c.ctx.decodeAudioData(Uint8Array.from(atob(sound),v=>v.charCodeAt(0)).buffer)
+        // Keep only a few short clips in this call's memory. Repeating an
+        // answer or resuming after an interruption can reuse decoded audio.
+        const clips=c.spokenClips??=new Map()
+        let buffer=answerText && clips.get(speak)
+        if(!buffer){
+          const {sound}=await request({speak},controller.signal)
+          controller.signal.throwIfAborted()
+          buffer=await c.ctx.decodeAudioData(Uint8Array.from(atob(sound),v=>v.charCodeAt(0)).buffer)
+          controller.signal.throwIfAborted()
+          if(buffer.duration<=16 && answerText){
+            if(clips.size>=6)clips.delete(clips.keys().next().value)
+            clips.set(speak,buffer)
+          }
+        }
         return {buffer,remaining}
       }
       try{

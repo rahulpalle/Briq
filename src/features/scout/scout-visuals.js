@@ -25,10 +25,21 @@ const scoutVisuals=(()=>{
   }
   function requested(input,active=false){
     const s=input.trim().toLowerCase().replaceAll('’',"'").replace(/\s+/g,' ');
-    if(typeof scoutMedia!=='undefined' && scoutMedia.intent(input))return false;
+    if(!scoutLiveWorkflows.noScreens(s) && scoutCanvas.local(s))return true;
+    // Route longer or narrated movies to the editor instead of the short
+    // silent clip renderer. Requests with external actions keep normal review.
+    const duration=/\b(\d+)[ -]?(s|secs?|seconds?|min|minutes?) (?:\w+ ){0,2}(?:videos?|animations?|clips?)\b/.exec(s);
+    if(!scoutLiveWorkflows.noScreens(s) &&
+       (duration && Number(duration[1])*(duration[2].startsWith('m')?60:1)>15 ||
+        /\b(?:videos?|clips?)\b.*\b(?:subtitles|captions|narration|voiceover|narrated|multiple scenes)\b/.test(s)) &&
+       !/\b(?:send|schedule|share|publish|post|upload|download|save|never|don't|do not|delete|email|attach|edit my|import)\b/.test(s))return true;
+    if(typeof scoutMedia!=='undefined' && scoutMedia.intent(input) &&
+       !/\b(?:with (?:subtitles|captions|narration|voiceover)|narrated|multi.scene|storyboard|video editor)\b/i.test(s))return false;
     if(scoutLiveWorkflows.noScreens(s) ||
+       /\b(?:in the background|background (?:job|task|assignment)|remember|forget|automate|every (?:morning|weekday|day|week|month)|on a schedule)\b/.test(s) ||
        /\b(?:send|forward|publish|schedule|delete|archive|save|export|download|write to|rename|edit|add to|attach|share|invite|open|close|pin|unpin|upload|import|move|switch to|in a file|draft|compose|remind|set up|mark as|generate (?:an? )?(?:image|video))\b/.test(s))return false;
     if(activity(s))return true;
+    if(scoutCanvas.requested(s) && !/\b(?:remember|forget|do not|don't|never|background|create (?:an? )?(?:task|doc|file|spreadsheet|note)|modify|update|paste|insert|append|set cell|into (?:my|this|the) (?:sheet|document))\b/.test(s))return true;
     if(/\b(?:interactive (?:graph|chart|comparison|visual)|visual explanation|animated diagram|diagram|visuali[sz]e|illustrate)\b/.test(s) &&
        /\b(?:based on|using|from|of|about|in) (?:the |my |this |that |these |our |selected |connected |open |current )*(?:workspace|spreadsheet|sheet|doc|notes?|file|mail|emails?|calendar|tasks?|report|data|results|crm|plugins?)\b/.test(s) &&
        !/\b(?:create (?:a |an |new )?(?:task|event|file|sheet|doc)|add .+ to|update|change|modify|paste|insert)\b/.test(s))return true;
@@ -113,6 +124,8 @@ const scoutVisuals=(()=>{
     if(/^(?:study )?flash[ -]?cards$/.test(verb))return {kind:'cards'};
     const trend=/^(?:(?:linear )?forecast(?: for)?|project) (?:the )?next (\d{1,3}) (?:periods?|steps?|rows?)$/.exec(verb);
     if(trend)return {kind:'trend',horizon:Number(trend[1])};
+    const seasonal=/^(?:seasonal forecast|forecast)(?: for)? (?:the )?next (\d{1,3}) (?:periods?|months?|quarters?|steps?|rows?) (?:using |with )?(?:a )?(?:season(?:ality)? (?:of )?)?(\d{1,2})(?:[ -](?:period|month|quarter))?(?: cycle| season| seasonality)?$/.exec(verb);
+    if(seasonal)return {kind:'seasonal',horizon:+seasonal[1],period:+seasonal[2]};
   }
   // A transparent baseline for evenly spaced data. Hold out the final row
   // to show a real one-step error, then refit on all observations.
@@ -167,7 +180,8 @@ const scoutVisuals=(()=>{
       if(!table || !plan([table]))return fail('Choose a smaller table with distinct headers, up to 12 columns and 500 rows.');
       return report([table],'Showing '+rows.length+' rows. Search or select a column to sort.');
     }
-    const problem=request.kind==='trend'?fail('For a linear forecast, use 4–240 equally spaced numeric observations with headers and 1–120 future periods. Check for missing cells.'):undefined;
+    const problem=request.kind==='seasonal'?fail('Use 3 full seasons or more, 2–60 observations per season, up to 240 evenly spaced numeric rows and 120 future periods.'):
+      request.kind==='trend'?fail('For a linear forecast, use 4–240 equally spaced numeric observations with headers and 1–120 future periods. Check for missing cells.'):undefined;
     if(matrix.length<3 || matrix.length>241 ||
         !matrix.every(row=>Array.isArray(row) && row.length===matrix[0].length))return problem;
     const columns=matrix[0].map(v=>String(v??''));
@@ -176,6 +190,12 @@ const scoutVisuals=(()=>{
     const rows=matrix.slice(1).map(r=>r.map(numeric));
     const source=panel({type:'series',name:'Graph',title:name,columns,rows});
     if(!source)return problem;
+    if(request.kind==='seasonal'){
+      const panels=scoutCanvasMath.seasonal(source,request.period,request.horizon)?.map(panel);
+      if(!panels?.every(Boolean))return problem;
+      if(!plan(panels))return fail('Use a shorter forecast or fewer series so the complete projection fits.');
+      return report(panels,'I separated the trend from the repeating pattern and held out the last cycle to measure error.');
+    }
     if(request.kind==='trend'){
       const result=trend(source,request.horizon);
       return result?report(result,'This linear projection uses all '+rows.length+' observations. I held out the last row separately to check the method.'):problem;
@@ -206,6 +226,7 @@ const scoutVisuals=(()=>{
   function link(panels){
     const groups=new Map();
     const channels=panels.map(p=>{
+      if(p.type==='explorer')return;
       const axis=p.type==='plot'?p.x:p.columns?.[0];
       if(axis==null)return;
       const values=(p.points || p.rows).map(r=>r[0]);
@@ -288,6 +309,7 @@ const scoutVisuals=(()=>{
     if(!raw || typeof raw!=='object')return;
     const type=raw.type;
     const base={type,name:text(raw.name,32) || 'Visual',title:text(raw.title,90) || 'Overview',note:text(raw.note,300)};
+    if(scoutCanvas.types.includes(type))return scoutCanvas.panel(raw,base);
     if(type==='practice')return practice(raw,base);
     if(type==='matrix')return matrix(raw,base);
     if(type==='forecast')return forecast(raw,base);
@@ -321,7 +343,7 @@ const scoutVisuals=(()=>{
       description:'Dropped from rest at '+fmt(h)+' m, with gravity '+fmt(g)+' m/s² and no air resistance. At '+fmt(t)+' s, d = ½gt² = '+fmt(d)+' m. Height above ground = '+fmt(h)+' − '+fmt(d)+' = '+fmt(h-d)+' m.'};
   }
   function describe(p){
-    const body=p.text || (p.cards && p.cards.map((c,i)=>(i+1)+'. '+c.question).join('\n')) ||
+    const body=(scoutCanvas.types.includes(p.type) && scoutCanvas.describe(p)) || p.text || (p.cards && p.cards.map((c,i)=>(i+1)+'. '+c.question).join('\n')) ||
       (p.type==='forecast' && projectionText(p)) ||
       (p.headings && [p.headings,...p.rows].map(row=>row.join(' · ')).join('\n')) ||
       (p.vertices && p.vertices.map(v=>v.join(' ')).join(', ')) ||
@@ -1161,7 +1183,8 @@ const scoutVisuals=(()=>{
     let cleanup;
     host.classList.add('scout-visual','scout-output-inline');
     if(clock)host.scoutTimeline=clock;
-    switch(p.type){
+    if(scoutCanvas.types.includes(p.type))cleanup=scoutCanvas.render(host,p,session);
+    else switch(p.type){
       case 'practice':studyView(host,p,session);break;
       case 'matrix':matrixView(host,p,session);break;
       case 'forecast':cleanup=forecastView(host,p,session);break;

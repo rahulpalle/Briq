@@ -626,3 +626,63 @@ body.workspace-shell.scout-visual-document > .pane-fallback.pane-head:not([hidde
   .scout-visual .study-feedback,.scout-visual .study .activity-actions {margin-top:8px}
   .scout-visual .study .activity-actions button {padding-block:5px}
 }
+
+/* Interactive call panes inherit the same strip, series colors and typography
+   as charts and practice panels. Scope every control to this inner surface. */
+.scout-visual .canvas-body{display:flex;flex-direction:column;gap:15px;min-width:0;padding:20px 24px;color:var(--text);font:inherit;line-height:1.45;overflow-wrap:anywhere}
+.scout-visual .canvas-body>*{flex:none;min-width:0;max-width:100%}
+.scout-visual .canvas-body [hidden]{display:none!important}
+.scout-visual .canvas-body :is(button,select,input,textarea,summary){font:inherit;font-size:13px;line-height:1.4;max-width:100%;min-width:0;min-height:32px;padding:6px 12px;border-radius:18px;color:inherit;background:var(--selected);border:1px solid transparent;box-shadow:none}
+.scout-visual .canvas-body :is(button,select,summary){cursor:pointer;text-align:center;white-space:normal}
+.scout-visual .canvas-body :is(input,textarea,code,pre){user-select:text}
+.scout-visual .canvas-body :is(input[type=text],input[type=search],textarea){width:100%;border-radius:11px}
+.scout-visual .canvas-body textarea{resize:vertical;min-height:62px}
+.scout-visual .canvas-body :is(button,select,summary):hover{border-color:var(--soft)}
+.scout-visual .canvas-body :is(button,input,select,textarea,summary):focus-visible{outline:2px solid var(--text);outline-offset:1px}
+.scout-visual .canvas-body :is(button.canvas-cta,button[aria-pressed=true]){background:var(--text);color:var(--canvas-bg,#111)}
+html[data-theme=light] .scout-visual .canvas-body{--canvas-bg:#fff}
+.scout-visual .canvas-body :disabled{opacity:.5;cursor:default}
+.scout-visual .canvas-body small,.scout-visual .canvas-body p,.scout-visual .canvas-body .canvas-key{color:var(--soft);font-size:13px;margin:0}
+.scout-visual .canvas-body code{font-size:13px;display:block;padding:6px 2px;white-space:pre-wrap}
+.scout-visual .canvas-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.scout-visual .canvas-line>*{min-width:0;max-width:100%}
+.scout-visual .canvas-body :is(canvas,video,svg){display:block;width:100%;height:auto;max-height:clamp(170px,47vh,470px);margin:auto;object-fit:contain}
+.scout-visual .canvas-body :is(canvas,video){border-radius:12px}
+.scout-visual :is(.canvas-controls,.canvas-metrics,.canvas-tiles){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,168px),1fr));gap:12px 24px}
+.scout-visual .canvas-metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,128px),1fr))}
+.scout-visual .canvas-metrics strong{font-size:clamp(20px,4.2vw,34px);letter-spacing:-.035em;display:block;line-height:1.28}
+.scout-visual .canvas-metrics small:empty,.scout-visual .canvas-warning:empty,.scout-visual .canvas-body :empty:is(.canvas-line,.canvas-tiles){display:none}
+.scout-visual .canvas-field .canvas-line{justify-content:space-between;gap:4px;font-size:13px}
+.scout-visual .canvas-body input[type=number]{width:91px;border-radius:10px;text-align:right;font-variant-numeric:tabular-nums}
+.scout-visual .canvas-body :is(input[type=range],input[type=checkbox]){padding:0;accent-color:var(--text);min-height:18px;background:none}
+.scout-visual .canvas-body input[type=range]{width:100%;margin:6px 0 0;cursor:pointer}
+.scout-visual .canvas-body input[type=checkbox]{width:16px}
+.scout-visual .canvas-warning{font-size:13px;color:var(--series-2)}
+.scout-visual .canvas-key{gap:18px}
+.scout-visual .canvas-key span:before{content:"";display:inline-block;background:var(--key);width:9px;height:9px;margin-right:7px;border-radius:50%}
+.scout-visual .canvas-equation{display:grid;gap:4px;margin-top:10px}
+.scout-visual .canvas-body details[open]{width:100%}
+.scout-visual .canvas-body details[open] summary{width:fit-content}
+.scout-visual .canvas-body :is(.canvas-site,.canvas-claim,.canvas-tiles article,.canvas-results){display:grid;gap:12px}
+.scout-visual .canvas-body .canvas-site{padding:clamp(15px,5vw,48px);gap:20px;border:1px solid var(--divider);border-radius:16px}
+.scout-visual .canvas-body .canvas-site h2{font-size:clamp(22px,5vw,44px);line-height:1.1;letter-spacing:-.04em;margin:0}
+.scout-visual .canvas-body .canvas-site>p{font-size:clamp(14px,2vw,18px);max-width:55ch}
+.scout-visual .canvas-body .canvas-tiles article{background:var(--selected);padding:14px;border-radius:12px;gap:5px;align-content:start}
+.scout-visual .canvas-nav button:last-child{margin-left:auto}
+.scout-visual .canvas-body textarea.canvas-code{font:13px/1.6 ui-monospace,monospace;tab-size:2;min-height:118px;height:32vh}
+.scout-visual .canvas-claim+.canvas-claim{border-top:1px solid var(--divider);padding-top:16px}
+.scout-visual .canvas-claim a{color:var(--text);font-size:12px;text-decoration:underline}
+.scout-visual .canvas-body fieldset{border:0;padding:0;margin:0;display:grid;gap:10px}
+.scout-visual .canvas-body fieldset label{color:var(--soft);font-size:12px;display:flex;flex-wrap:nowrap}
+.scout-visual .canvas-bars .canvas-line{display:grid;grid-template-columns:1fr 2fr 1fr;padding:6px 0}
+.scout-visual .canvas-bars strong{text-align:right}
+.scout-visual .canvas-bar{background:linear-gradient(to right,var(--text) var(--w),var(--selected) var(--w));height:7px;border-radius:6px}
+@media (max-width:450px),(max-height:180px){
+ .scout-visual .canvas-body{padding:10px 12px;font-size:13px;gap:10px}
+ .scout-visual .canvas-body :is(button,input,textarea,summary,select){font-size:12px;padding:4px 8px;min-height:26px}
+ .scout-visual .canvas-metrics{gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(100%,95px),1fr))}
+ .scout-visual .canvas-metrics strong{font-size:18px}
+ .scout-visual .canvas-body small{font-size:11px}
+ .scout-visual .canvas-body .canvas-site{gap:12px;padding:10px}
+ .scout-visual .canvas-nav button:last-child{margin-left:0}
+}

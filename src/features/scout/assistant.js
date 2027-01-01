@@ -4195,6 +4195,11 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     }
     request.signal.throwIfAborted();
     let reply, draft, artifact, actions=localActions;
+    const canvas=submission.voice?.live?.visual && standalone && inlineKind==='answer' && scoutCanvas.local(prompt);
+    if(canvas){
+      const result=scoutVisuals.prepare(prompt,JSON.stringify([canvas]));
+      if(result.panels){submission.voice.live.presentation=result;reply=result.text;}
+    }
     if(linkedSheet && chartSource){
       const {file,matrix,tab}=chartSource;
       const result=scoutVisuals.fromSheet(matrix,file.name+' · '+tab,linkedSheet);

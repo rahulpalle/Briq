@@ -10,7 +10,10 @@ const settings={queryModel:async(_,opts)=>{
     assert.equal(body.input,'Learning methods published studies');
     assert(!opts.body.includes('Juniper'));
     const text=answer('Compare the two designs.',[{type:'matrix',name:'Studies',title:'Illustrative methods',
-      headings:['Source','Approach','Limitation'],rows:[['Example A','Randomized','Short follow-up'],['Example B','Survey','Self-selection']]}]);
+      headings:['Source','Approach','Limitation'],rows:[['Example A','Randomized','Short follow-up'],['Example B','Survey','Self-selection']]},
+      {type:'evidence',name:'Evidence',title:'Methods review',claims:[
+        {claim:'How did the designs differ?',finding:'The survey allowed participants to select themselves. The trial assigned participants at random.',sources:[1,2]},
+        {claim:'What is missing?',finding:'The short follow-up leaves long-term outcomes uncertain.',sources:[1]}]}]);
     const annotations=['A','B'].map(id=>({type:'url_citation',title:'Example '+id,url:'https://example.test/'+id,start_index:0,end_index:7}));
     return Response.json({output:[{type:'web_search_call',status:'completed'},{type:'message',content:[{type:'output_text',text,annotations}]}]});
   }
@@ -53,6 +56,10 @@ test(async({page,call,type,pane,wait,shot})=>{
   await type('Filter the matrix for survey');
   await view.locator('tbody tr').first().getByText('Example B').waitFor();
   await shot('research-sources');
-  assert.equal(await call.locator('iframe[data-scout-view]:visible').count(),1);
+  assert.equal(await call.locator('iframe[data-scout-view]:visible').count(),2);
+  const evidence=pane('Visual 2');
+  await evidence.locator('.canvas-claim').first().waitFor();
+  assert.deepEqual(await evidence.locator('.canvas-claim').first().locator('a').evaluateAll(a=>a.map(el=>el.href)),['https://example.test/A','https://example.test/B']);
+  console.log('PASS claim-specific links from returned citations only');
   console.log('PASS web query excluded private context, two source links and table filtering');
 },null,settings).catch(e=>{console.error(e);process.exitCode=1});

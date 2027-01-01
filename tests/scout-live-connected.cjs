@@ -48,6 +48,11 @@ test(async({page,call,type,pane,wait,shot})=>{
   assert(requests[0].visual && requests[0].stream);
   assert.deepEqual(spoke.filter(s=>s.text===lead),[{text:lead,early:true}]);
   assert(spoke.every(s=>!s.text.includes('scout-views')));
+  await type('Repeat that');
+  await page.waitForTimeout(600);
+  assert.equal(spoke.filter(s=>s.text===lead).length,1);
+  assert.equal(requests.length,1);
+  console.log('PASS repeat uses the buffered voice answer without another synthesis or model turn');
   assert.equal(await view(1).locator('.series-key span').count(),3);
   assert.equal(await view(2).locator('.reading').innerText(),'Month · 4');
   await view(1).getByRole('slider').press('End');
