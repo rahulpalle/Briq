@@ -186,16 +186,15 @@ const scoutTimeline=(()=>{
     const summary=details.querySelector('summary')||node('summary');
     summary.dataset.interactive='';
     const main=node('span','st-heading');
-    const name=live?(active?current.label:'Working'):'Worked for '+elapsed(Number(work.ms)||0);
+    const name=live?(active&&!transient.test(current.label)?current.label:'Thinking'):'Worked for '+elapsed(Number(work.ms)||0);
     const label=node('span','st-label',name);
     if(live){
       label.setAttribute('role','status');
       label.setAttribute('aria-atomic','true');
       if(host.classList.contains('scout-chat-work'))label.classList.add('assistant-progress');
     }
-    main.append(icon('logo'),label);
-    if(live)main.append(node('span','st-working','Working'));
-    if(live){
+    main.append(label);
+    if(live&&steps.some(step=>!transient.test(step.label))){
       const clock=node('span','st-clock',elapsed(Date.now()-work.started));
       clock.setAttribute('aria-hidden','true');
       clocks.set(clock,work.started);

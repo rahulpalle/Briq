@@ -6,7 +6,7 @@ async function run(bank,output){
   const sampleId=row=>row.source && row.missing!==undefined?row.source:row.id;
   assert(rows.length&&rows.every(r=>r.id===digest(r.input))&&new Set(rows.map(sampleId)).size===rows.length);
   const {localMeetingAnswer}=await import('../../../server/meetings/scout-room.mjs');
-  const {meetingCalculation}=await import('../../../server/meetings/meeting-ask.mjs');
+  const {meetingCalculation,meetingAnswerTimeoutMs}=await import('../../../server/meetings/meeting-ask.mjs');
   const {localReasoning}=await import('../../../server/scout/local-reasoning.mjs');
   const ask=localMeetingAnswer(localReasoning(process.env.SCOUT_LOCAL_REASONING_PORT,process.env.SCOUT_LOCAL_REASONING_KEY));
   assert(ask,'Launch with tools/scout-local.mjs');
@@ -27,7 +27,7 @@ async function run(bank,output){
     try{
       if(!input?.trim())error='blank';
       else if(mode==='meeting'){
-        reply=meetingCalculation(input)??await ask({question:input,spoken:true,signal:AbortSignal.timeout(30000)});
+        reply=meetingCalculation(input)??await ask({question:input,spoken:true,signal:AbortSignal.timeout(meetingAnswerTimeoutMs)});
       }else reply=await turn(page,input,mode==='call-transcript',{requireReply:true});
       if(!reply?.trim())error='blank';
     }catch(e){error=e.name==='TimeoutError'?'timeout':'turn failed';}

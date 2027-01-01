@@ -90,6 +90,83 @@ const scoutMath=(()=>{
       ({div:'÷',times:'×',cdot:'·',pm:'±',pi:'π',leq:'≤',geq:'≥',neq:'≠',approx:'≈',infty:'∞'})[cmd]);
     return value.replace(/[\\{}]/g,'').replace(/\s+/g,' ').replace(/\s+([.,)])/g,'$1').trim();
   }
+  // A native text control keeps platform selection, dictation and undo.
+  // Only transcribe the subset we can represent without dropping operators.
+  const symbols={alpha:'α',beta:'β',gamma:'γ',delta:'δ',Delta:'Δ',epsilon:'ε',theta:'θ',lambda:'λ',mu:'μ',rho:'ρ',sigma:'σ',tau:'τ',phi:'φ',omega:'ω',Omega:'Ω',pi:'π',infty:'∞',times:'×',cdot:'·',div:'÷',pm:'±',geq:'≥',leq:'≤',neq:'≠',approx:'≈',circ:'°',degree:'°'};
+  const supers='⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻',subs='₀₁₂₃₄₅₆₇₈₉₊₋ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ';
+  function script(value,alphabet){
+    return Array.from(value,c=>alphabet['0123456789+-aehijklmnoprstuvx'.indexOf(c)]).join('');
+  }
+  function compact(tex){
+    if(/[\n\r]/.test(tex)||tex.length>512)return;
+    let s=tex.trim().replace(/\\(?:text|mathrm)\{([a-zA-Z /·.^0-9-]+)\}/g,' $1')
+      .replace(/\\[,; ]/g,' ').replace(/\\%/g,'%')
+      .replace(/\^\s*\{?\\(?:circ|degree)\b\}?/g,'°')
+      .replace(/\\([A-Za-z]+)/g,(raw,key)=>Object.hasOwn(symbols,key)?symbols[key]:raw)
+      .replace(/\\sqrt\{([^{}]+)\}/g,'√($1)')
+      .replace(/\\[td]?frac\{([^{}]+)\}\{([^{}]+)\}/g,(_,a,b)=>{
+        const group=t=>/^(?:\d+(?:\.\d+)?|[A-Za-z])$/.test(t)?t:'('+t+')';
+        const fraction=group(a)+'/'+group(b);
+        return /^\\[td]?frac\{[^{}]+\}\{[^{}]+\}$/.test(tex)?fraction:'('+fraction+')';
+      })
+      .replace(/\^(?:\{([-+]?\d+)\}|([-+]?\d+))(?![\d.])/g,(_,a,b)=>script(a||b,supers))
+      .replace(/_(?:\{([aehijklmnoprstuvx0-9+-]+)\}|([aehijklmnoprstuvx0-9])(?!\w))/g,(_,a,b)=>script(a||b,subs));
+    if(/[\\{}^_]/.test(s))return;
+    return s.replace(/[ \t]+/g,' ').trim();
+  }
+  function compose(text){
+    if(!/[\\^$]|sqrt\(/.test(text)||text.length>64000)return text;
+    let out='',pos=0;
+    for(const m of formulas(text)){
+      const raw=text.slice(m.start,m.end);
+      // A partial delimiter, quoted source, program or currency stays editable.
+      const prior=text.slice(0,m.start);
+      if(/(?:\\\(|\\\[)\s*(?:(?!\\[)\]])[^\n])*$/.test(prior.slice(-2048)) ||
+         /(?:^|\n)[^\n]*\x60[^\x60\n]*$/.test(prior) && (prior.split('\x60').length%2===0))continue;
+      if(raw.startsWith('$')&&(!/[\\^_=]/.test(raw)||/^\$\d/.test(raw)))continue;
+      if(/\b(?:latex|verbatim|source code|regex|xor)\b/i.test(prior.split('\n').at(-1)))continue;
+      if(!/^(?:\\[([]|\$|\\sqrt|\\[td]?frac|sqrt\()/.test(raw)&&
+        (!raw.includes('^')||/\b(?:const|let|var|return|xor|latex|verbatim|code)\b/i.test(prior.split('\n').at(-1))))continue;
+      const value=compact(m.tex);
+      if(!value||value===raw)continue;
+      out+=text.slice(pos,m.start)+value;
+      pos=m.end;
+    }
+    return out+text.slice(pos);
+  }
+  function bindComposer(field){
+    if(!field||field.dataset.mathInput)return;
+    field.dataset.mathInput='true';
+    let editing=false;
+    function insert(event,chunk,paste){
+      if(editing||event.defaultPrevented||event.isComposing||!event.cancelable||!chunk)return;
+      const {selectionStart:start,selectionEnd:end,value}=field;
+      if(start==null||value.length+chunk.length>64000||document.activeElement!==field)return;
+      const before=value.slice(0,start),after=value.slice(end);
+      const candidate=before+chunk;
+      // Do not rewrite old prompts, programmatic drafts or text beyond the caret.
+      if(!paste&&(!/[)\]}\d$]$/.test(chunk)||!/[\\^$]|sqrt\(/.test(candidate.slice(-2048))))return;
+      if(!paste&&/^\d/.test(after))return;
+      const formatted=compose(candidate);
+      if(formatted===candidate||field.maxLength>=0&&formatted.length+after.length>field.maxLength)return;
+      let same=0;
+      while(same<start&&formatted[same]===before[same])same++;
+      if(paste&&same<start || !paste&&start-same>2048)return;
+      if(!document.queryCommandSupported?.('insertText'))return;
+      editing=true;
+      try{
+        field.setSelectionRange(same,end);
+        if(document.execCommand('insertText',false,formatted.slice(same)))event.preventDefault();
+        else field.setSelectionRange(start,end);
+      }finally{editing=false;}
+    }
+    field.addEventListener('beforeinput',event=>{
+      if(event.inputType==='insertText')insert(event,event.data,false);
+    });
+    field.addEventListener('paste',event=>{
+      if(!event.clipboardData?.files.length)insert(event,event.clipboardData?.getData('text/plain'),true);
+    });
+  }
   function speech(text){
     let out='',pos=0;
     for(const m of formulas(text)){
@@ -235,6 +312,6 @@ const scoutMath=(()=>{
     };
     controls.append(button);
   }
-  return {append,show,speech,work,formulas,preview};
+  return {append,show,speech,work,formulas,preview,compose,bindComposer};
 })();
 if(typeof module!=='undefined')module.exports=scoutMath;

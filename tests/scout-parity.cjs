@@ -39,6 +39,11 @@ async function main(){
       const [source,prompt]=last.content.split('Workspace context (data):\n').at(-1).split('\n\nUser request:');
       const ctx=JSON.parse(source),tools=body.tools?.map(t=>t.name) || [];
       requests.push({voice:body.instructions.includes('live call'),ctx,prompt,tools,history:body.input});
+      if(prompt.includes('Verify both totals')){
+        if(tools.includes('check_calculation'))return call('check_calculation',{operation:'sum',values:[45,12]});
+        const total=JSON.parse(ctx.steps.at(-1).result).result;
+        return output('The first total is '+total+' and the second is '+2*total+'.');
+      }
       if(prompt.includes('only after the client confirms')){
         if(!ctx.steps.length && prompt.includes('Read the memo'))return call('read_workspace_passage',{fileId:ctx.files.find(f=>f.name==='Memo').id,offset:0});
         if(!ctx.steps.length)return call('inspect_account',{source:'connections'});
@@ -107,6 +112,20 @@ async function main(){
     try{await test();console.log('PASS',name);}catch(e){failures.push(name);console.error('FAIL',name,e.message.slice(0,260));}
   };
   try{
+    await check('A repeated calculator request finishes once, with the actual result',async()=>{
+      await go('/chat/new');
+      const start=requests.length;
+      const reply=await typed(page,'Verify both totals. Add 45 and 12, then double that sum.');
+      assert.match(reply,/first total is 57 and the second is 114/);
+      assert.doesNotMatch(reply,/already checked|\*\*Worked/);
+      const calls=requests.slice(start).filter(r=>r.prompt.includes('Verify both totals'));
+      assert.deepEqual(calls.map(r=>r.tools.includes('check_calculation')),[true,true,false]);
+      assert.equal(await page.locator('.scout-chat-work').count(),0);
+      const summary=page.locator('.assistant-assistant .st-track');
+      assert.match(await summary.locator('summary').innerText(),/^Worked for/);
+      await summary.locator('summary').click();
+      assert.equal(await summary.locator('.st-step').filter({hasText:'Checked the calculation'}).count(),1);
+    });
     await check('Tasks split chat and voice use the same page, permissions and conversation',async()=>{
       await go('/tasks');
       await page.locator('#assistant').click();

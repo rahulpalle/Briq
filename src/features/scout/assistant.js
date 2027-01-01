@@ -911,7 +911,7 @@ function syncAssistantConversation() {
         }
       });
       else if(role==='assistant')appendScoutText(paragraph,body.slice(offset));
-      else paragraph.append(body.slice(offset));
+      else if(!scoutMath.append(paragraph,body.slice(offset),(el,value)=>el.append(value)))paragraph.append(body.slice(offset));
       const bubble=role==='user'?element('div',null,'scout-user-bubble'):entry;
       if(bubble!==entry)entry.append(bubble);
       bubble.append(paragraph);
@@ -2055,6 +2055,8 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   const memories=selection?[]:scoutRecall(request.project,history.at(-1).content,chatAgent(request.thread.id)?.id);
   // Keep successful receipts separate from the rolling window of raw tool data.
   const steps=[],completed=[],applied=new Set(),lookups=new Set(),evidence=new Set();
+  const calculations=new Map();
+  let finishCalculations=false;
   const scopedFiles=()=>{
     const current=new Map(files.filter(f=>!f.trash&&!f.assistantChat).map(f=>[f.id,f]));
     const root=scope?.readRoot && current.get(scope.readRoot);
@@ -2080,7 +2082,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     }
   }
   const adaptEffort=()=>{
-    if($('settings-model').value===':auto' || workspacePreference('assistantEffortAuto')==='true')reasoningEffort='high';
+    if($('settings-model').value===':auto' || workspacePreference('assistantEffortAuto')==='true')reasoningEffort=scoutUtilities.automaticEffort(reasoningLevelsByModel[model.replace(/^personal:/,'')]);
   };
   const milestone=text=>{
     const list=request.milestones??=[];
@@ -2165,6 +2167,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         {model,messages:[{role:'user',content:webQuery}],context:''} :
         {model,reasoningEffort,artifactType,inlineKind:request.inlineKind,steerCount:steerCount || undefined,suiteAgent:!selection,pageRead:!selection && !!scope?.pageSnapshot,accountRead:automatic,businessRead:!selection && scope?.mode==='workspace',workspaceSearch:!selection && Boolean(visible.length||included.size),allowActions,allowRead,allowFileEdit:!selection && fileTargets.size>0,selectionKind:selection?.kind,messages:[...history],context:JSON.stringify(context),connectedApps:[...appSources.keys()],
           ...(readWeb?{agentTools:{apps:(customAgent?(Array.isArray(customAgent.apps)?customAgent.apps:[]):dataConnections).map(app=>app?.id).filter(Boolean),pages}}:{}),images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean)})};
+      if(finishCalculations && payload.suiteAgent)payload.finishCalculations=true;
       if(request.submission?.voice)payload.voiceCall=true;
       // Web search receives only its public query and a fixed format hint,
       // never the private conversation or workspace context.
@@ -2534,13 +2537,20 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         scoutEndCheckpoint(request);
         recordStep('Completed CRM stage change',await scoutMoveDeal(args,request));
       }else if(name==='check_calculation'){
-        setAssistantProgress(request,'Checking the calculation');
-        const calculation=scoutKnowledge.calculate(args);
-        scoutTimeline.finish(request,'Checked the calculation');
+        // This tool is pure. A repeated check should not cancel a multi-part
+        // answer or cause a second side effect in any other tool.
         const key=JSON.stringify([args.operation,args.values]);
-        if(lookups.has(key))throw Error('Scout already checked this calculation.');
-        lookups.add(key);
-        recordStep('Calculated from supplied numbers',calculation);
+        if(calculations.has(key)){
+          if(finishCalculations)return {text:'I couldn’t verify every part of this question. Please retry the unfinished calculation.'};
+          finishCalculations=true;
+          recordStep('Reuse this verified calculation and finish every part of the answer',calculations.get(key));
+        }else{
+          setAssistantProgress(request,'Checking the calculation');
+          const calculation=scoutKnowledge.calculate(args);
+          calculations.set(key,calculation);
+          scoutTimeline.finish(request,'Checked the calculation');
+          recordStep('Calculated from supplied numbers',calculation);
+        }
       }else if(name==='work_plan'){
         if(!Array.isArray(args.remaining) || args.remaining.length>20 || !args.remaining.every(v=>typeof v==='string' && v.length<200) || typeof args.check!=='string')
           throw Error('Invalid work plan.');
@@ -5537,6 +5547,7 @@ function initializeAssistantAttachments() {
   }
   const panel=$('assistant-panel');
   $('assistant-prompt').addEventListener('paste',scoutInline.pasteStructured);
+  scoutMath.bindComposer($('assistant-prompt'));
   const overlay=element('div','','scout-drop-overlay');
   const pill=element('span','Drop to attach');
   pill.prepend(outlineIcon('paperclip'));

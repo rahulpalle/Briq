@@ -87,6 +87,21 @@ async function themes(page,locator,name,count){
     });
     await p.goto(origin+'/chat/new',{waitUntil:'domcontentloaded'});
     await p.evaluate(()=>loadAssistantModels());
+    const field=p.locator('#assistant-prompt');
+    const source='Incline \\(\\theta = 30^\\circ\\), \\(\\mu_k = 0.20\\).\nSpring \\(k = 500\\text{ N/m}\\). Use \\(g = 9.8\\text{ m/s}^2\\).';
+    await field.fill('Given: ');
+    await field.evaluate((field,text)=>{
+      const clipboardData=new DataTransfer();
+      clipboardData.setData('text/plain',text);
+      field.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
+    },source);
+    assert.equal(await field.inputValue(),'Given: Incline θ = 30°, μₖ = 0.20.\nSpring k = 500 N/m. Use g = 9.8 m/s².');
+    await field.evaluate(()=>document.execCommand('undo'));
+    assert.equal(await field.inputValue(),'Given: ');
+    await field.pressSequentially('x^2 and \\(\\theta = 30^\\circ\\)');
+    assert.equal(await field.inputValue(),'Given: x² and θ = 30°');
+    await field.fill('');
+    console.log('PASS math typing, multiline paste and undo');
     const log=p.locator('#assistant-thread');
     for(const [question,answer] of [[road,days],[circle,radii]]){
       response=answer;

@@ -35,27 +35,27 @@ function resolvedAssistantModel() {
 // A busy model can cool down for a minute in this tab. Never switch vendors
 // or mix a personal connection with workspace credentials.
 const scoutBusyUntil=new Map();
-function scoutRouteOptions(model,select,complex,task){
+function scoutRouteOptions(model,select,task){
   if(select.value!==':auto')return [model];
   const ids=[...select.options].filter(o=>!o.disabled).map(o=>o.value);
-  return scoutUtilities.routeOptions(model,ids,complex,reasoningLevelsByModel,scoutBusyUntil,task);
+  return scoutUtilities.automaticModels(model,ids,reasoningLevelsByModel,scoutBusyUntil,task);
 }
 
 function assistantRoute(prompt,{attachmentCount=assistantAttachments.size,prior,hasVisual=false}={}) {
   const select=$('settings-model');
   const route=scoutUtilities.turnRoute(prompt,attachmentCount,prior,hasVisual);
-  const [model,fallbackModel]=scoutRouteOptions(resolvedAssistantModel(),select,route.complex,route.task);
+  const [model,fallbackModel]=scoutRouteOptions(resolvedAssistantModel(),select,route.task);
   const auto=select.value===':auto';
   const automatic=auto || workspacePreference('assistantEffortAuto')==='true';
   const id=model.replace(/^personal:/,'');
   const supported=Object.hasOwn(reasoningLevelsByModel,id)?reasoningLevelsByModel[id]:[];
   const levels=model==='local'?[]:assistantEffortLevels;
-  // Auto sizes a turn locally, without a second model call or changing providers mid-task.
+  // An explicit effort selection always takes precedence outside Auto.
   const preferred=Number(workspacePreference('assistantEffort'));
   let index=Number.isInteger(preferred)?Math.max(0,Math.min(2,preferred)):1;
-  if(automatic)index=route.index;
+  if(automatic)index=levels.length-1;
   index=Math.min(index,Math.max(0,levels.length-1));
-  const reasoningEffort=levels[index]?.[0];
+  const reasoningEffort=automatic && levels.length?scoutUtilities.automaticEffort(supported):levels[index]?.[0];
   return {model,fallbackModel,auto,automatic,levels,index,reasoningEffort,native:supported.includes(reasoningEffort)};
 }
 

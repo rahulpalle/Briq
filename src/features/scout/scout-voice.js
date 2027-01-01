@@ -28,6 +28,8 @@ window.installScoutVoice=function(logo){
   const el=s=>dialog.querySelector(s),form=el('form'),input=el('input'),mute=el('.voice-mic'),caption=el('.voice-caption')
   const layers=[...dialog.querySelectorAll('i')],reduced=matchMedia('(prefers-reduced-motion: reduce)')
   const panel=el('.voice-panel'),queue=el('.voice-queue')
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>scoutMath.bindComposer(input),{once:true})
+  else scoutMath.bindComposer(input)
   let active
   function setState(state,line){
     if(dialog.dataset.state!==state)dialog.dataset.state=state
@@ -400,7 +402,10 @@ window.installScoutVoice=function(logo){
         listen(c,'I missed part of that. Could you repeat it?')
         return
       }
-      submit(c,combine(parts),{...turn.start,microphone:true})
+      const transcript=combine(parts)
+      const clarification=scoutUtilities.voiceClarification(transcript)
+      if(clarification)return listen(c,clarification)
+      submit(c,transcript,{...turn.start,microphone:true})
     }).catch(()=>{
       if(!signal.aborted)listen(c,'I couldn’t process that. Please try again.')
     }).finally(turn.release)

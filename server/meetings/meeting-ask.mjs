@@ -123,3 +123,6 @@ export async function answerMeetingQuestion({
   }
   throw Object.assign(Error('Could not verify that meeting answer. Try again.'), {status: 502});
 }
+
+// A local reasoning turn can use 75 seconds. Leave time for final transport.
+export const meetingAnswerTimeoutMs=80000;

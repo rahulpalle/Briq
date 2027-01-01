@@ -161,3 +161,15 @@ test('new workplace questions balance shuffled positions and separate replay pro
     for(const {input,target} of repairs)check(input,target);
   }
 });
+
+test('transfer round balances 300 fresh turns per category and keeps prior ids out',async()=>{
+  const {round}=await import('../tools/scout-lab/transfer/round.cjs');
+  const prior=new Set(round(823,[],2).rows.map(r=>r.id));
+  const {groups,rows}=round(823,prior);
+  assert.equal(groups.length,12);
+  assert.equal(rows.length,3600);
+  assert.equal(new Set(rows.map(r=>r.id)).size,3600);
+  assert(rows.every((r,i)=>r.i===i&&!prior.has(r.id)&&r.target.length));
+  for(let i=0;i<rows.length;i+=groups.length)
+    assert.deepEqual(new Set(rows.slice(i,i+groups.length).map(r=>r.group)),new Set(groups));
+});

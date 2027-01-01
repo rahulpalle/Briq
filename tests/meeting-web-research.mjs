@@ -91,7 +91,7 @@ test('Chat routing, web-only tools and source spans work across all three hosted
     assert.ok(body.tools[0].type?.startsWith('web_search')||body.tools[0].googleSearch);
     assert.ok(!JSON.stringify(body).includes('Shared meeting'));
     if(selected.startsWith('gemini'))assert.match(url,/gemini-3.8-flash/);
-    else assert.equal(body.model,[':auto','unknown'].includes(selected)?'gpt-5-mini':selected);
+    else assert.equal(body.model,[':auto','unknown'].includes(selected)?'gpt-5.4':selected);
   }
 });
 

@@ -4,10 +4,11 @@ import {sourceRequest,fetchVisual,sourceFormat,publicSlideRequest} from './web-v
 import {questions,interpretBoard,visualPhrase} from './conversation-visual.mjs';
 import {statuses,examples} from './visual-board.mjs';
 import scoutCatalog from '../../src/features/scout/scout-catalog.js';
+import scoutUtilities from '../../src/features/scout/scout-utilities.js';
 import scoutMath from '../../src/features/scout/scout-math.js';
 import scoutEvidence from '../../src/features/scout/scout-evidence.js';
 import {randomUUID} from 'node:crypto';
-import {answerMeetingQuestion,meetingCalculation} from './meeting-ask.mjs';
+import {answerMeetingQuestion,meetingCalculation,meetingAnswerTimeoutMs} from './meeting-ask.mjs';
 import {changeStage,describeStage,stageCommand,stageInsight} from './scout-stage.mjs';
 import {projectVisual,visualRequest,suggestion,visualInsight,visualEntries} from './live-visual.mjs';
 import {roomIntent,presentationIntent} from './scout-room.mjs';
@@ -451,7 +452,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         }
         if(askShared){
           try{
-            answer=await askShared({question,history,entries,spoken,preferred:s.model,onVerification,feedbackScope:s,signal:AbortSignal.any([abort.signal,AbortSignal.timeout(30000)])});
+            answer=await askShared({question,history,entries,spoken,preferred:s.model,onVerification,feedbackScope:s,signal:AbortSignal.any([abort.signal,AbortSignal.timeout(meetingAnswerTimeoutMs)])});
           }catch{ /* Shared transcript fallback below. */ }
         }else if(apiKey&&entries.length&&question.length<=500){
           try{
@@ -573,6 +574,11 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
   function propose(peer,s,question,spoken){
     delete peer.scoutReview;
     delete peer.scoutLookup;
+    const clarification=spoken && scoutUtilities.voiceClarification(question);
+    if(clarification){
+      message(peer.room,clarification);
+      return true;
+    }
     const intent=roomIntent(question);
     // Only private requests preempt the public research and stage paths.
     if(intent?.kind==='chat'&&(scoutCatalog.privateRequest(intent.prompt)||/\bprivately\b/i.test(question)))
@@ -779,7 +785,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         if(peer.scoutQuestion||peer.askWindow.length>=24)return {error:'Please wait for Scout before asking again.'};
         peer.askWindow.push(Date.now());
         const controller=peer.scoutQuestion=new AbortController();
-        const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(30000)]);
+        const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(meetingAnswerTimeoutMs)]);
         deliver(peer,{type:'scout-progress',work});
         void askShared({question,history,entries,signal}).catch(()=>null).then(answer=>{
           if(!controller.signal.aborted&&room.get(peer.id)===peer)finish(answer||fallback(question,entries));

@@ -175,8 +175,9 @@ export function sharedMeetingAnswer(handler,models,{apiKey,anthropicKey,geminiKe
   const levels=Object.fromEntries(allowed.map(m=>[m,modelReasoningLevels(m)]));
   const answerMeeting=async({question,entries,history,signal,spoken,preferred,onVerification,feedbackScope},webQuery,onSearchActivity)=>{
     signal.throwIfAborted();
-    const {complex,task,reasoningEffort}=scoutUtilities.turnRoute(question,0,history.at(-2)?.content);
-    const model=allowed.includes(preferred)?preferred:scoutUtilities.routeOptions(allowed[0],allowed,complex,levels,undefined,task)[0];
+    const {task}=scoutUtilities.turnRoute(question,0,history.at(-2)?.content);
+    const model=allowed.includes(preferred)?preferred:scoutUtilities.automaticModels(allowed[0],allowed,levels,undefined,task)[0];
+    const reasoningEffort=scoutUtilities.automaticEffort(levels[model]);
     if(webQuery)return runWebSearch(handler,model,webQuery,signal,undefined,onSearchActivity);
     const context={page:{name:'Shared meeting',text:meetingAskContext({transcript:entries,question})},files:[],attachments:[]};
     const body={sharedReply:true,voiceCall:!!spoken,suiteAgent:false,allowRead:false,allowFileEdit:false,allowActions:false,

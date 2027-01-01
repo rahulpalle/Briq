@@ -2809,6 +2809,20 @@ const scoutUtilities=(()=>{
     else index=0;
     return {task,complex,index,reasoningEffort:['low','medium','high'][index]};
   }
-  return {answer,followUp,concise,answerTurn,turnRoute,routeOptions,taskKind,parallelReads,spokenNumbers};
+  // Both room and private replies keep their own allowlist. Auto uses the
+  // strongest available model within it, even for short follow-up questions.
+  function automaticModels(model,options,levels,busy,task){
+    return routeOptions(model,options,true,levels,busy,task);
+  }
+  function automaticEffort(levels){
+    return levels?.includes('xhigh')?'xhigh':'high';
+  }
+  function voiceClarification(text){
+    // ASR can repeat the percent sign on a spoken base amount. Never
+    // silently change the number or execute an ambiguous spoken action.
+    const match=text.match(/\b(\d+(?:\.\d+)?)\s*(?:%|percent)\s+of\s+(\d+(?:\.\d+)?)\s*%/i);
+    if(match)return 'Did you mean '+match[1]+'% of '+match[2]+', or '+match[1]+'% of '+match[2]+'%? Please repeat the full question.';
+  }
+  return {answer,followUp,concise,answerTurn,turnRoute,routeOptions,automaticModels,automaticEffort,voiceClarification,taskKind,parallelReads,spokenNumbers};
 })();
 if(typeof module!=='undefined' && module.exports)module.exports=scoutUtilities;

@@ -590,3 +590,18 @@ test('one dropped interior letter in a rank does not change a name or guess an u
   assert.equal(tools.answer(q+'Find the age of Red'),undefined);
   assert.equal(tools.answer(q+'Find the ag of Reid'),undefined);
 });
+
+test('automatic chat and room routing prefer full capacity without changing provider or allowlist',()=>{
+  const ids=['gpt-small-mini','gpt-pro','claude-opus-5-6'];
+  const levels={'gpt-small-mini':['medium'],'gpt-pro':['high','xhigh']};
+  assert.equal(tools.automaticModels(ids[0],ids,levels)[0],ids[1]);
+  assert.equal(tools.automaticModels(ids[0],ids,levels,new Map([[ids[1],Date.now()+60000]]))[0],ids[0]);
+  assert.deepEqual([...tools.automaticModels('personal:gpt-small-mini',ids,levels)],['personal:gpt-small-mini']);
+  assert.equal(tools.automaticEffort(levels[ids[1]]),'xhigh');
+  assert.equal(tools.automaticEffort(['low','medium','high']),'high');
+});
+test('ambiguous microphone percentages need clarification instead of an automatic calculation',()=>{
+  assert.match(tools.voiceClarification('How much is 19% of 200%?'),/19% of 200, or 19% of 200%/);
+  for(const input of ['20% of 200','0.04% of 50 USD','20 percent of this year’s revenue'])
+    assert.equal(tools.voiceClarification(input),undefined);
+});

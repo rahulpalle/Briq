@@ -51,7 +51,8 @@ test('shared responses use the same configured provider family, reasoning effort
   const signal=new AbortController().signal;
   assert.equal(await ask({question:'Hello',history:[],entries,signal}),'Fixture response.');
   assert.equal(await ask({question:'Explain the trade-offs',history:[],entries,signal,spoken:true}),'Fixture response.');
-  assert.deepEqual(calls.map(c=>[c.model,c.reasoning.effort]),[['gpt-5-mini','low'],['gpt-5.4','high']]);
+  assert.equal(await ask({question:'Hello again',history:[],entries,signal,preferred:'gpt-5-mini'}),'Fixture response.');
+  assert.deepEqual(calls.map(c=>[c.model,c.reasoning.effort]),[['gpt-5.4','xhigh'],['gpt-5.4','xhigh'],['gpt-5-mini','high']]);
   for(const call of calls){
     assert.equal(call.tools,undefined);
     assert.equal(call.store,false);
