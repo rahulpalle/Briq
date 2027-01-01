@@ -33,6 +33,10 @@ async function run(){
         assert.equal(data.grammar,'root ::= "(" [ABC] ")"');
         content='(B)';
       }else if(prompt.includes('How many'))content='14 + 3 = 17\n17';
+      if(prompt==='Which release first supported custom colors? Just the answer. Do not guess.'){
+        res.end(JSON.stringify({choices:[{message:{content:'Version 20'},finish_reason:'length'}]}));
+        return;
+      }
       if(prompt.includes('interrupt me'))res.writeHead(500);
       res.end(JSON.stringify({choices:[{message:{content},finish_reason:'stop'}]}));
     }catch(e){errors.push(e.message);res.writeHead(500).end();}
@@ -155,6 +159,13 @@ async function run(){
         await turn(page,'hello',voice,next);
         await turn(page,'Explain resonance',!voice,next);
         assert.equal(packets.at(-1).messages.length,2);
+      }
+      for(const voice of [false,true]){
+        const question='Which release first supported custom colors? Just the answer. Do not guess.';
+        const before=requests.length;
+        const result=await turn(page,question,voice,{requireReply:true});
+        assert.equal(result,"I can't verify that answer. My response was cut short.");
+        assert.deepEqual(requests.slice(before),[question,question]);
       }
       const shape=await page.evaluate(()=>{
         const u={id:'q',role:'user',scopeId:'current',text:'ours'};

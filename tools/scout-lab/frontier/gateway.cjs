@@ -1,12 +1,12 @@
 const assert=require('node:assert/strict');
 const {ask}=require('../arena/candidate.cjs'),{models}=require('../arena/pilot.cjs');
 
-async function gateway(limit,floor){
+async function gateway(limit,floor,{timeout=65000,extended=false}={}){
   const token=process.env.AI_GATEWAY_API_KEY||process.env.VERCEL_OIDC_TOKEN;
   assert(token&&Number.isFinite(limit)&&limit>0&&Number.isFinite(floor)&&floor>=0);
   const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
   const get=async(route,body)=>fetch('https://ai-gateway.vercel.sh/v1/'+route,{
-    method:body?'POST':'GET',redirect:'error',headers,body:body&&JSON.stringify(body),signal:AbortSignal.timeout(65000)
+    method:body?'POST':'GET',redirect:'error',headers,body:body&&JSON.stringify(body),signal:AbortSignal.timeout(timeout)
   });
   const balance=async()=>{
     const res=await get('credits');assert(res.ok);
@@ -48,7 +48,8 @@ async function gateway(limit,floor){
     });
     else{
       assert(Buffer.byteLength(input)<2000);
-      const res=await get('chat/completions',{model,max_tokens:384,messages:[{role:'user',content:input}]});
+      const settings=extended?{max_tokens:1024,reasoning_effort:'low'}:{max_tokens:384};
+      const res=await get('chat/completions',{model,...settings,messages:[{role:'user',content:input}]});
       const data=await res.json();assert(res.ok&&data.model===model);
       record.finish=data.choices[0]?.finish_reason;cost=data.usage.cost;output=data.choices[0]?.message?.content;
     }

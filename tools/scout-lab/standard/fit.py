@@ -8,7 +8,12 @@ root=Path(sys.argv[1])
 data=np.loadtxt((line.strip()[1:-1] for line in (root/'features.jsonl').open()),delimiter=',',dtype=np.float32)
 assert data.shape[1]==24 and np.isfinite(data).all()
 print('Sentence examples',len(data),flush=True)
-reg=GradientBoostingRegressor(n_estimators=64,max_depth=4,learning_rate=.09,min_samples_leaf=48,subsample=.27,random_state=7118)
+profiles={
+    'original':dict(max_depth=4,learning_rate=.09,min_samples_leaf=48,subsample=.27),
+    'candidate':dict(max_depth=5,learning_rate=.10,min_samples_leaf=64,subsample=.60),
+}
+profile=sys.argv[2] if len(sys.argv)>2 else 'original'
+reg=GradientBoostingRegressor(n_estimators=64,random_state=7118,**profiles[profile])
 reg.fit(data[:,:-1],data[:,-1])
 trees=[]
 for est in reg.estimators_[:,0]:
