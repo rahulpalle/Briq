@@ -749,6 +749,34 @@ for(const [brand,domain] of mailProductIcons)mailBrandDomains.set(domain,brand);
 mailBrandDomains.set('supabase.io','supabase');
 mailBrandDomains.set('bestbuy.ca','bestbuyca');
 
+// Only use artwork for unambiguous homepages. A repository hosted on a
+// shared site cannot supply the site's mail icon.
+const mailCatalogIcons=new Map();
+function registerMailCatalogIcons(){
+  const candidates=new Map();
+  if(typeof additionalPluginGroups!=='undefined' && typeof workspaceDirectoryIcons!=='undefined'){
+    for(const [name,host,,url] of Object.values(additionalPluginGroups).flat()){
+      const domain=host.replace(/^www\./,'');
+      if(!URL.canParse(url))continue;
+      const home=new URL(url);
+      if(home.hostname.replace(/^www\./,'')!==domain || home.pathname!=='/' || home.search || home.hash)continue;
+      candidates.set(domain,candidates.has(domain)?null:workspaceDirectoryIcons[name]);
+    }
+  }
+  if(typeof workspaceAppIcons!=='undefined'){
+    for(const [host,icon] of Object.entries(workspaceAppIcons)){
+      if(/^[a-z0-9-]+\.[a-z]+$/.test(host))candidates.set(host,icon);
+    }
+  }
+  for(const [domain,icon] of candidates){
+    if(!icon || mailBrandDomains.has(domain) || !domain.includes('.'))continue;
+    const id='catalog-'+domain.replaceAll('.','-');
+    mailBrandDomains.set(domain,id);
+    mailCatalogIcons.set(id,icon);
+  }
+}
+registerMailCatalogIcons();
+
 // Shared newsletter delivery domains cannot identify the publisher on their own.
 const mailBrandNames=new Map([
   ['best buy','bestbuyca'],
@@ -782,6 +810,21 @@ function mailInitials(name){
   return Array.from(words.filter(word=>!/^and$/i.test(word)).slice(0,2)
     .map(word=>Array.from(word)[0]).join('').toUpperCase()).slice(0,2).join('') || '?';
 }
+const mailRoles=new Set(`
+  account accounts security alert alerts news newsletter newsletters updates notifications
+  offers deals order orders rewards support info sales billing team hello contact promotions
+  receipt receipts dispatch digest invitation invitations inmail notify notice notices reminder reminders
+  mail mailer email emails subscription subscriptions invoice invoices payment payments statement statements
+  verification verify login auth customerservice feedback service careers career recruiting jobs job
+  event events membership memberships marketing delivery shipping tracking confirmation booking bookings
+  reservation reservations promo shop store donations donation welcome automated connect community press
+  campaign campaigns insights daily weekly monthly announcement announcements benefits discount discounts
+  partner partners success help
+`.trim().split(/\s+/));
+function mailRoleAddress(local){
+  return mailRoles.has(local.toLowerCase().split(/[.+_-]/)[0]) ||
+    /^(?:(?:do[._-]?)?no(?:t)?[._-]?reply|customer[._-]?care|messages-noreply)(?:[.+_-]|$)/i.test(local);
+}
 function mailCompanyProfile(address,name){
   const mailbox=address?.trim().match(/(?:^|<)([^<>@\s]+)@([\w.-]+)>?$/i);
   if(!mailbox)return;
@@ -790,7 +833,7 @@ function mailCompanyProfile(address,name){
   if(!words || /^(gmail|outlook|hotmail|icloud|yahoo|live|protonmail)\.com$/i.test(host))return;
   const key=words.join('').toLowerCase();
   const brand=mailAddressBrand(address);
-  const shared=/^(security|account[._-]?security|no[._-]?reply|alerts?|news(letter)?|updates?|notifications?|marketing|offers?|deals|orders?|rewards|support|info|sales|billing|team|hello|contact|promotions|receipts?|dispatch|digest|invitations?|inmail|messages-noreply|jobs?-noreply)([.+_-]|$)/i.test(local);
+  const shared=mailRoleAddress(local);
   // A compound name can use just its first part for both the mailbox and
   // domain. Require both matches so employees at that company stay personal.
   const domain=host.toLowerCase();
@@ -800,7 +843,10 @@ function mailCompanyProfile(address,name){
   const companyMailbox=prefix && user===prefix && domain.split('.').at(-2)?.replaceAll('-','')===prefix;
   const abercrombie=/(^|\.)abercrombie\.com$/.test(domain) &&
     /^(abercrombie(and)?fitch|abercrombiekids)$/.test(key);
-  const organization=companyMailbox || abercrombie || domain.split('.').some(part=>part.replaceAll('-','')===key) ||
+  const brandWord=words[0].toLowerCase();
+  const namedCompany=brandWord.length>=3 && domain.split('.').includes(brandWord) &&
+    /^(extracare|utilities|support|team|billing|careers|jobs|reminders?|services|plus|rewards|security|pay|news|offers|store|delivery|travel|health|bank|inc|llc|club)$/i.test(words[1] || '');
+  const organization=namedCompany || companyMailbox || abercrombie || domain.split('.').some(part=>part.replaceAll('-','')===key) ||
     (brand && (key===brand || (brand.length>1 && key.startsWith(brand) && user!==key) ||
       mailBrandNames.get(name.toLowerCase())===brand));
   // A work domain alone does not make an employee a corporate mailbox.
@@ -904,9 +950,9 @@ async function loadMailIcon(profile,domain){
   let entry=mailRemoteIcons.get(domain);
   if(!entry || entry.expires<Date.now()){
     if(mailRemoteIcons.size>=256)mailRemoteIcons.delete(mailRemoteIcons.keys().next().value);
-    const value=collabRequest('mail-icon',{domain},undefined,AbortSignal.timeout(6500))
+    const value=collabRequest('mail-icon',{domain},undefined,AbortSignal.timeout(8500))
       .then(async ({icon})=>{
-        if(!/^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(icon))return;
+        if(!/^data:image\/(?:png|jpeg);base64,[a-zA-Z0-9+/]+=*$/.test(icon))return;
         const image=new Image();
         image.src=icon;
         await image.decode();
@@ -950,7 +996,7 @@ function mailProfile(address,name,contacts){
   profile.setAttribute('aria-hidden','true');
   if(company?.brand){
     const product=mailProductIcons.get(company.brand);
-    const icon=product && typeof workspaceAppIcons!=='undefined' && workspaceAppIcons[product];
+    const icon=mailCatalogIcons.get(company.brand) || (product && typeof workspaceAppIcons!=='undefined' && workspaceAppIcons[product]);
     if(!product || icon){
       profile.dataset.brand=company.brand;
       if(icon || mailSiteIcons.includes(company.brand+'.com'))profile.dataset.siteIcon='';

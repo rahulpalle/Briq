@@ -22,3 +22,15 @@ assert.equal(urls.length,2);
 assert.ok(urls[0].startsWith('https://img.logo.dev/shop.co.uk?'));
 assert.ok(urls[1].includes('url=https://shop.co.uk&'));
 assert.equal(await mailIcon('badimage.com','',async()=>new Response('broken')),null);
+const attempts=[];
+const jpeg=Buffer.alloc(32);
+jpeg.write('ffd8ff','hex');
+jpeg.writeUInt16BE(0xffd9,30);
+const result=await mailIcon('email.example.org','',async url=>{
+  attempts.push(url);
+  if(!url.includes('www.'))return new Response(null,{status:404});
+  return new Response(jpeg,{headers:{'Content-Type':'image/jpeg'}});
+});
+assert.match(result,/^data:image\/jpeg;base64,/);
+assert.equal(attempts.length,2);
+assert.ok(attempts[1].includes('https://www.example.org&'));

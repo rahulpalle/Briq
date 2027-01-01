@@ -78,10 +78,10 @@ async function checkProfile(browser,base,compact){
     // Verify every bundled logo, plus exact domain boundaries and a failed asset.
     const audit=await page.evaluate(async()=>{
       const problems=[];
-      for(const [domain,brand] of mailBrandDomains){
+      await Promise.all([...mailBrandDomains].map(async ([domain,brand])=>{
         const logo=mailProfile('news@'+domain,'Newsletter');
         if(logo.dataset.brand!==brand || !await checkMailLogo(logo,brand))problems.push(domain);
-      }
+      }));
       for(const address of ['news@bestbuy.com.example.org','news@notbestbuy.com','news@bad..bestbuy.com','xavier@x.com']){
         if(mailProfile(address,address.startsWith('xavier')?'Xavier Chen':'Best Buy').dataset.brand)problems.push(address);
       }
@@ -97,6 +97,7 @@ async function checkProfile(browser,base,compact){
       if(!await checkMailLogo(retry,'bestbuyca'))problems.push('logo retry');
       return problems;
     });
+    console.log('Bundled mail domains',await page.evaluate(()=>mailBrandDomains.size));
     assert.deepEqual(audit,[]);
     assert.equal(colors[0],'abercrombie');
     assert.equal(colors[3],colors[14]);
