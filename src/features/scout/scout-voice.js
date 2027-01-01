@@ -438,12 +438,13 @@ window.installScoutVoice=function(logo){
       if(c.live?.open){
         // Charts, linked files and receipts have their own controls. Keep
         // these usable, with a way back to the live screen in one click.
-        if(content.querySelector('.attachment-group,.scout-file-card,.scout-data,.voice-sources')){
+        const math=content.querySelector('.scout-math-reply')
+        if(math || content.querySelector('.attachment-group,.scout-file-card,.scout-data,.voice-sources')){
           const back=button('Back to screen',()=>{hidePanel();c.live.sync(c.chat.status())})
           actions.prepend(back)
           // A receipt can arrive before the saved file loads. Keep its
           // controls available unless the exact results are visible.
-          if(!reply.generatedMedia && !reply.deliveries?.length && !reply.webCitations?.length){
+          if(!math && !reply.generatedMedia && !reply.deliveries?.length && !reply.webCitations?.length){
             outputReady=()=>{
               if(c!==active || !back.isConnected)return
               if(c.live.showing(reply)){

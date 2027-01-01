@@ -101,6 +101,7 @@ async function main(){
       if(prompt==='Review our pricing plan')await planGate.promise;
       if(prompt==='Please email person@example.test that the agenda is ready')
         return tool('connected_action',{operation:'send_email',provider:'',to:'person@example.test',subject:'Agenda ready',body:'The agenda is ready.'});
+      if(prompt==='Explain the radius in simple terms')return reply('The radius is **6**.\n\nTake the positive root of \\(r^2=36\\).\n\\[r=\\sqrt{36}=6\\]');
       if(prompt==='Read the project timeline')return reply('Here is the first part of the project timeline. '+secondPart);
       return reply('Answer for '+prompt);
     }}));
@@ -405,11 +406,20 @@ async function main(){
     await page.evaluate(()=>window.loseMailAck=false);
     console.log('PASS lost mail acknowledgement is never retried or reported as a successful send');
     await say('Show a line chart of compound growth starting with $100 at 10% for 5 years');
-    await call.locator('.scout-data').waitFor();
+    // Once the live preview loads, the original card is intentionally hidden.
+    // Exercise the actual frame instead of racing that handoff.
+    const charts=call.locator('iframe[data-scout-view="Charts"]').contentFrame();
+    const graph=charts.locator('.scout-output-inline .scout-data');
+    await graph.locator('svg').first().waitFor();
     await shot('chart');
-    await call.getByRole('button',{name:'View table'}).click();
-    await call.locator('.scout-data table').waitFor();
-    console.log('PASS inline voice chart in both themes');
+    await graph.getByRole('button',{name:'View table'}).click();
+    await graph.locator('table').waitFor();
+    console.log('PASS live voice chart switches to its table');
+    await say('Explain the radius in simple terms');
+    await call.locator('.voice-panel .scout-equation svg').waitFor();
+    await call.getByRole('button',{name:'Back to screen'}).click();
+    await graph.locator('table').waitFor();
+    console.log('PASS math stays visible above a live call pane and returns to the existing table');
     const longText='Compare the following meeting notes. '+'Here is a detailed note about the project. '.repeat(110)+'Finally check the end.';
     await say(longText);
     await idle();
