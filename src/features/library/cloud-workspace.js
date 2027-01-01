@@ -756,11 +756,19 @@ function mailCompanyProfile(address,name){
   const key=words.join('').toLowerCase();
   const brand=mailAddressBrand(address);
   const shared=/^(no[._-]?reply|alerts?|news(letter)?|updates?|notifications?|marketing|offers?|deals|orders?|rewards|support|info|sales|billing|team|hello|contact|promotions|receipts?|dispatch|digest|invitations?|inmail|messages-noreply|jobs?-noreply)([.+_-]|$)/i.test(local);
-  const organization=host.toLowerCase().split('.').some(part=>part.replaceAll('-','')===key) ||
+  // A compound name can use just its first part for both the mailbox and
+  // domain. Require both matches so employees at that company stay personal.
+  const domain=host.toLowerCase();
+  const user=local.split('+')[0].replace(/[._-]/g,'').toLowerCase();
+  const compound=name.match(/^(.+?)\s*(?:&|\band\b)\s*\S/i);
+  const prefix=compound?.[1].toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+  const companyMailbox=prefix && user===prefix && domain.split('.').at(-2)?.replaceAll('-','')===prefix;
+  const abercrombie=/(^|\.)abercrombie\.com$/.test(domain) &&
+    /^(abercrombie(and)?fitch|abercrombiekids)$/.test(key);
+  const organization=companyMailbox || abercrombie || domain.split('.').some(part=>part.replaceAll('-','')===key) ||
     (brand && (key.startsWith(brand) || mailBrandNames.get(name.toLowerCase())===brand));
   // A work domain alone does not make an employee a corporate mailbox.
   if(!shared && !organization){
-    const user=local.split('+')[0].replace(/[._-]/g,'').toLowerCase();
     if(user===key || user===words[0].toLowerCase() ||
       !/\b(newsletter|digest|weekly|bulletin|alerts|rewards|notifications|updates)\b/i.test(name))return;
   }
