@@ -54,7 +54,7 @@ await writeFile(join(refresh,'index.cjs'),"module.exports=require('./handler.cjs
 await writeFile(join(refresh,'.vc-config.json'),JSON.stringify({runtime:'nodejs22.x',handler:'index.cjs',launcherType:'Nodejs',shouldAddHelpers:true,maxDuration:120}));
 const html=await readFile(join(root,'index.html'),'utf8');
 const assets=new Set([...html.matchAll(/(?:src|href)="([\w/.-]+\.(?:js|css))"/g)].map(match=>match[1].replace(/^\//,'')));
-for(const name of ['voice-capture.js','briq-soft-dark.svg','briq-soft-light.svg'])assets.add(name);
+for(const name of ['voice-capture.js','scout-coastlines.js','briq-soft-dark.svg','briq-soft-light.svg'])assets.add(name);
 for(const asset of assets){
   if(!asset || asset.startsWith('/') || asset.split('/').includes('..'))throw Error('Invalid preview asset path.');
   if(asset.startsWith('vendor/'))continue;

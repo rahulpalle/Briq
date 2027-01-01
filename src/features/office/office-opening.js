@@ -1,4 +1,7 @@
 function canPreloadWorkspace() {
+  // A Scout call can mount four workspaces at once. Only the host should
+  // warm idle Office engines. Opening an editor still loads it on demand.
+  if(window.frameElement?.hasAttribute('data-scout-view'))return false;
   const network=navigator.connection;
   return !document.hidden && location.protocol!=='file:' && !network?.saveData &&
     !['slow-2g','2g'].includes(network?.effectiveType);

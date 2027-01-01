@@ -294,7 +294,15 @@ const workspaceDashboard=(()=>{
     root.append(toolbar,grid,empty);host.prepend(root);
     active={root,grid,dialog,accountMenu,reorder,find,filterWidgets,focus,visit,returnToHub,rooms:[],mail:[],drafts:[],shared:[],events:[],pending:true};
     root.hidden=!visible;dialog.classList.toggle('hub-resting',visible);
-    layout=settings();
+    // A single widget opened by Scout is local to this call frame. Do not
+    // read or persist a change to the user's regular Home arrangement.
+    const widget=window.frameElement?.dataset.scoutWidget;
+    if(['Review','Deadlines','Checklist','Usage'].includes(widget)){
+      root.classList.add('scout-widget');
+      active.singleWidget=widget;
+      head.replaceChildren();
+    }
+    layout=active.singleWidget?[active.singleWidget]:settings();
     $('file-action-dialog')?.addEventListener('close',reload);
     active.timer=setInterval(()=>{if(!document.hidden && root.getClientRects().length && !editing && !root.querySelector(".hub-add-item:focus-within") && !root.querySelector(':popover-open'))reload();},120000);
     reload();

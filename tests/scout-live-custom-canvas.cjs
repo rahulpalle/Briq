@@ -1,0 +1,58 @@
+const test=require('./scout-live-files.cjs');
+const assert=require('node:assert/strict');
+let calls=0;
+const app={type:'app',title:'Which design would you like to explore?',name:'Studio',initial:{state:[],heading:'Build a palette',
+  text:'Add a color to the shortlist.',buttons:['Amber','Pine','Slate']},
+  source:"function update(state,action){const next=state.includes(action)?state.filter(v=>v!==action):state.concat(action);return {state:next,heading:next.length+' selected',text:next.join(' / '),metrics:next.map(v=>[v,({Amber:'#F8AF52',Pine:'#24624E',Slate:'#535966'})[v]]),buttons:['Amber','Pine','Slate']}}"};
+const settings={queryModel:async(_,opts)=>{
+  const body=JSON.parse(opts.body);calls++;
+  assert(body.instructions.includes('function update(state,action,values)'));
+  const text='Try this local preview.\n\n\x60\x60\x60scout-views\n'+JSON.stringify([app])+'\n\x60\x60\x60';
+  return Response.json({output:[{type:'message',content:[{type:'output_text',text}]}]});
+}};
+test(async({page,call,wait,pane,type,shot})=>{
+  page.setDefaultTimeout(24000);
+  const v=pane('Visual 1');
+  const ask=async q=>{console.log(q);await type(q);await wait();};
+  await ask('Open the graphing calculator');
+  const scale=v.getByLabel('Scale',{exact:true});
+  await scale.waitFor();
+  await ask('Set scale to 3');
+  assert.equal(await scale.inputValue(),'3');
+  await ask('Bookmark this canvas');
+  await ask('Set scale to 4');
+  await ask('Build a custom tool for shortlisting colors');
+  const run=label=>v.getByRole('button',{name:label,exact:true}).click();
+  await run('Pine');
+  await v.getByText('#24624E').waitFor();
+  await ask('Click amber in the app');
+  await v.getByText('2 selected').waitFor();
+  await shot('custom-app');
+  await run('Undo');
+  await v.getByText('1 selected').waitFor();
+  await run('Reset');
+  await v.getByText('Build a palette').waitFor();
+  await v.getByText('Edit logic').click();
+  const source=v.getByLabel('App function');
+  await source.fill('function update(){return {heading:"changed",state:0,buttons:["Again"],text:typeof fetch+" "+typeof document+" "+typeof localStorage}}');
+  await run('Slate');
+  await v.getByText('undefined undefined undefined').waitFor();
+  await source.fill('function update(s,a,values){return {state:0,heading:values[0]||"Enter a city",fields:["City"],buttons:["Again"]}}');
+  await run('Again');
+  await v.getByLabel('City').fill('Florence');
+  await run('Again');
+  await v.getByText('Florence',{exact:true}).waitFor();
+  console.log('PASS custom inputs delivered to the isolated app');
+  await source.fill('function update(){return {state:0,heading:"invalid",buttons:[123]}}');
+  await run('Again');
+  await v.getByText(/could not run/).waitFor();
+  await v.getByText('Florence',{exact:true}).waitFor();
+  console.log('PASS custom reducer, spoken choice, undo, reset, editable behavior, isolation and keeping the last valid view');
+  await ask('Restore my bookmarked canvas');
+  await scale.waitFor();
+  assert.equal(await scale.inputValue(),'3');
+  await ask('Remove the canvas bookmark');
+  assert.equal(await page.evaluate(()=>workspaceStorage.getItem('synchronous.scoutCanvasBookmarks')),'[]');
+  assert.equal(calls,1);
+  console.log('PASS local graph, chat-scoped bookmark, restore and delete without model calls');
+},null,settings).catch(e=>{console.error(e);process.exitCode=1});

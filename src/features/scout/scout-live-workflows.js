@@ -227,7 +227,11 @@ const scoutLiveWorkflows=(()=>{
       controller?.abort();
       controller=null;
     };
-    function reset(){
+    // A full grid leaves new results accessible in chat. Keep the last
+    // result in memory so choosing its view later doesn't repeat the search.
+    const results=new Map();
+    function reset(discard=false){
+      if(discard)results.clear();
       cancel();revision++;last=selection=failed=following=null;overdue=false;
     }
     function interact(name,event){
@@ -656,6 +660,18 @@ const scoutLiveWorkflows=(()=>{
         status(error.userNotice || 'The page changed. Please choose the item again.');
       }).finally(()=>{if(controller===job)controller=null;});
     }
+    async function restore(name){
+      const data=results.get(name),stamp=revision;
+      if(!data || !views.visible(name))return;
+      const valid=()=>stamp===revision && canRead() && !signal.aborted && views.visible(name);
+      const check=()=>{if(!valid())throw Error('View changed');};
+      try{
+        const {frame,doc}=await ready(name,check);
+        if(!valid() || doc.querySelector('.scout-output') || frame.contentWindow.scoutEditorHere?.())return;
+        const shown=await frame.contentWindow.scoutShowOutput?.(data,valid);
+        if(shown && !frame.scoutTemplate && results.get(name)===data)results.delete(name);
+      }catch{} // Leave the native page intact on cancellation.
+    }
     function follow(input,source){
       // A new user turn, manual input or a closed call invalidates this bridge.
       // Page context is resolved again for each turn and workspace scope.
@@ -663,6 +679,7 @@ const scoutLiveWorkflows=(()=>{
       const stamp=++revision;
       const valid=()=>revision===stamp && !signal.aborted && canRead();
       const request=requestText(input);
+      const visualRequest=!source && scoutVisuals.requested(input,views.active.some(v=>scoutVisuals.slots.includes(v)));
       const selected=(source || references.test(request))?current():null;
       // Retain only the topic across a date follow-up. Recount on each turn.
       overdue=views.active.includes('Tasks') && (dateFollowUp(input)?overdue:/\b(?:overdue|past due)\b/.test(request));
@@ -684,7 +701,7 @@ const scoutLiveWorkflows=(()=>{
         const file=(sheet && shown.find(f=>f.name==='Sheets')) || shown.find(f=>f.name===focus()) ||
           (shown.length===1 && /\b(?:it|this|that|these|the data|chart|graph|plot|rows?|columns?)\b/.test(request)?shown[0]:null);
         return {pageLabel:'Scout call · '+apps.join(', '),liveOverdue:overdue,fileId:file?.id,worksheet:file?.worksheet,selectedCell:file?.cell,
-          text:JSON.stringify({visiblePanes:apps,focusedPane:focus(),selectedItem:item,
+          text:JSON.stringify({visiblePanes:apps,focusedPane:focus(),selectedItem:item,visibleVisuals:views.visualContext?.(),
             openFiles:shown.length?shown.map(({name,id,worksheet,cell})=>({pane:name,id,worksheet,cell})):undefined})};
       };
       function targets(){
@@ -889,10 +906,32 @@ const scoutLiveWorkflows=(()=>{
           }
           // Display-only answers use the existing safe chat renderer. No
           // workspace file is created from a preview or from reply text.
-          const kind=result.inlineKind || /^\s*\x60{3}(chart|bar|table)\b/m.exec(result.text)?.[1];
-          if(['chart','bar','table'].includes(kind)){
-            const page=kind==='table'?'Sheets':'Charts';
-            if(!pending.has(page))pending.set(page,{inline:{text:result.text,kind,id:result.id,preview}});
+          if(result.presentation?.panels && valid()){
+            const issue=views.present(result,(anchor,frame)=>{
+              if(!valid())return;
+              presented?.();
+              if(anchor.hasAttribute('data-focus')){
+                const check=()=>{if(!valid() || frame.hidden)throw Error('View changed');};
+                void point(anchor,check,false,frame,false).catch(()=>{});
+              }
+            });
+            if(issue)status(issue);
+            return;
+          }
+          const inline=scoutInline.callResult(input,result);
+          if(inline){
+            const {page}=inline;
+            // Keep existing files and pending tool results in place. An
+            // unrelated output must never dismiss the source it came from.
+            const free=name=>!pending.has(name) && !views.frame(name)?.contentWindow?.scoutFileContext?.();
+            const target=free(page)?page:['Docs','Sheets','Charts'].find(name=>!views.active.includes(name) && free(name));
+            if(target){
+              const data={inline:{...inline,preview,title:target===inline.title?undefined:inline.title}};
+              if(['Web','Watchlist','Dashboard'].includes(target) || !views.active.includes(target) && views.active.length===4)
+                results.set(target,data);
+              else results.delete(target);
+              pending.set(target,data);
+            }
           }
         }
         for(const item of Array.isArray(result.outputs)?result.outputs:[]){
@@ -925,11 +964,11 @@ const scoutLiveWorkflows=(()=>{
         try{fn(...args);}catch{pending.clear();}
       };
       if(pending.size)void flush();
-      following={get panes(){return !!views.active.length;},context,editor,targets,indicate,handlesFile,linkChart,previewSource,saved:visual(saved),
+      following={visual:visualRequest,current:valid,layout:()=>valid()?views.active.filter(v=>!scoutVisuals.slots.includes(v)):[],get panes(){return !!views.active.length;},context,editor,targets,indicate,handlesFile,linkChart,previewSource,saved:visual(saved),
         step:visual(step),committed:visual(committed),flush};
       return following;
     }
-    return {plan,prepare,suggest,execute,interact,cancel,reset,follow,focus,
+    return {plan,prepare,suggest,execute,interact,cancel,reset,restore,follow,focus,
       changed(name){revision++;following=null;failed=null;if(name)last=name;},
       resume(){void following?.flush();}};
   }
