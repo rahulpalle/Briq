@@ -95,6 +95,7 @@ const iconPaths = {
   curve:'M3 18C6 1 17 23 21 6M2 17h3v3H2zm17-14h3v3h-3z',
   polygon:'m3 9 12-6 5 7-4 10-12-3z',
   arrowLine:'M3 12h17m-6-6 6 6-6 6',
+  arrowUpRight:'M5.5 18.5l13-13m-11 0h11v11',
   shapes:'M3 4h9v9H3zM14 9a6 6 0 1 1-5 6',
   smile:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM8 10h.1m7.8 0h.1m-8 4q4 5 8 0',
   namedRange:'M3 4h18v16H3zM3 9h18M9 9v11m4-6h5',

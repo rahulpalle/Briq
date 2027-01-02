@@ -1,4 +1,5 @@
 import {mailIcon} from '../server/integrations/mail-icons.mjs';
+import {messageLinkPreview} from '../server/integrations/message-links.mjs';
 import {mediaService} from '../server/scout/scout-media.mjs';
 import {scoutVoice} from '../server/scout/scout-voice.mjs';
 import {waitUntil} from '@vercel/functions';
@@ -761,7 +762,7 @@ export function createCollabApi(store=blobStore, options={}){
       }
       if(event.type==='edit'){
         const current=messages.get(event.target);
-        if(current && current.author===event.author && !current.deleted){current.message=event.message;current.edited=event.sent;current.mentions=event.mentions;}
+        if(current && current.author===event.author && !current.deleted){current.message=event.message;current.edited=event.sent;current.editId=event.id;current.mentions=event.mentions;}
       }
       if(event.type==='delete'){
         const current=messages.get(event.target);
@@ -1185,6 +1186,15 @@ export function createCollabApi(store=blobStore, options={}){
         if(action==='prepare-files')return json(res,await prepareFiles(user,id,data));
         if(action==='member')return json(res,await changeGroupMember(user,id,data,req));
         if(action==='send')return json(res,await append(user,id,data));
+        if(action==='message-link'){
+          // Resolve the saved message after checking membership. A client
+          // cannot provide an arbitrary URL to fetch or a different domain.
+          const room=await openRoom(user,id);
+          const event=await sentEvent(room,data.messageId);
+          if(event.call || event.deleted || !['message','edit'].includes(event.type))return json(res,{});
+          res.setHeader('Cache-Control','private, no-store');
+          return json(res,await messageLinkPreview(event.message,{icon:data.icon===true}));
+        }
         if(action==='answer-call'){
           const ring=(await read(ringKey(user)))?.value;
           if(ring && ring.id===data.id && ring.expires>Date.now()){

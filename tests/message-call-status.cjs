@@ -29,6 +29,7 @@ const {chromium}=require('playwright');
       const room=randomUUID(),secret=randomUUID(),now=Date.now();
       const code='ERERESIiQzOERFVVVVVVVQ';
       const invite='https://meet.briq.sh/'+code,legacy='https://www.briq.sh/join/'+code;
+      const web='https://www.figma.com/design/abc/sample?view=2&mode=design#panel';
       const conversation={id:'texts',name:'Sam Lee',kind:'direct',members:['alex','sam'],last:'Audio call',updated:now};
       const items=[
         {id:'incoming',author:'sam',message:legacy,sent:now-360000},
@@ -36,6 +37,7 @@ const {chromium}=require('playwright');
         {id:'mixed',author:'sam',message:'See you here '+invite,sent:now-240000},
         {id:'other',author:'sam',message:'https://meet.briq.sh.example.org/'+code,sent:now-180000},
         {id:'invalid',author:'sam',message:'https://meet.briq.sh/'+'A'.repeat(22),sent:now-120000},
+        {id:'web',author:'alex',message:web,sent:now-100000},
         {id:'1',author:'alex',message:'',sent:now-60000,call:{room:randomUUID(),media:'audio'}},
         {id:'2',author:'alex',message:'',sent:now,call:{room,media:'video'}}
       ];
@@ -44,7 +46,14 @@ const {chromium}=require('playwright');
         directory:{members:[{id:'sam',name:'Sam Lee'},{id:'alex',name:'Alex Rivera'}]},
         channels:{channels:[]},workspaces:{workspace:'default',workspaces:[{id:'default',kind:'work',name:'Work'}]},
         history:{room:conversation,items,since:now}};
-      await page.route('**/api/collab?*',r=>r.fulfill({json:responses[new URL(r.request().url()).searchParams.get('action')]||{}}));
+      await page.route('**/api/collab?*',r=>{
+        const action=new URL(r.request().url()).searchParams.get('action');
+        if(action==='message-link' && r.request().postDataJSON().messageId==='web'){
+          assert.deepEqual(r.request().postDataJSON(),{messageId:'web',icon:false});
+          return r.fulfill({json:{title:'Briq mobile designs'}});
+        }
+        return r.fulfill({json:responses[action]||{}});
+      });
       await page.goto(origin+'/messages',{waitUntil:'domcontentloaded',timeout:45000});
       await page.locator('.message-list-entry').getByRole('button',{name:'Sam Lee',exact:true}).waitFor();
       // Use the actual local meeting service for attendance, including the last departure.
@@ -77,7 +86,19 @@ const {chromium}=require('playwright');
         assert.equal(await card.locator('strong').textContent(),'Briq meeting');
         assert.equal(await card.locator('.invite-action').textContent(),'Join');
       }
-      for(const id of ['mixed','other','invalid']){
+      assert.equal(await message('other').locator('.message-web-link strong').textContent(),'meet.briq.sh.example.org');
+      const site=message('web').getByRole('link',{name:'Briq mobile designs figma.com'});
+      assert.equal(await site.getAttribute('href'),web);
+      assert.equal(await site.getAttribute('target'),'_blank');
+      await site.locator('img').evaluate(img=>img.decode());
+      assert.equal(await site.evaluate(a=>a.querySelector('img').src===workspaceAppIcons['figma.com']),true);
+      await page.evaluate(()=>Object.defineProperty(navigator.clipboard,'writeText',{value:async text=>{window.copiedLink=text;}}));
+      await message('web').hover();
+      await message('web').locator('.message-options-trigger').click();
+      await message('web').getByRole('button',{name:'Copy',exact:true}).click();
+      assert.equal(await page.evaluate(()=>window.copiedLink),web);
+      await page.mouse.move(0,0);
+      for(const id of ['mixed','invalid']){
         assert.equal(await message(id).locator('p').textContent(),items.find(m=>m.id===id).message);
       }
       async function shot(name){

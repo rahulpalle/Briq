@@ -1478,14 +1478,26 @@ body.workspace-shell .mail-toolbar-menu .mail-menu-heading svg:first-child {
 #workspace-alert-stack .incoming-call>div span{white-space:normal;font-size:12px}
 .incoming-call>div strong{font-size:15px}
 .incoming-call>div span svg{vertical-align:-2px;width:14px;height:14px;margin-right:6px}
-.slack-message-content a.message-meeting-link{color:var(--text);text-decoration:none;border-radius:9px}
-.message-meeting-link:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.slack-message-content a:is(.message-meeting-link,.message-web-link){color:var(--text);text-decoration:none;border-radius:9px}
+:is(.message-meeting-link,.message-web-link):focus-visible{outline:2px solid var(--text);outline-offset:2px}
 :is(.message-call-card,.incoming-call)>button,.message-meeting-link>.invite-action{display:inline-flex;align-items:center;justify-content:center;min-width:58px;height:32px;padding:0 14px;border:0;border-radius:999px;font:inherit;font-weight:500;cursor:pointer;background:var(--text);color:var(--bg)}
 .incoming-call>button{height:36px}
 .incoming-call>.message-call-decline{color:var(--text);background:var(--selected)}
 :is(.message-call-card,.incoming-call)>button:hover,.message-meeting-link:hover>.invite-action{opacity:.84}
 .message-call-card>button:disabled{background:transparent;color:var(--muted);cursor:default}
 @media(max-width:500px){.message-call-card{grid-template-columns:1fr auto;gap:6px}.message-call-glyph{display:none}}
+.message-web-link{grid-template-columns:36px minmax(0,1fr) 17px;max-width:100%}
+.message-web-link>.message-call-glyph{display:grid}
+.message-web-link>.message-call-glyph img{display:block;width:19px;height:19px;object-fit:contain}
+html[data-theme="light"] .message-web-link .web-link-mono{filter:brightness(.12)}
+.message-web-link .web-link-arrow{display:block;width:16px;height:16px;stroke-width:1.8;color:var(--muted)}
+.message-web-link:hover .web-link-arrow{color:var(--text)}
+.message-web-link>div span:empty{display:none}
+@media(max-width:500px){
+  .message-web-link{grid-template-columns:32px minmax(0,1fr) 15px;gap:8px}
+  .message-web-link>.message-call-glyph{width:32px;height:32px}
+  .message-web-link>.message-call-glyph img{width:17px;height:17px}
+}
 
 .comm-connected-mail .comm-mail-list:not(.record-grid) .mail-list-item>.mailbox-row{
   position:relative;padding-inline-start:calc(var(--account-icon-inset) + 35px);

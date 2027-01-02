@@ -352,6 +352,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
   const lifetime=new AbortController(),signal=lifetime.signal;
   const surface=element('section','','comm-page slack-messages');
   const callCards=watchMessageCalls(signal);
+  const webLink=messageWebLinks(signal);
   const status=element('p','','messages-status');status.setAttribute('role','status');
   host.append(surface);
   let user,profile={},rooms=[],people=[],channels=[],mode='loading',room=null,timer,query='',pane='channel';
@@ -1622,8 +1623,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       if(m.deleted)bubble.append(element('p','This message was deleted.','messages-note'));
       else if(m.call && meetingLinks.encode(m.call.room))bubble.append(messageCallCard(m.call,own,displayName(m.author),m.id));
       else if(m.message){
-        const invite=messageMeetingInvite(m.message,own?'You':authorName);
-        if(invite)bubble.append(invite);
+        const card=messageMeetingInvite(m.message,own?'You':authorName) || webLink(m,conversation.id,workspaceId);
+        if(card)bubble.append(card);
         else{
           const p=element('p');
           if(scout && typeof scoutMath!=='undefined' && scoutMath.formulas(m.message).length)scoutMath.show(p,m.message);
@@ -2225,6 +2226,79 @@ function messageCallDetails(icon,title,subtitle){
   const copy=element('div');
   copy.append(element('strong',title),element('span',subtitle));
   return [glyph,copy];
+}
+function messageWebLinks(signal){
+  // Render immediately. Only ask Briq for metadata as a saved message enters
+  // view, and reuse that work when the conversation repaints or opens a thread.
+  const cache=new Map(),pending=new WeakMap();
+  const monochrome=new Set(['notion.so','intercom.com','zendesk.com','wetransfer.com','framer.com',
+    'penpot.app','unsplash.com','squareup.com','bigcommerce.com','github.com','vercel.com']);
+  const googleTools=new Map([['spreadsheets','sheets.google.com'],['presentation','slides.google.com'],['forms','forms.google.com']]);
+  const observer=new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries){
+      if(!isIntersecting && target.isConnected)continue;
+      observer.unobserve(target);
+      if(isIntersecting && target.isConnected)pending.get(target)?.();
+      pending.delete(target);
+    }
+  });
+  signal.addEventListener('abort',()=>{observer.disconnect();cache.clear();},{once:true});
+  return (message,room,workspace)=>{
+    const href=message.message.trim();
+    if(!/^https?:\/\/[^\s<>"\\]+$/i.test(href))return null;
+    let url;
+    try{url=new URL(href);}catch{return null;}
+    const host=url.hostname.replace(/^www\./,'');
+    if(url.username || url.password || !host || host==='meet.briq.sh' ||
+        host==='briq.sh' && url.pathname.startsWith('/join/'))return null;
+    const domain=url.host.replace(/^www\./,'');
+
+    const card=element('a','','message-call-card message-web-link');
+    card.href=href;
+    card.target='_blank';
+    card.rel='noreferrer';
+    const [disc,copy]=messageCallDetails('globe',domain,'');
+    const arrow=outlineIcon('arrowUpRight');
+    arrow.classList.add('web-link-arrow');
+    card.append(disc,copy,arrow);
+    const product=host==='docs.google.com'?googleTools.get(url.pathname.split('/')[1]) || host:host;
+    const bundled=host==='briq.sh'?'/vendor/briq-tab.svg?v=8':
+      typeof workspaceAppIcons!=='undefined' && Object.hasOwn(workspaceAppIcons,product) && workspaceAppIcons[product];
+    function showIcon(src){
+      const img=element('img');
+      img.alt='';
+      img.classList.toggle('web-link-mono',monochrome.has(product));
+      img.onerror=()=>img.replaceWith(outlineIcon('globe'));
+      img.src=src;
+      disc.replaceChildren(img);
+    }
+    if(bundled)showIcon(bundled);
+    function display({title,icon}){
+      if(title && title!==domain){
+        copy.firstChild.textContent=title;
+        copy.lastChild.textContent=domain;
+      }
+      if(!bundled && /^data:image\/(?:png|jpeg);base64,[a-zA-Z0-9+/]+=*$/.test(icon))showIcon(icon);
+    }
+    const key=workspace+'|'+url.href;
+    const cached=cache.get(key);
+    if(cached && cached.expires>Date.now())cached.value.then(display);
+    else if(host!=='briq.sh' && message.id && !message.id.endsWith('-preview')){
+      pending.set(card,()=>{
+        let entry=cache.get(key);
+        if(!entry || entry.expires<=Date.now()){
+          if(cache.size>=256)cache.delete(cache.keys().next().value);
+          const value=collabRequest('message-link',{workspace,room},
+            {messageId:message.editId || message.id,icon:!bundled},AbortSignal.any([signal,AbortSignal.timeout(12000)])).catch(()=>({}));
+          entry={value,expires:Date.now()+300000};
+          cache.set(key,entry);
+        }
+        entry.value.then(display);
+      });
+      observer.observe(card);
+    }
+    return card;
+  };
 }
 function messageMeetingInvite(text,sender){
   // Only standalone Briq invites get a card. Keep the original message for Copy
