@@ -168,8 +168,14 @@ html[data-theme=dark] .scout-worklog .st-sources img[data-site="finance.yahoo.co
 /* Chat owns the scroll area. The compact call and meeting trackers keep
    their existing height limits and collapsed live summary. */
 .scout-worklog:is(.scout-chat-work,.scout-chat-log),.scout-run {
-  --st-secondary:var(--muted);
+  --st-secondary:var(--scout-chat-activity,var(--muted));
 }
+#assistant-thread :is(.scout-chat-work,.scout-chat-log,.scout-run) {
+  font-size:var(--scout-chat-size);
+  -webkit-font-smoothing:antialiased;
+}
+#assistant-thread .scout-worklog :is(.st-heading,.st-step,.st-note,.st-source) {font-size:var(--scout-chat-size)}
+#assistant-thread .scout-worklog :is(.st-heading,.st-label,.st-now) {font-weight:400}
 .scout-chat-work .st-track>summary[hidden] {display:none}
 .scout-chat-log .st-heading {color:var(--faint)}
 :is(.scout-chat-work,.scout-chat-log) .st-list {
@@ -177,9 +183,11 @@ html[data-theme=dark] .scout-worklog .st-sources img[data-site="finance.yahoo.co
   display:grid;grid-template-columns:minmax(0,1fr);gap:6px;
 }
 .scout-chat-work .st-live .st-list {padding-top:0}
-:is(.scout-chat-work,.scout-chat-log) .st-list :is(.st-context,.st-note) {color:var(--text-soft)}
+:is(.scout-chat-work,.scout-chat-log) .st-list :is(.st-context,.st-note) {
+  color:var(--scout-chat-ink,var(--text-soft));font-weight:380;letter-spacing:normal;
+}
 :is(.scout-chat-work,.scout-chat-log) .st-context {
-  font-weight:400;line-height:1.62;letter-spacing:-.01em;
+  line-height:1.62;
   text-wrap:pretty;margin-bottom:6px;
 }
 :is(.scout-chat-work,.scout-chat-log) .st-step {
@@ -192,7 +200,7 @@ html[data-theme=dark] .scout-worklog .st-sources img[data-site="finance.yahoo.co
 :is(.scout-chat-work,.scout-chat-log) .st-action[aria-expanded=false] .st-up {transform:rotate(90deg)}
 :is(.scout-chat-work,.scout-chat-log) .st-action[aria-expanded=true] .st-up {transform:rotate(180deg)}
 :is(.scout-chat-work,.scout-chat-log) .st-list :is(.st-query,.st-sub,.scout-run-detail) {
-  display:flex;align-items:flex-start;gap:9px;line-height:1.6;font-size:13px;
+  display:flex;align-items:flex-start;gap:9px;line-height:1.6;font-size:var(--scout-chat-size,13px);
 }
 :is(.scout-chat-work,.scout-chat-log) .st-list :is(.st-query,.st-sub,.scout-run-detail) svg {
   margin-top:3px;width:14px;height:14px;
@@ -201,7 +209,6 @@ html[data-theme=dark] .scout-worklog .st-sources img[data-site="finance.yahoo.co
 .scout-chat-log .st-completed-steps {color:var(--st-secondary);font-size:inherit;width:100%}
 .scout-chat-log .scout-run-more>summary .st-up {margin-inline:-3px 0;width:14px}
 .scout-chat-log .scout-run-more>summary:is(:hover,:focus-visible) .scout-run-label {color:var(--text);text-decoration:none}
-.scout-chat-work .st-live .st-now {font-weight:450}
 .scout-worklog .st-previews {
   display:flex;gap:6px;overflow-x:auto;overscroll-behavior-inline:contain;
   margin-top:7px;margin-inline-start:-4px;padding:4px;scrollbar-width:thin;scroll-padding-inline:4px;

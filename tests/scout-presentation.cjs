@@ -77,7 +77,7 @@ async function run(){
     assert.equal(await user.locator('a').count(),0);
     assert.equal(await reply.locator('li a strong').innerText(),'Reference');
     assert.equal(await reply.locator('tbody tr').count(),2);
-    assert.equal(await reply.locator('p strong').first().evaluate(el=>getComputedStyle(el).fontSize),'13px');
+    assert.equal(await reply.locator('p strong').first().evaluate(el=>getComputedStyle(el).fontSize),'12px');
     console.log('PASS embedded data, nested emphasis, literal code, linked labels and table pipes');
     const streamed=await page.evaluate(()=>{
       const host=document.createElement('div');
@@ -162,15 +162,36 @@ async function run(){
       await page.evaluate(theme=>synchronousTheme.set(theme),theme);
       await page.waitForFunction(theme=>{
         const node=document.querySelector('#assistant-thread .assistant-assistant');
-        const color=selector=>getComputedStyle(node.querySelector(selector)).color;
+        const style=selector=>getComputedStyle(node.querySelector(selector));
+        const color=selector=>style(selector).color;
         const token=name=>getComputedStyle(node).getPropertyValue('--'+name).trim();
+        const body=':scope > :is(p,.scout-rich-reply)';
+        const ink=theme==='dark'?'rgb(212, 212, 212)':token('text-soft');
+        const muted=theme==='dark'?'rgb(153, 153, 153)':token('muted');
         return document.documentElement.dataset.theme===theme &&
-          color(':scope > :is(p,.scout-rich-reply)')===token('text-soft') &&
-          color('strong')===token('text') && color('.st-context')===token('text-soft') &&
-          color('.st-heading')===token('faint') && color('.st-text')===token('muted') &&
-          color('.st-pin')===token('muted');
+          [body,'strong','.st-context','.st-heading','.st-text'].every(s=>style(s).fontSize==='12px') &&
+          style(body).fontWeight==='380' && style('.st-context').fontWeight==='380' &&
+          style('strong').fontWeight==='600' && style('.st-heading').fontWeight==='400' &&
+          color(body)===ink && color('.st-context')===ink && color('strong')===token('text') &&
+          color('.st-heading')===token('faint') && color('.st-text')===muted && color('.st-pin')===muted;
       },theme,{timeout:3000});
     }
+    const chatSizes=await page.evaluate(()=>{
+      const root=document.documentElement;
+      const sizes=()=>['.scout-user-bubble p','.st-context','.assistant-assistant > :is(p,.scout-rich-reply)']
+        .map(s=>getComputedStyle(document.querySelector('#assistant-thread '+s)).fontSize);
+      root.classList.add('large-chat');
+      const large=sizes();
+      root.classList.remove('large-chat');
+      root.style.setProperty('--pref-content','16px');
+      root.classList.add('pref-content');
+      const custom=sizes();
+      root.classList.remove('pref-content');
+      root.style.removeProperty('--pref-content');
+      return [large,custom,sizes()];
+    });
+    assert.deepEqual(chatSizes,['18px','16px','12px'].map(size=>Array(3).fill(size)));
+    console.log('PASS Chat typography matches in both themes and honors larger text preferences');
     await show('Check the ticket sales.','We sold 26 tickets at $9 per ticket. 26 × $9 = $234.',checked);
     await reply.locator('.scout-chat-log summary').click();
     assert.equal(await reply.locator('.st-text').innerText(),'Calculated 26 tickets × $9 per ticket');
@@ -352,8 +373,8 @@ async function run(){
     assert.equal(await user.locator('strong').count(),2);
     assert.equal(await reply.locator('.scout-step-title').count(),2);
     await reply.locator('.scout-math svg').first().waitFor();
-    assert.equal(await user.locator('p').evaluate(el=>getComputedStyle(el).fontSize),'13px');
-    assert.equal(await reply.locator('.scout-rich-reply').evaluate(el=>getComputedStyle(el).fontSize),'13px');
+    assert.equal(await user.locator('p').evaluate(el=>getComputedStyle(el).fontSize),'12px');
+    assert.equal(await reply.locator('.scout-rich-reply').evaluate(el=>getComputedStyle(el).fontSize),'12px');
     for(const mode of ['light','dark'])await shot(mode,'format');
     const flags=await page.evaluate(()=>{
       const target=document.createElement('button');

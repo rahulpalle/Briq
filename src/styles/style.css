@@ -627,12 +627,32 @@ html[data-theme=dark] :is(.assistant-assistant,#scout-voice,.scout-output-inline
 .scout-rich-reply li :is(ol,ul){margin-block:5px 0}
 .scout-rich-reply :is(ol,ul){margin:7px 0 12px;padding-left:1.6em}
 .scout-rich-reply li+li{margin-top:5px}
-/* Keep answer text on the same baseline and line length across mixed blocks.
-   Widgets, drafts and file previews retain their own typography. */
+/* Chat prose and activity share a size, including while streaming. */
+#assistant-thread {
+  --scout-chat-size:12px;
+  --scout-chat-ink:var(--text-soft);
+  --scout-chat-activity:var(--muted);
+}
+html.large-chat #assistant-thread {--scout-chat-size:18px}
+html.pref-content #assistant-thread {--scout-chat-size:var(--pref-content)}
+html[data-theme=dark]:not(.custom-palette,.more-contrast) #assistant-thread {
+  --scout-chat-ink:#d4d4d4;
+  --scout-chat-activity:#999;
+}
+#assistant-thread .scout-user-bubble,
+#assistant-thread .scout-user-bubble > p,
 #assistant-thread .assistant-assistant > :is(p,.scout-rich-reply),
-#assistant-thread > .scout-live-answer {color:var(--text-soft)}
+#assistant-thread > .scout-live-answer {
+  font-size:var(--scout-chat-size);
+  -webkit-font-smoothing:antialiased;
+}
+#assistant-thread .assistant-assistant > :is(p,.scout-rich-reply),
+#assistant-thread > .scout-live-answer {
+  color:var(--scout-chat-ink);font-weight:380;letter-spacing:normal;
+}
 #assistant-thread .assistant-assistant > :is(p,.scout-rich-reply) :is(b,strong,h1,h2,h3,h4,h5,h6),
-#assistant-thread > .scout-live-answer :is(b,strong,h1,h2,h3,h4,h5,h6) {color:var(--text)}
+#assistant-thread > .scout-live-answer :is(b,strong,h1,h2,h3,h4,h5,h6) {color:var(--text);font-weight:600}
+/* Widgets, drafts and file previews retain their own typography. */
 #assistant-thread .assistant-assistant > :is(p,.scout-rich-reply),
 #scout-voice .voice-content > .scout-rich-reply {
   line-height:1.58;overflow-wrap:anywhere;text-wrap:pretty;
@@ -642,15 +662,14 @@ html[data-theme=dark] :is(.assistant-assistant,#scout-voice,.scout-output-inline
 #scout-voice .voice-content > .scout-rich-reply > :is(p,ol,ul,blockquote) {
   font-size:inherit;line-height:inherit;max-width:80ch;
 }
-#assistant-thread .assistant-assistant > .scout-rich-reply > :is(h3,h4,h5,h6),
+#assistant-thread .assistant-assistant > .scout-rich-reply > :is(h3,h4,h5,h6) {
+  font-size:inherit;line-height:1.4;margin:1.2em 0 .32em;letter-spacing:-.02em;
+}
 #scout-voice .voice-content > .scout-rich-reply > :is(h3,h4,h5,h6) {
   font-size:1.02em;line-height:1.4;font-weight:660;margin:1.2em 0 .32em;letter-spacing:-.02em;
 }
 .assistant-assistant > .scout-rich-reply > :is(ol,ul):not(.scout-local-checks) {padding-inline:1.45em 0}
 .assistant-assistant > .scout-rich-reply > :is(ol,ul) li+li {margin-top:.34em}
-/* Use the same message size for ordinary replies, rich blocks and prompts. */
-html.large-chat #assistant-thread .assistant-assistant>.scout-rich-reply {font-size:18px}
-html.pref-content #assistant-thread .assistant-assistant>.scout-rich-reply {font-size:var(--pref-content)!important}
 .scout-rich-reply .scout-local-checks{list-style:none;padding:0}
 .scout-local-checks label{display:flex;align-items:flex-start;gap:9px;cursor:pointer;line-height:1.65}
 .scout-local-checks input[type=checkbox]{-webkit-appearance:none;appearance:none;position:relative;box-sizing:border-box;border:1px solid var(--line-strong);border-radius:50%;padding:0;background:var(--selected);height:15px;width:15px;flex:none;margin:3px 0 0;cursor:pointer}
