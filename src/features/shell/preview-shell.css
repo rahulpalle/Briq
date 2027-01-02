@@ -2666,7 +2666,8 @@ body.workspace-shell :is(.bot-heading,.message-contact-header,.slack-header:has(
 body.workspace-shell :is(.bot-heading>.agents-face,.message-contact-header .comm-avatar,.slack-header:has(.chat-header-back) .comm-avatar){
   width:var(--detail-face);height:var(--detail-face);flex:0 0 var(--detail-face);
 }
-body.workspace-shell :is(.bot-heading>button,.meeting-reader-more,.task-detail-heading-actions>button,.message-contact-actions>button:has(svg:only-child)){
+body.workspace-shell .bot-heading>.tool-action{height:32px;min-width:32px}
+body.workspace-shell :is(.bot-heading>button:not(.tool-action),.meeting-reader-more,.task-detail-heading-actions>button,.message-contact-actions>button:has(svg:only-child)){
   width:32px;height:32px;min-width:32px;padding:0;
 }
 body.workspace-shell .message-contact-identity{gap:8px}

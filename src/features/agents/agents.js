@@ -107,18 +107,18 @@ const agentTools=(()=>{
   // Presets have stable chat identities but never register as scheduled jobs.
   // Alternate color families, including across the end of the cycle.
   const botColors=[
-    {body:'9BC7FF',eyes:'102E56'},
-    {body:'FFC995',eyes:'563210'},
-    {body:'BBADFF',eyes:'1C1056'},
-    {body:'CDEB92',eyes:'384D0F'},
-    {body:'FFA7D5',eyes:'561034'},
-    {body:'83E0D2',eyes:'0E4940'},
-    {body:'EAC3FF',eyes:'40115A'},
-    {body:'FFE99F',eyes:'514210'},
-    {body:'B1EFFF',eyes:'104451'},
-    {body:'FFACA2',eyes:'561710'},
-    {body:'C3CBDA',eyes:'293956'},
-    {body:'ACFAD0',eyes:'0F4D2C'}
+    {body:'70C3FF',eyes:'102E56'},
+    {body:'FFC579',eyes:'563210'},
+    {body:'AF9CFF',eyes:'1C1056'},
+    {body:'C4F672',eyes:'384D0F'},
+    {body:'FF96D5',eyes:'561034'},
+    {body:'45E6CE',eyes:'0E4940'},
+    {body:'F0B9FF',eyes:'40115A'},
+    {body:'FFE570',eyes:'514210'},
+    {body:'82F1FF',eyes:'104451'},
+    {body:'FF9B89',eyes:'561710'},
+    {body:'B9C6F1',eyes:'293956'},
+    {body:'86FFC0',eyes:'0F4D2C'}
   ];
   const presets=[
     ['executive','Executive assistant','Coordinate your calendar, inbox and priorities.',
