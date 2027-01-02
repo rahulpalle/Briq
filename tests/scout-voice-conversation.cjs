@@ -319,11 +319,23 @@ async function main(){
     await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);
     await say('Pause');
     await wait('Paused');
+    // The plan has already been approved. A late answer must stay paused
+    // after the request finishes, then be delivered exactly once on resume.
+    const planAnswer='Answer for Review our pricing plan';
+    const finished=page.waitForEvent('requestfinished',request=>
+      request.method()==='POST' && new URL(request.url()).pathname==='/api/assistant');
     planGate.resolve();
-    await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.run?.waiter);
+    const response=await (await finished).response();
+    assert.ok(response?.ok() && (await response.text()).includes(planAnswer));
+    await wait('Paused');
+    assert.ok(!spoken.includes(planAnswer));
+    assert.ok(!(await call.locator('.voice-caption').innerText()).includes(planAnswer));
     await say('Resume');
     await idle();
-    await caption('Answer for Review our pricing plan');
+    await caption(planAnswer);
+    await wait('Listening');
+    assert.equal(spoken.filter(text=>text===planAnswer).length,1);
+    assert.equal(requests.filter(r=>r.prompt==='Review our pricing plan').length,2);
     console.log('PASS in-call plan approval, pause and resume');
     await page.evaluate(()=>{
       window.mailWrites=[];
