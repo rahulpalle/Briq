@@ -8,7 +8,7 @@ window.installScoutVoice=function(launcher,showCallPage){
   dialog.id='scout-voice'
   dialog.ariaLabel='Voice call with Scout'
   dialog.innerHTML=`<header><button class="voice-back" title="Back to workspace" aria-label="Back to workspace">${icon('M20 12H4m7-7-7 7 7 7')}</button><button class="voice-key" title="Type a message" aria-label="Type a message">${icon('M3 5h18v14H3z M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8')}</button>
-    <button class="voice-restore" title="Restore window" aria-label="Restore Scout window"><span class="voice-orb" aria-hidden="true"></span></button><time>00:00</time></header>
+    <button class="voice-restore" title="Restore window" aria-label="Restore Scout window">${icon(iconPaths.callScout)}</button><time>00:00</time></header>
     <div class="voice-stage"><div class="voice-glow"><i></i><i></i><i></i></div>
       <section class="voice-panel" hidden></section></div>
     <footer><div class="scout-worklog"></div><div class="voice-caption" aria-live="polite"></div><output></output>
@@ -636,7 +636,7 @@ window.installScoutVoice=function(launcher,showCallPage){
   dialog.addEventListener('pointermove',moveDrag)
   for(const event of ['pointerup','pointercancel','lostpointercapture'])dialog.addEventListener(event,stopDrag)
   dialog.addEventListener('click',e=>{
-    // Dragging from the orb or stage must not restore or interrupt the call.
+    // Dragging from the restore button or stage must not restore or interrupt the call.
     if(moved && e.detail){moved=false;e.preventDefault();e.stopPropagation()}
   },true)
   // A floating player can sit against any edge. Flip each menu below the

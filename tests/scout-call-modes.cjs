@@ -95,6 +95,10 @@ async function compactPlayer({page,call,choose,type,shot,pane}){
   const bounds=()=>call.boundingBox();
   const initial=await bounds();
   assert.deepEqual(initial,{x:1064,y:656,width:360,height:228});
+  const waveform=await page.evaluate(()=>outlineIcon('callScout').querySelector('path').getAttribute('d'));
+  const restore=call.getByRole('button',{name:'Restore Scout window'});
+  assert.equal(await restore.locator('svg path').getAttribute('d'),waveform);
+  assert.ok(await call.locator('.voice-glow').isVisible());
   const drag=async(x,y,handle=130)=>{
     const box=await bounds();
     await page.mouse.move(box.x+handle,box.y+18);
@@ -151,6 +155,8 @@ async function compactPlayer({page,call,choose,type,shot,pane}){
   await call.locator('.voice-key').click();
   await choose('Minimize');
   assert.deepEqual(await bounds(),{x:952,y:542,width:360,height:40});
+  assert.equal(await restore.locator('svg path').getAttribute('d'),waveform);
+  assert.ok(await call.locator('.voice-glow').isHidden());
   await drag(36,30);
   await menu();
   await capture('light-minimized');
