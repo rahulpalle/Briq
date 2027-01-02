@@ -21,6 +21,10 @@ function scoutReplyThread(thread,message,edits=[],finalAnswer=false){
   if(request?.agentReceipt)message.agentReceipt=request.agentReceipt;
   if(request?.run && !request.run.review)message.activity=scoutRuns.summary(request,
     !message.checkpoint && !!(edits.length || message.notificationTarget));
+  if(message.activity?.steps.length&&request?.timeline){
+    const views=request.timeline.steps.flatMap(step=>step.status==='failed'?[]:step.views||[]);
+    if(views.length)message.activity.views=views;
+  }
   if(request && !request.run?.review && !message.activity?.steps.length && !request.backgroundId && !message.retryable && !message.checkpoint){
     const worklog=scoutTimeline.snapshot(request,message.webCitations);
     if(worklog)message.worklog=worklog;

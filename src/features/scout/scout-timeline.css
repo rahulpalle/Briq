@@ -14,7 +14,7 @@
 .scout-worklog summary::-webkit-details-marker {display:none}
 .scout-worklog summary[aria-disabled] {cursor:default}
 .scout-worklog :is(summary,a,button):focus-visible {outline:2px solid var(--text);outline-offset:2px}
-.scout-worklog svg {width:15px;height:15px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}
+.scout-worklog svg:not(:where(.st-previews *)) {width:15px;height:15px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}
 .scout-worklog .st-heading,.scout-worklog .st-icons,
 .scout-worklog .st-query,.scout-worklog .st-sources {display:flex;align-items:center}
 .scout-worklog .st-heading {gap:8px;flex-wrap:wrap;font-size:14px;font-weight:455;min-height:24px}
@@ -154,4 +154,75 @@ html[data-theme=dark] .scout-worklog .st-sources img[data-site="finance.yahoo.co
 }
 @media (prefers-reduced-motion: reduce) {
   .scout-worklog .assistant-progress {animation:none}
+}
+
+/* Chat owns the scroll area. The compact call and meeting trackers keep
+   their existing height limits and collapsed live summary. */
+.scout-worklog:is(.scout-chat-work,.scout-chat-log) {
+  --st-secondary:color-mix(in srgb,var(--text) 62%,var(--bg));
+}
+.scout-chat-work .st-track>summary[hidden] {display:none}
+:is(.scout-chat-work,.scout-chat-log) .st-list {
+  padding:12px 0 2px;max-height:none;overflow:visible;
+  display:grid;grid-template-columns:minmax(0,1fr);gap:6px;
+}
+.scout-chat-work .st-live .st-list {padding-top:0}
+:is(.scout-chat-work,.scout-chat-log) .st-context {
+  color:var(--text);font-weight:400;line-height:1.62;letter-spacing:-.01em;
+  text-wrap:pretty;margin-bottom:6px;
+}
+:is(.scout-chat-work,.scout-chat-log) .st-step {
+  position:relative;padding:4px 0 4px var(--indent);min-width:0;line-height:23px;
+}
+:is(.scout-chat-work,.scout-chat-log) .st-step>.st-pin {top:7px}
+:is(.scout-chat-work,.scout-chat-log) .st-step>.st-error {top:8px}
+:is(.scout-chat-work,.scout-chat-log) .st-step .st-action {align-items:flex-start}
+:is(.scout-chat-work,.scout-chat-log) .st-step .st-action .st-up {margin-top:4px}
+:is(.scout-chat-work,.scout-chat-log) .st-action[aria-expanded=false] .st-up {transform:rotate(90deg)}
+:is(.scout-chat-work,.scout-chat-log) .st-action[aria-expanded=true] .st-up {transform:rotate(180deg)}
+:is(.scout-chat-work,.scout-chat-log) .st-list :is(.st-query,.st-sub,.scout-run-detail) {
+  display:flex;align-items:flex-start;gap:9px;line-height:1.6;font-size:13px;
+}
+:is(.scout-chat-work,.scout-chat-log) .st-list :is(.st-query,.st-sub,.scout-run-detail) svg {
+  margin-top:3px;width:14px;height:14px;
+}
+:is(.scout-chat-work,.scout-chat-log) .st-sources {padding-inline:0}
+.scout-chat-log .st-completed-steps {color:var(--st-secondary);font-size:inherit;width:100%}
+.scout-chat-log .scout-run-more>summary .st-up {margin-inline:-3px 0;width:14px}
+.scout-chat-log .scout-run-more>summary:is(:hover,:focus-visible) .scout-run-label {color:var(--text);text-decoration:none}
+.scout-chat-work .st-live .st-now {--st-glow:var(--text);font-weight:450}
+.scout-worklog .st-previews {
+  display:flex;gap:6px;overflow-x:auto;overscroll-behavior-inline:contain;
+  margin-top:7px;margin-inline-start:-4px;padding:4px;scrollbar-width:thin;scroll-padding-inline:4px;
+}
+.scout-worklog .st-step:has(.st-previews) + .st-step:has(.st-previews) {margin-top:12px}
+.scout-worklog .st-preview {
+  position:relative;display:flex;flex-direction:column;flex:none;
+  width:min(100%,clamp(148px,25% - 5px,164px));height:98px;margin:0;padding:0;overflow:hidden;
+  background:var(--surface);color:var(--text);border:1px solid var(--st-line);
+  border-radius:10px;cursor:pointer;
+}
+.scout-worklog .st-preview:hover {border-color:var(--st-secondary)}
+.scout-worklog button.st-preview:focus-visible {outline:2px solid var(--st-secondary);outline-offset:-1px;border-color:var(--st-secondary)}
+.scout-worklog .st-preview .scout-file-preview {aspect-ratio:auto;flex:1;min-height:0}
+.scout-worklog .st-preview .scout-file-preview[data-type=Image]>img {background:#fff}
+.scout-worklog .st-preview .scout-file-unavailable {font-size:11px;line-height:1.3}
+.scout-worklog .st-preview-caption {
+  width:100%;display:flex;align-items:center;gap:5px;padding:5px 7px;flex:none;text-align:start;
+  background:var(--raised);font-size:11px;font-weight:500;line-height:15px;
+}
+.scout-worklog .st-preview-caption>:first-child {width:14px;height:14px;flex:none;font-size:6px}
+.scout-worklog .st-preview-caption .scout-image-icon {padding:1px;border-radius:3px}
+.scout-worklog .st-preview-caption>:last-child {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (hover:hover) and (pointer:fine) {
+  :is(.scout-chat-work,.scout-chat-log) .st-list :is(.st-action,.scout-run-step):not(:hover,:focus-visible,:has(+ .st-previews)) .st-up {opacity:0}
+  :is(.scout-chat-work,.scout-chat-log) .st-action:is(:hover,:focus-visible) :is(.st-text,.st-now) {
+    color:var(--text);background:none;
+  }
+}
+@media (pointer:coarse) {
+  :is(.scout-chat-work,.scout-chat-log) .st-step:has(.st-action) {padding-block:11px}
+  .scout-chat-log .st-track summary {padding-block:10px}
+  :is(.scout-chat-work,.scout-chat-log) .st-action::after {inset:-10px 0}
+  :is(.scout-chat-work,.scout-chat-log) .st-action + :is(.st-pages,.st-queries,.st-previews) {margin-top:12px}
 }

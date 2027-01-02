@@ -123,6 +123,22 @@ async function main(){
           }),'Thinking must stay softer than body text in '+theme);
           if(proof)await plain.screenshot({path:join(proof,'thinking-'+theme+'.png'),animations:'disabled'});
         }
+        // A single real action gets context immediately, even if no second
+        // tool runs. The context sits outside the collapsible action.
+        await plain.evaluate(node=>scoutTimeline.render(node,{started:Date.now(),steps:[
+          {label:'Checking seat activity',detail:'Seat activity.csv'}
+        ]}));
+        const intro=plain.locator('.st-list > .st-context:first-child');
+        assert.equal(await intro.count(),1);
+        assert.ok(await intro.isVisible());
+        assert.match(await intro.innerText(),/spreadsheet/i);
+        assert.equal(await plain.locator('.st-now').innerText(),'Checking seat activity');
+        assert.equal(await plain.locator('.st-now').evaluate(n=>getComputedStyle(n).animationName),'st-shimmer');
+        assert.equal(await plain.locator('.st-clock,.st-spin,summary:visible').count(),0);
+        assert.equal(await plain.locator('.st-sub').innerText(),'Seat activity.csv');
+        await plain.locator('.st-action').click();
+        assert.ok(await intro.isVisible());
+        assert.ok(await plain.locator('.st-sub').isHidden());
         await plain.evaluate(node=>node.remove());
         // Reusing a screenshot across calculator calls should not alternate
         // identical read/check rows on every round of the same response.
@@ -134,27 +150,42 @@ async function main(){
         });
         await field.fill('Check both totals in this screenshot.');
         await field.press('Enter');
-        await summary.locator('.st-label').getByText('Thinking',{exact:true}).waitFor();
-        await summary.click();
+        await detail.locator('.st-now').filter({hasText:'Thinking'}).waitFor();
         const rows=detail.locator('.st-list .st-step');
-        const completed=['Read Screenshot.png','Checked the calculation'];
-        await detail.locator('.st-spin').waitFor();
-        assert.deepEqual(await rows.allTextContents(),[...completed,'Thinking']);
+        const headings=rows.locator('.st-text,.st-now');
+        const completed=['Viewed 1 image','Checked the calculation'];
+        const original=['Read Screenshot.png','Checked the calculation'];
+        assert.equal(await detail.locator('.st-spin,.st-clock,summary:visible').count(),0);
+        assert.equal(await detail.locator('.st-now:visible').count(),1);
+        assert.deepEqual(await headings.allTextContents(),[...completed,'Thinking']);
+        assert.equal(await rows.first().locator('.st-preview-caption').innerText(),'Screenshot.png');
+        const image=detail.locator('.st-previews img');
+        await image.waitFor();
+        assert.equal(await image.evaluate(img=>img.naturalWidth),300);
+        await rows.first().locator('.st-action').click();
+        assert.ok(await image.isHidden());
+        await rows.first().locator('.st-action').press('Enter');
+        await detail.locator('.st-preview').click();
+        await page.locator('dialog.scout-file-viewer img').waitFor();
+        await page.keyboard.press('Escape');
+        await page.locator('dialog.scout-file-viewer').waitFor({state:'detached'});
         assert.equal(imageRounds,3);
         await check('screenshot-live');
         finishImage();
         await summary.filter({hasText:'Worked for'}).waitFor();
         for(let i=0;i<3;i++){
           await summary.click();
-          assert.deepEqual(await rows.allTextContents(),completed);
+          assert.deepEqual(await headings.allTextContents(),completed);
+          assert.equal(await rows.first().locator('.st-preview-caption').innerText(),'Screenshot.png');
           await summary.click();
         }
         await summary.click();
         await check('screenshot-complete');
-        assert.deepEqual(await page.evaluate(()=>assistantConversation().content.at(-1).worklog.steps.map(s=>s.label)),completed);
+        await image.waitFor();
+        assert.deepEqual(await page.evaluate(()=>assistantConversation().content.at(-1).worklog.steps.map(s=>s.label)),original);
         await page.evaluate(()=>openAssistantThread(null));
         // Reopen a log saved before deduplication. Keep different files, queries,
-        // details and a failed attempt, and let a live retry have the spinner.
+        // details and a failed attempt, and mark only the live retry active.
         const history=await page.evaluate(()=>{
           const read={label:'Read Screenshot.png',status:'done'};
           const checked={label:'Checked the calculation',status:'done'};
@@ -162,40 +193,49 @@ async function main(){
           const steps=[read,checked,read,checked,{...read,label:'Read Other.png'},
             search,{...search,queries:['second query']},search,
             {...checked,status:'failed'},{...checked,detail:'Item 2'}];
-          const log=scoutTimeline.view({ms:147000,steps});
+          const log=scoutTimeline.chatView({ms:147000,steps});
           const saved=[...log.querySelectorAll('.st-step')].map(row=>
             [...row.querySelectorAll('.st-text,.st-sub,.st-query')].map(span=>span.textContent).join(' / '));
           scoutTimeline.render(log,{started:Date.now(),steps:[read,checked,read,checked,{label:'Reading Screenshot.png'}]});
           return {saved,live:[...log.querySelectorAll('.st-step')].map(row=>row.textContent),
-            spins:log.querySelectorAll('.st-spin').length};
+            active:log.querySelector('.st-now')?.textContent,spins:log.querySelectorAll('.st-spin').length};
         });
-        assert.deepEqual(history,{saved:[...completed,'Read Other.png','Searched for first query / first query / second query','Checked the calculation · Unsuccessful','Checked the calculation / Item 2'],
-          live:['Checked the calculation','Reading Screenshot.png'],spins:1});
+        assert.deepEqual(history,{saved:[...original,'Read Other.png','Searched the web / first query / second query','Checked the calculation · Unsuccessful','Checked the calculation / Item 2'],
+          live:['Checked the calculation','Reading Screenshot.png'],active:'Reading Screenshot.png',spins:0});
         console.log('PASS screenshot, repeated calculations, dropdown toggles, saved history and live retries');
       }
       push=null;
       await field.fill(prompt);
       await field.press('Enter');
-      await summary.getByText('Searching the web',{exact:true}).waitFor();
-      assert.ok(!((await summary.innerText()).includes(query)));
-      assert.equal(await detail.locator('.st-query:visible').count(),0);
-      assert.equal(await summary.locator('.st-heading > :first-child').getAttribute('role'),'status');
-      const label=summary.locator('.st-label');
+      const label=voice?summary.locator('.st-label'):detail.locator('.st-now');
+      await label.filter({hasText:'Searching the web'}).waitFor();
+      assert.ok(!(await label.innerText()).includes(query));
+      assert.equal(await detail.locator('.st-query:visible').count(),voice?0:1);
+      assert.equal(await label.getAttribute('role'),'status');
       assert.equal(await label.evaluate(el=>getComputedStyle(el).animationName),'st-shimmer');
       await page.emulateMedia({reducedMotion:'reduce'});
       assert.equal(await label.evaluate(el=>getComputedStyle(el).animationName),'none');
       await page.emulateMedia({reducedMotion:'no-preference'});
       await check('compact');
       assert.equal(await host.locator('.st-source').count(),0);
-      const first=await host.locator('.st-clock').innerText();
-      await page.waitForFunction(first=>[...document.querySelectorAll('.st-clock')].some(el=>el.innerText!==first),first);
-      await summary.click();
+      if(voice){
+        const first=await host.locator('.st-clock').innerText();
+        await page.waitForFunction(first=>[...document.querySelectorAll('.st-clock')].some(el=>el.innerText!==first),first);
+        await summary.click();
+      }else{
+        assert.equal(await host.locator('.st-clock,.st-spin,summary:visible').count(),0);
+        assert.equal(await host.locator('.st-query svg').count(),1);
+      }
       assert.equal(await detail.getAttribute('open'),'');
       assert.ok(push);
       push({type:'response.output_item.done',item:{type:'reasoning',text:'Not for the timeline'}});
       push({type:'response.output_item.done',item:{type:'web_search_call',status:'completed',action:{type:'search',queries:[query,query2]}}});
       const topic=detail.locator('button.st-topic');
       await detail.getByText(query2,{exact:true}).waitFor({state:'attached'});
+      if(!voice){
+        assert.equal(await topic.getAttribute('aria-expanded'),'true');
+        await topic.press('Enter');
+      }
       assert.equal(await topic.getAttribute('aria-expanded'),'false');
       assert.doesNotMatch(await detail.innerText(),/Microsoft 365 business plans annual commitment|View search queries/);
       await topic.click();
@@ -205,12 +245,12 @@ async function main(){
       push({type:'response.output_item.done',item:{type:'web_search_call',status:'completed',action:{type:'open_page',url:links[0]}}});
       await detail.locator('.st-references').waitFor();
       assert.equal(await detail.locator('.st-references .st-icons > *').count(),1);
-      assert.equal(await detail.locator('.st-spin').count(),1);
+      assert.equal(await detail.locator('.st-spin').count(),voice?1:0);
       assert.equal(await topic.getAttribute('aria-expanded'),'true');
-      assert.equal(await detail.locator('.st-source:visible').count(),0);
-      await topic.click();
+      assert.equal(await detail.locator('.st-source:visible').count(),voice?0:1);
       await check('working');
-      await detail.locator('.st-references').click();
+      await topic.click();
+      if(voice)await detail.locator('.st-references').click();
       await detail.locator('.st-list .st-source').first().waitFor();
       assert.equal(await detail.locator('.st-source').count(),1);
       await check('expanded');
@@ -222,6 +262,10 @@ async function main(){
       assert.equal(await summary.locator('.st-label').evaluate(el=>getComputedStyle(el).animationName),'none');
       await check('complete');
       await summary.click();
+      if(!voice){
+        assert.match(await detail.locator('.st-list > :first-child').innerText(),/5 sources/);
+        assert.equal(await detail.locator('.st-query:visible').count(),2);
+      }
       assert.equal(await detail.locator('.st-list .st-check').count(),0);
       assert.ok(await detail.locator('.st-list .st-action-icon').count()>=2);
       assert.equal(await detail.locator('.st-note').count(),0);
@@ -352,7 +396,7 @@ async function main(){
         await page.evaluate(()=>openAssistantThread(null));
         await field.fill(prompt);
         await field.press('Enter');
-        await summary.getByText('Searching the web',{exact:true}).waitFor();
+        await detail.locator('.st-now').filter({hasText:'Searching the web'}).waitFor();
         await page.locator('#assistant-prompt').fill('Stop');
         await page.locator('#assistant-prompt').press('Enter');
         await page.waitForFunction(()=>!assistantRequests.size);

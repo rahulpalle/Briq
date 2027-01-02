@@ -116,8 +116,27 @@ async function main(){
     await viewer.getByText('2 / 2').waitFor();
     await close();
     const id=await page.evaluate(()=>assistantThreadId);
+    const work=page.locator('#assistant-thread .assistant-assistant .scout-chat-log').last();
+    const previews=work.locator('.st-preview');
+    await work.locator('.st-track > summary').click();
+    assert.equal(await work.locator('.st-action').first().innerText(),'Viewed 4 files');
+    assert.equal(await work.locator('.st-context').innerText(),'I reviewed the files you shared.');
+    assert.equal(await previews.count(),4);
+    await previews.first().locator('.scout-worksheet').waitFor();
+    await previews.nth(1).locator('.grid-paper').waitFor();
+    await previews.nth(2).getByText('Product strategy',{exact:true}).waitFor();
+    await previews.nth(3).locator('canvas').waitFor();
+    await shot('viewed-files',work);
+    await previews.first().click();
+    await viewer.getByText('Design',{exact:true}).waitFor();
+    await close();
     await page.reload({waitUntil:'domcontentloaded'});
     await page.evaluate(id=>openAssistantThread(id),id);
+    assert.equal(await work.locator('.st-track').getAttribute('open'),null);
+    await work.locator('.st-track > summary').click();
+    await previews.nth(3).click();
+    await viewer.locator('canvas').waitFor();
+    await close();
     await cards.nth(3).locator('canvas').waitFor();
     assert.deepEqual(await download(cards.nth(3),'Q2 Report.pdf'),pdf);
     console.log('PASS Office and PDF previews, two-column cards, pagination, original downloads and chat reload.');
@@ -151,6 +170,16 @@ async function main(){
     await prompt.click();
     await send('Which wordmark reads best?');
     await cards.locator('img').waitFor();
+    await work.locator('.st-track > summary').click();
+    await previews.locator('img').waitFor();
+    assert.equal(await previews.locator('.st-preview-caption').innerText(),'Wordmarks.png');
+    assert.equal(await previews.locator('.st-preview-caption .scout-image-icon').count(),1);
+    assert.equal(await previews.locator('img').evaluate(img=>img.naturalWidth),840);
+    await previews.press('Enter');
+    await viewer.locator('img').waitFor();
+    const [previewFile]=await Promise.all([page.waitForEvent('download'),viewer.locator('.scout-file-download').click()]);
+    assert.deepEqual(await readFile(await previewFile.path()),Buffer.from(replacement));
+    await close();
     await shot('sent-image',cards,page.locator('.scout-user-bubble'));
     await cards.locator('strong').click();
     await viewer.locator('img').waitFor();
@@ -171,6 +200,55 @@ async function main(){
     await peek.getByText('North',{exact:true}).waitFor();
     await send('Summarize the regions.');
     await cards.getByText('North',{exact:true}).waitFor();
+    await work.locator('.st-track > summary').click();
+    await previews.getByText('North',{exact:true}).waitFor();
+    // Rendered page bytes stay in this session and are scoped to this turn
+    // and the exact version of the file. They never enter the work log.
+    await page.evaluate(()=>{
+      const chat=assistantConversation(),promptId=chat.content.at(-1).replyTo;
+      const file=scoutStoredFile(chat.content.at(-1).worklog.steps[0].views[0].fileId);
+      const request={thread:chat,promptId};
+      const canvas=document.createElement('canvas');
+      canvas.getContext('2d').fillText('Rendered page',10,25);
+      scoutTimeline.start(request,'Reviewing page 1 of Sales');
+      scoutAttachmentViews.rememberRead(request,{name:'Sales · Page 1',file,image:canvas.toDataURL('image/jpeg')});
+      scoutTimeline.finish(request,'Reviewed page 1 of Sales');
+      const log=scoutTimeline.snapshot(request),refs=log.steps[0].views;
+      if(JSON.stringify(log).includes('base64')||scoutAttachmentViews.viewedItems(refs,chat,'other-turn').length||
+        scoutAttachmentViews.viewedItems(refs,{id:'other-chat'},promptId).length||
+        scoutAttachmentViews.viewedItems([{...refs[0],updated:-1}],chat,promptId).length)throw Error('Unexpected access to page preview');
+      const root=scoutTimeline.chatView(log,chat,promptId);
+      root.id='page-review-test';
+      root.querySelector('details').open=true;
+      document.querySelector('#assistant-thread').append(root);
+    });
+    const pageReview=page.locator('#page-review-test');
+    await pageReview.locator('img').waitFor();
+    await pageReview.locator('.st-preview').click();
+    await viewer.locator('img').waitFor();
+    assert.equal(await viewer.locator('.scout-file-download').count(),0);
+    await close();
+    await pageReview.evaluate(el=>el.remove());
+    console.log('PASS page previews are scoped to the chat, turn and version without storing their bytes in history.');
+    await page.evaluate(async()=>{
+      const thread=assistantConversation(),promptId=thread.content.at(-1).replyTo;
+      const request={thread,promptId},handle={app:'fixture-drive',account:'reader@example.test'};
+      pluginAccounts[handle.app]={connected:true,email:handle.account};
+      try{
+        scoutTimeline.start(request,'Reading a connected file');
+        scoutTimeline.finish(request,'Read Guide');
+        scoutAttachmentViews.rememberRead(request,{handle,name:'Guide · Excerpt',text:'Private excerpt'});
+        const log=scoutTimeline.snapshot(request);
+        const previews=()=>scoutAttachmentViews.viewedItems(log.steps[0].views,thread,promptId);
+        const [item]=previews();
+        const excerpt=await item.source.load();
+        if(JSON.stringify(log).includes('Private excerpt')||await excerpt.text()!=='Private excerpt')
+          throw Error('Incorrect cloud excerpt');
+        pluginAccounts[handle.app].email='other@example.test';
+        if(previews().length||await item.source.load())throw Error('Preview survived an account change');
+      }finally{delete pluginAccounts[handle.app];}
+    });
+    console.log('PASS connected file excerpts stay out of history and require the same account.');
     assert.ok((await download(cards,'Sales.xlsx')).length>100);
     await page.evaluate(()=>{
       const chat=assistantConversation();
@@ -190,6 +268,13 @@ async function main(){
     await cards.nth(3).waitFor();
     const narrow=await cards.evaluateAll(list=>list.map(card=>card.getBoundingClientRect().toJSON()));
     assert.ok(narrow.every((r,i)=>r.right<=390 && (i===0 || r.y>narrow[i-1].y)));
+    await work.locator('.st-track > summary').click();
+    assert.ok(await work.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await previews.last().scrollIntoViewIfNeeded();
+    await previews.last().locator('canvas').waitFor();
+    await previews.last().click();
+    await viewer.locator('canvas').waitFor();
+    await close();
     console.log('PASS workspace sheet, narrow viewer and single-column layout.');
 
     await page.setViewportSize({width:1320,height:1000});
@@ -234,9 +319,37 @@ async function main(){
     assert.deepEqual(keys.map(k=>k[0]),[imageThread]);
     await page.evaluate(imageThread=>{openAssistantThread(null);openAssistantThread(imageThread);},imageThread);
     await cards.getByText('Original unavailable on this device').waitFor();
+    await work.locator('.st-track > summary').click();
+    await previews.getByText('Original unavailable on this device').waitFor();
     assert.equal(await cards.locator('.scout-file-download').count(),0);
     assert.deepEqual(errors,[]);
     console.log('PASS drawer preview, deletion scoped to one chat, and unavailable originals.');
+
+    await page.goto(new URL('/chat/new',page.url()).href,{waitUntil:'domcontentloaded'});
+    await page.evaluate(()=>loadAssistantModels());
+    await picture('Forma');
+    await prompt.drop({files:{name:'Q2 Report.pdf',mimeType:'application/pdf',buffer:pdf}});
+    await chips.nth(1).waitFor();
+    await send('Compare the wordmarks and the report.');
+    await work.locator('.st-track > summary').click();
+    assert.equal(await work.locator('.st-action').first().innerText(),'Viewed 2 attachments');
+    assert.equal(await work.locator('.st-context').innerText(),'I reviewed the attachments you shared.');
+    assert.deepEqual(await previews.locator('.st-preview-caption > :last-child').allTextContents(),['Wordmarks.png','Q2 Report.pdf']);
+    await previews.first().locator('img').waitFor();
+    await previews.last().locator('canvas').waitFor();
+    for(const theme of ['light','dark']){
+      await page.evaluate(value=>synchronousTheme.set(value),theme);
+      const sizes=await previews.evaluateAll(list=>list.map(card=>[card.offsetWidth,card.offsetHeight,
+        card.querySelector('.st-preview-caption').offsetTop]));
+      assert.deepEqual(sizes[0],sizes[1]);
+    }
+    await shot('viewed-mixed',work);
+    for(const name of ['Wordmarks.png','Q2 Report.pdf']){
+      await work.getByRole('button',{name:'Preview '+name,exact:true}).click();
+      assert.equal(await viewer.locator('strong').innerText(),name);
+      await close();
+    }
+    console.log('PASS mixed activity shows matching cards and opens the selected image or file in the viewer.');
 
     await page.setViewportSize({width:1100,height:820});
     await page.evaluate(()=>{

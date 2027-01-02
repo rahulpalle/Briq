@@ -38,11 +38,21 @@ const attachmentCardsUI=(()=>{
       const {item,detail,render}=pending.get(target);
       active++;
       render(item,target).finally(()=>{
-        detail.textContent=describe(item);
+        if(detail)detail.textContent=describe(item);
         active--;
         drain();
       });
     }
+  }
+  function observe(item,target,render,detail){
+    pending.set(target,{item,detail,render});
+    const observer=new IntersectionObserver(entries=>{
+      if(!entries.some(entry=>entry.isIntersecting))return;
+      observer.disconnect();
+      queue.push(target);
+      drain();
+    },{rootMargin:'100px'});
+    observer.observe(target);
   }
   function card(item,{open,openFile,openTitle='Open in editor',label,icon,expand,download,render}){
     const card=node('div','scout-file-card');
@@ -72,16 +82,7 @@ const attachmentCardsUI=(()=>{
     if(openFile)card.append(footer);
     else control.append(footer);
     if(download)card.append(download);
-    if(render && item.type!=='File'){
-      pending.set(target,{item,detail,render});
-      const observer=new IntersectionObserver(entries=>{
-        if(!entries.some(entry=>entry.isIntersecting))return;
-        observer.disconnect();
-        queue.push(target);
-        drain();
-      },{rootMargin:'100px'});
-      observer.observe(target);
-    }
+    if(render && item.type!=='File')observe(item,target,render,detail);
     return card;
   }
   // Preview nodes only. Neutral paper and ink inherit the app palette. Keep
@@ -161,5 +162,5 @@ const attachmentCardsUI=(()=>{
     }
     return table;
   }
-  return {card,kind,worksheet,themeSlide};
+  return {card,kind,worksheet,themeSlide,observe};
 })();

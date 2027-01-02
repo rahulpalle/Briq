@@ -92,6 +92,35 @@ async function run(){
     assert.deepEqual(streamed,[['**as typed** x^2',0],['{"partial":"x^2 **do not style**',0],
       ['Use \\[ then continue.',2],['Answer …',1],['Answerx²',2]]);
     console.log('PASS streaming exact output, JSON, inline code and partial equations');
+    // Activity stays separate as text arrives, including a query the user hid.
+    const streamingLog=await page.evaluate(()=>{
+      const thread=document.createElement('div');
+      const timeline={started:Date.now(),steps:[{label:'Searched the web',status:'done',queries:['public plans']}]};
+      const request={prompt:'Compare the plans',timeline,progress:'Preparing your answer'};
+      renderAssistantProgress(thread,request);
+      const log=thread.querySelector('.scout-chat-work');
+      log.querySelector('.st-topic').click();
+      request.preview='**Plan A**';
+      renderAssistantProgress(thread,request);
+      const line=thread.querySelector('.scout-live-answer');
+      request.preview+=' costs less.';
+      renderAssistantProgress(thread,request);
+      const state={
+        same:log.nextElementSibling===line&&thread.firstElementChild===log,
+        expanded:log.querySelector('.st-topic').getAttribute('aria-expanded'),
+        text:line.textContent,bold:line.querySelector('strong')?.textContent
+      };
+      renderAssistantProgress(thread,null);
+      return {...state,remaining:thread.childElementCount};
+    });
+    assert.deepEqual(streamingLog,{same:true,expanded:'false',text:'Plan A costs less.',bold:'Plan A',remaining:0});
+    await show('What is 15% of 200?', '30', {ms:6000,steps:[],sources:[]});
+    assert.equal(await reply.locator('.scout-worklog, :scope > strong').count(),0);
+    assert.equal(await reply.locator(':scope > p').innerText(),'30');
+    await show('Give a short answer.', 'Yes.', undefined, undefined, {ms:4100,steps:[]});
+    assert.equal(await reply.locator('.scout-worklog, :scope > strong').count(),0);
+    assert.equal(await reply.locator(':scope > p').innerText(),'Yes.');
+    console.log('PASS streamed text keeps activity separate and direct replies have no empty timer');
     const answer='The answer is **42**.\n\n---\n\n1. **Multiply**\n\\[6\\times7=42.\\]\n\n2. **Check**\n\\[42\\div7=6.\\]';
     await show('Explain the calculation.',answer);
     await reply.locator('.scout-equation svg').nth(1).waitFor();
@@ -220,11 +249,12 @@ async function run(){
     const activity=reply.locator('.scout-worklog');
     await activity.evaluate((host,{steps,sources})=>{
       scoutTimeline.render(host,{started:Date.now()-35000,sources,steps:[...steps,{label:'Checking source references'}]});
-      host.querySelector('summary').click();
       for(const child of host.parentElement.children)if(child!==host)child.hidden=true;
     },{steps,sources});
-    assert.equal(await activity.locator('.st-spin').count(),1);
-    assert.equal(await activity.locator('.st-query').first().isVisible(),false);
+    assert.equal(await activity.locator('.st-spin,.st-clock,summary:visible').count(),0);
+    assert.equal(await activity.locator('.st-query:visible').count(),2);
+    assert.equal(await activity.locator('.st-source:visible').count(),7);
+    assert.equal(await activity.locator('.st-now').innerText(),'Checking source references');
     for(const mode of ['light','dark'])await shot(mode,'working');
     await activity.evaluate((host,work)=>{
       for(const child of host.parentElement.children)child.hidden=false;
@@ -235,6 +265,8 @@ async function run(){
     for(const mode of ['light','dark'])await shot(mode,'answer');
     assert.equal(await reply.locator('.st-count,.st-view-all').count(),0);
     await activity.locator('summary').click();
+    assert.equal(await activity.locator('.st-list > :first-child').getAttribute('class'),'st-context');
+    assert.equal(await activity.locator('.st-query:visible').count(),2);
     assert.equal(await activity.locator('.st-source:visible').count(),7);
     assert.deepEqual(await activity.locator('.st-source').evaluateAll(links=>links.map(a=>a.href)),sources.map(s=>s.url));
     for(const mode of ['light','dark'])await shot(mode,'sources');

@@ -14,6 +14,7 @@ const scoutAttachmentViews=(()=>{
     return database.then(db=>db.transaction('files',mode).objectStore('files'));
   }
   const recent=new Map();
+  const readPreviews=new Map();
   const retention=30*86400000;
   function remember(thread,id,sources){
     const uploads=[];
@@ -47,6 +48,7 @@ const scoutAttachmentViews=(()=>{
   }
   function forget(thread){
     for(const key of recent.keys())if(JSON.parse(key)[0]===thread)recent.delete(key);
+    for(const [key,preview] of readPreviews)if(preview.thread===thread)readPreviews.delete(key);
     store('readwrite').then(files=>files.delete(IDBKeyRange.bound([thread],[thread,[]]))).catch(()=>{});
   }
   async function uploaded(key){
@@ -67,11 +69,19 @@ const scoutAttachmentViews=(()=>{
     return {type,size:s.original?.size};
   }
   function versions(messages){
-    return messages.flatMap(m=>Array.isArray(m.attachmentNames)?m.attachmentNames.map((item,i)=>{
-      const id=m.sources?.[i]?.fileId;
+    const ids=new Set();
+    const track=refs=>{
+      if(Array.isArray(refs))for(const ref of refs)if(ref?.fileId)ids.add(ref.fileId);
+    };
+    for(const message of messages){
+      if(Array.isArray(message.attachmentNames))message.attachmentNames.forEach((_,i)=>ids.add(message.sources?.[i]?.fileId));
+      track(message.activity?.views);
+      if(Array.isArray(message.worklog?.steps))for(const step of message.worklog.steps)track(step?.views);
+    }
+    return [...ids].map(id=>{
       const file=id && scoutStoredFile(id);
       return file && [file.name,file.updated,file.officeBlob];
-    }):[]);
+    });
   }
 
   function fileIcon(type){
@@ -245,6 +255,7 @@ const scoutAttachmentViews=(()=>{
     return bar;
   }
   function canDownload(item){
+    if(item.excerpt)return false;
     if(item.snapshot)return true;
     if(!item.source.fileId)return !item.missing && !!(item.key || item.source.original || item.source.load);
     const file=scoutStoredFile(item.source.fileId);
@@ -475,22 +486,108 @@ const scoutAttachmentViews=(()=>{
     if(remove)chip.append(iconButton('Remove '+item.name,'close',remove));
     return chip;
   }
+  function messageItem(thread,message,index){
+    const name=message.attachmentNames?.[index],source=message.sources?.[index];
+    if(typeof name!=='string'||!source||source.plugin||source.name!==name)return;
+    // Older conversations may have a saved file ID or excerpt but no upload cache.
+    const stored=message.attachmentInfo?.[index];
+    const metadata=stored || {type:scoutStoredFile(source.fileId)?.type || source.fileType ||
+      (source.matrix?'Sheet':attachmentCardsUI.kind(name)),missing:!source.fileId};
+    return attachment(source,metadata,stored?[thread,message.id,index]:undefined);
+  }
   function cards(entry,thread,message,names){
     if(!names.length)return names;
     const grid=element('div','','scout-file-grid');
     const labels=names.filter((name,index)=>{
-      const source=message.sources?.[index];
-      if(typeof name!=='string' || !source || source.plugin || source.name!==name)return true;
-      // Older conversations may have a saved file ID or excerpt but no upload cache.
-      const stored=message.attachmentInfo?.[index];
-      const metadata=stored || {type:scoutStoredFile(source.fileId)?.type || source.fileType ||
-        (source.matrix?'Sheet':attachmentCardsUI.kind(name)),missing:!source.fileId};
-      const item=attachment(source,metadata,stored?[thread,message.id,index]:undefined);
+      const item=messageItem(thread,message,index);
+      if(!item||item.name!==name)return true;
       grid.append(makeCard(item));
       return false;
     });
     if(grid.childElementCount)entry.prepend(grid);
     return labels;
   }
-  return {info,versions,remember,forget,chip,closePopover,cards,reset,fileChip,fileCard,snapshotCard,resultCard};
+  // Save references only. Never copy file contents, URLs or upload bytes into the work log.
+  function viewRefs(request,sources){
+    if(!request.promptId||request.submission?.voice)return;
+    const refs=[];
+    for(const source of sources){
+      if(source.plugin||source.liveEdits)continue;
+      const file=source.file;
+      if(file){
+        if(request.scopeEditor?.routeFile?.id===file.id&&request.scopeEditor?.dirty?.())continue;
+        if(!isContainer(file)&&!file.assistantChat&&file.updated!=null)
+          refs.push({fileId:file.id,updated:file.updated});
+      }else{
+        const ref=request.uploadRefs?.get(source.previewId);
+        if(ref)refs.push(ref);
+      }
+    }
+    if(refs.length)return refs;
+  }
+  // Rendered pages and authorized cloud excerpts are already in memory.
+  // Keep them session-only and never repeat a provider read to paint a thumbnail.
+  function rememberRead(request,{name,image,text,file,handle}){
+    const step=request.timeline?.steps.at(-1);
+    if(!step||!request.promptId||!request.thread||request.submission?.voice||(!image&&!text))return;
+    const key=crypto.randomUUID();
+    const blob=image?new Blob([Uint8Array.from(atob(image.split(',')[1]),c=>c.charCodeAt(0))],{type:'image/jpeg'}):
+      new Blob([text],{type:'text/plain'});
+    const {app,account}=handle||{};
+    readPreviews.set(key,{name,thread:request.thread.id,prompt:request.promptId,blob,app,account});
+    if(readPreviews.size>32)readPreviews.delete(readPreviews.keys().next().value);
+    step.views=[{preview:key,...(file&&{fileId:file.id,updated:file.updated})}];
+  }
+  function readPreview(ref,threadId,promptId){
+    const preview=readPreviews.get(ref.preview);
+    if(!preview||preview.thread!==threadId||preview.prompt!==promptId)return;
+    if(ref.fileId&&scoutStoredFile(ref.fileId)?.updated!==ref.updated)return;
+    if(preview.app&&(!pluginAccounts[preview.app]?.connected||pluginAccounts[preview.app]?.email!==preview.account))return;
+    return preview;
+  }
+  function viewedItems(refs,thread,promptId){
+    if(!thread||!promptId||!Array.isArray(refs))return [];
+    const items=new Map();
+    for(const ref of refs){
+      if(ref?.preview){
+        const threadId=thread.id;
+        const preview=readPreview(ref,threadId,promptId);
+        if(!preview)continue;
+        const load=async()=>readPreview(ref,threadId,promptId)?.blob;
+        const type=preview.blob.type==='image/jpeg'?'Image':'Text';
+        items.set(ref.preview,attachment({name:preview.name,load},{type,excerpt:true}));
+      }else if(ref?.fileId){
+        const file=scoutStoredFile(ref.fileId);
+        if(!file||file.updated!==ref.updated||isContainer(file)||file.assistantChat)continue;
+        items.set(file.id,fromPart({file}));
+      }else if(Number.isSafeInteger(ref?.index)&&ref.index>=0){
+        const message=thread.content.find(m=>m.id===ref.messageId&&m.role==='user'&&
+          (m.id===promptId||m.directionFor===promptId));
+        if(!message?.attachmentInfo?.[ref.index]||message.sources?.[ref.index]?.fileId)continue;
+        const item=messageItem(thread.id,message,ref.index);
+        if(item)items.set(JSON.stringify(item.key),item);
+      }
+    }
+    return [...items.values()];
+  }
+  function previewStrip(items){
+    const strip=element('div','','st-previews');
+    for(const item of items){
+      const control=button('',()=>expand(item),'st-preview');
+      control.title=item.name;
+      control.setAttribute('aria-label','Preview '+item.name);
+      control.setAttribute('aria-haspopup','dialog');
+      const target=surface(item);
+      target.setAttribute('aria-hidden','true');
+      const caption=element('span','','st-preview-caption');
+      caption.append(fileIcon(item.type),element('span',item.name));
+      control.append(target,caption);
+      strip.append(control);
+      if(item.size>20*1024*1024)continue;
+      attachmentCardsUI.observe(item,target,render);
+    }
+    return strip;
+  }
+  return {info,versions,remember,forget,chip,closePopover,cards,reset,fileChip,fileCard,snapshotCard,resultCard,
+    viewRefs,viewedItems,previewStrip,rememberRead};
 })();

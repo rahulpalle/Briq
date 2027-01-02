@@ -3,6 +3,10 @@
 const scoutTimeline=(()=>{
   const short=(s,n=220)=>typeof s==='string'?s.replace(/\s+/g,' ').trim().slice(0,n):'';
   const transient=/^(?:Thinking(?: locally)?|Working|Reconnecting|Preparing your answer)$/;
+  function hasActivity(work){
+    return !!work?.sources?.length || (Array.isArray(work?.steps) &&
+      work.steps.some(step=>short(step?.label)&&!transient.test(step.label)));
+  }
   const elapsed=ms=>{
     const t=Math.floor(Math.max(0,ms)/1000);
     return t?(t>=60?Math.floor(t/60)+'m ':'')+t%60+'s':'<1s';
@@ -38,20 +42,21 @@ const scoutTimeline=(()=>{
       const label=short(step.label).replace(/^Reading /,'Read ').replace(/^Using /,'Used ')
         .replace(/^Checking /,'Checked ').replace(/^Searching /,'Searched ').replace(/^Reviewing /,'Reviewed ');
       const queries=Array.isArray(step.queries)?step.queries.slice(0,12).map(q=>short(q,400)):[];
-      const key=JSON.stringify([label,short(step.detail),queries,step.status==='failed']);
+      const key=JSON.stringify([label,short(step.detail),queries,step.status==='failed',step.views]);
       // A live repeat replaces its previous entry and stays at the end.
       if(step===current)rows.delete(key);
       rows.set(key,step);
     }
     return [...rows.values()];
   }
-  function start(request,label,{query,detail,source}={}){
+  function start(request,label,{query,detail,source,views}={}){
     if(!label||request.run?.review)return;
     const work=trace(request);
     label=short(label);
     const prior=work.steps.at(-1);
     if(prior?.label==='Reading web results'&&prior.status==null&&label!==prior.label)finish(request,'Reviewed web results');
     if(prior?.label===label && !prior.status){
+      if(views)prior.views=views;
       if(query)addQuery(prior,query);
       if(detail)prior.detail=short(detail);
       if(source)prior.source=source;
@@ -59,6 +64,7 @@ const scoutTimeline=(()=>{
     }
     if(prior && transient.test(prior.label))work.steps.pop();
     const step={label};
+    if(views)step.views=views;
     if(detail)step.detail=short(detail);
     if(source)step.source=source;
     if(query)addQuery(step,query);
@@ -107,12 +113,18 @@ const scoutTimeline=(()=>{
     book:'<path d="M12 6v15c-2-2-5.5-3-10-3V3c4.5 0 8 1 10 3Zm0 0c2-2 5.5-3 10-3v15c-4.5 0-8 1-10 3"/>',
     file:'<path d="M13 2H5v20h14V8l-6-6v6h6M8 13h8M8 17h6"/>',
     image:'<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 18 5-5 4 4 4-5 5 5"/>',
+    images:'<g transform="rotate(9 15 9)"><path d="M8 7V5a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-2"/></g><g transform="rotate(-10 9 14)"><rect x="2" y="7" width="14" height="14" rx="3"/><circle cx="7" cy="11" r="1"/><path d="m2 18 4-4 3 3 3-3 4 4"/></g>',
     math:'<rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M8 7h8M8 12h.3m3.7 0h.3m3.7 0h.3M8 16.5h.3m3.7 0h.3m3.7 0h.3"/>',
     code:'<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/>',
     compare:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M6 9h3m6 0h3M6 13h3m6 0h3"/>',
     price:'<path d="M3 4a1 1 0 0 1 1-1h8l9 9a1.5 1.5 0 0 1 0 2l-7 7a1.5 1.5 0 0 1-2 0l-9-9Z"/><circle cx="8" cy="8" r="1.25"/>',
     work:'<path d="M4 6h16M4 12h10M4 18h13"/>',
     search:'<circle cx="10.4" cy="10.4" r="6.9"/><path d="m15.5 15.5 5 5"/>',
+    mail:'<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/>',
+    calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
+    message:'<path d="M4 17a9 9 0 1 1 4 3l-6 2Z"/>',
+    sheet:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M3 15h18M10 9v12"/>',
+    edit:'<path d="M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8M17.5 3.5l3 3M9 12l9-9a2.12 2.12 0 0 1 3 3l-9 9-4 1z"/>',
     ms:'<g stroke="none"><path fill="#f35325" d="M0 0h10v10H0z"/><path fill="#81bc06" d="M11 0h10v10H11z"/><path fill="#05a6f0" d="M0 11h10v10H0z"/><path fill="#ffba08" d="M11 11h10v10H11z"/></g>',
     g:'<g stroke="none"><path fill="#4285f4" d="M23.5 12.3c0-.85-.08-1.68-.23-2.43H12v4.6h6.45a5.51 5.51 0 0 1-2.39 3.61v3h3.87c2.3-2.1 3.57-5.19 3.57-8.78Z"/><path fill="#34a853" d="M12 24c3.2 0 5.98-1.08 7.93-2.92l-3.87-3a7.21 7.21 0 0 1-10.88-3.8H1.17v3.1A12 12 0 0 0 12 24Z"/><path fill="#fbbc05" d="M5.18 14.28a7.33 7.33 0 0 1 0-4.56V6.6H1.17a12 12 0 0 0 0 10.78z"/><path fill="#ea4335" d="M12 4.76c1.8 0 3.42.63 4.71 1.85l3.51-3.49A11.84 11.84 0 0 0 1.17 6.6l4.01 3.12A7.17 7.17 0 0 1 12 4.76Z"/></g>',
   };
@@ -159,7 +171,7 @@ const scoutTimeline=(()=>{
     if(/(^|\.)google\.com$/.test(host))return icon('g');
     return initial();
   }
-  function chips(links){
+  function chips(links,chat){
     const row=node('div','st-sources');
     for(const {url,title,domain} of links){
       const a=node('a','st-source');
@@ -170,7 +182,8 @@ const scoutTimeline=(()=>{
       a.setAttribute('aria-label',domain+' · '+title);
       a.dataset.interactive='';
       const repeated=links.some(item=>item.domain===domain&&item.url!==url);
-      const name=repeated&&title!==domain?domain+' · '+title:domain;
+      const uniqueTitle=chat&&title!==domain&&!links.some(item=>item.url!==url&&item.title===title);
+      const name=uniqueTitle?title:repeated&&title!==domain?domain+' · '+title:domain;
       a.append(mark(domain),node('span','',name));
       row.append(a);
     }
@@ -198,9 +211,17 @@ const scoutTimeline=(()=>{
     if(/file|document|read|sheet|draft|using|used/i.test(label))return 'file';
     return 'work';
   }
+  function chatGlyph(label){
+    if(/\b(?:e?mail|inbox|gmail)\b/i.test(label))return 'mail';
+    if(/\bcalendar\b/i.test(label))return 'calendar';
+    if(/\bmessages?\b/i.test(label))return 'message';
+    if(/\b(?:spreadsheet|sheet|csv|xlsx)\b/i.test(label))return 'sheet';
+    if(/^(?:Editing|Edited|Saved|Creating|Created|Writing|Drafting)\b/.test(label))return 'edit';
+    return glyph(label);
+  }
   // Live plans and reopened history share one row. Only steps with real
   // additional activity get a disclosure, never a placeholder or a count.
-  function planStep(text,state,details){
+  function planStep(text,state,details,chat=false){
     const row=node('li',state);
     const items=Array.isArray(details)?[...new Set(details.map(item=>short(item)).filter(item=>
       item&&!transient.test(item)&&item.toLowerCase()!==short(text).toLowerCase()))]:[];
@@ -220,8 +241,13 @@ const scoutTimeline=(()=>{
     if(items.length){
       line.append(icon('up'));
       const more=node('details','scout-run-more');
+      more.open=chat;
       more.append(line);
-      for(const item of items)more.append(node('div','scout-run-detail',item));
+      for(const item of items){
+        const detail=node('div','scout-run-detail',item);
+        if(chat)detail.prepend(icon(chatGlyph(item)));
+        more.append(detail);
+      }
       row.append(more);
     }else row.append(line);
     return row;
@@ -247,13 +273,71 @@ const scoutTimeline=(()=>{
       content.hidden=!on;
       button.setAttribute('aria-expanded',String(on));
     }
-    expand(previous?!!previous.querySelector('.st-'+kind+'[aria-expanded=true]'):initial);
+    const prior=previous?.querySelector('.st-'+kind);
+    expand(prior?prior.getAttribute('aria-expanded')==='true':initial);
     button.onclick=e=>{e.stopPropagation();expand(content.hidden);};
     row.append(button,content);
   }
+  // At the first tool event we don't yet know how long the turn will be.
+  // Use only the action already in progress, without echoing raw details.
+  function openingContext(step){
+    const label=short(step.label);
+    if(/^(?:Building|Creating|Generating|Drawing|Rendering)\b/.test(label))return 'I’ll put together what you requested.';
+    if(/^(?:Saving|Editing|Applying|Uploading)\b/.test(label))return 'I’m making the requested update.';
+    switch(chatGlyph(label+' '+short(step.detail))){
+      case 'sheet':return 'I’ll look for the relevant rows in the spreadsheet.';
+      case 'mail':return 'I’ll check the email for the details you need.';
+      case 'calendar':return 'I’ll check the dates and times on your calendar.';
+      case 'message':return 'I’ll look through the conversation for the relevant details.';
+      case 'math':return 'I’ll check the numbers before giving you the result.';
+      case 'image':return 'I’ll look closely at the image for the details you asked about.';
+      case 'file':case 'book':return 'I’ll go through the material to find what you need.';
+      case 'search':return 'I’ll look for matches to your request.';
+    }
+    return 'I’m working on your request.';
+  }
+  function previewKind(items){
+    if(!items?.length)return;
+    if(items.every(item=>item.type==='Image'))return 'image';
+    return items.some(item=>item.type==='Image')?'attachment':'file';
+  }
+  // Summarize only recorded public events. A citation isn't proof that
+  // Scout opened a page, and a failed attempt isn't a completed action.
+  function chatContext(steps,links,completed,live,items){
+    const count=links.length;
+    const sources=count+(count===1?' source':' sources');
+    const done=steps.filter(s=>s.status==='done').map(s=>s.label);
+    const checked=done.includes('Checked the calculation');
+    const searched=done.includes('Searched the web');
+    const kind=previewKind(items);
+    if(kind&&(items.length>1||kind==='image')&&items.every(item=>!item.excerpt)&&steps.length===1&&!completed.length&&!count){
+      const subject='the '+kind+(items.length===1?'':'s');
+      if(live&&!steps[0].status)return 'I’ll look through '+subject+' for the details you asked about.';
+      if(done.length)return 'I reviewed '+subject+' you shared.';
+    }
+    if(live){
+      if(steps.some(s=>s.label==='Searching the web'&&!s.status))return 'I’m looking for relevant sources on the web.';
+      if(steps.some(s=>s.label==='Reading web results'&&!s.status))return 'I’m checking the pages I found.';
+      const first=steps[0];
+      if(steps.length===1&&!first.status&&!transient.test(first.label))return openingContext(first);
+    }
+    if(completed.length)return 'I completed '+completed.length+(completed.length===1?' step':' steps')+
+      (count?' and included '+sources:'')+'.';
+    if(count)return (searched&&!checked?'I searched the web and found ':'I found ')+sources+
+      (checked?' and checked the calculation':'')+'.';
+    if(steps.some(s=>s.status==='failed'))return 'Some steps didn’t succeed. You can see which ones below.';
+    if(checked&&done.some(t=>/^Read /.test(t)))return 'I reviewed the material and checked the calculation.';
+    if(searched)return 'I searched the web for information related to your question.';
+    if(done.length===1&&/^(?:Read|Reviewed|Searched|Checked|Saved|Verified|Used|Tested|Created|Edited|Prepared|Summarized) /.test(done[0])){
+      const action=done[0][0].toLowerCase()+done[0].slice(1);
+      if(action.length<100)return 'I '+action+(/[.!?]$/.test(action)?'':'.');
+    }
+    if(done.length>1)return 'I completed '+done.length+' steps while preparing this answer.';
+    return live?'':'Here’s the activity behind this answer.';
+  }
   // Group repeated provider calls, but keep failures and different files
   // visible. This only changes presentation, never the saved evidence.
-  function activities(visible,links,current,previous,complete){
+  function activities(visible,links,current,previous,complete,chat,previews){
     const body=node('div','st-list');
     const queries=new Set();
     const rows=[];
@@ -291,49 +375,88 @@ const scoutTimeline=(()=>{
       domains>=3&&reading!==current&&opened===links.length&&sites[0].length+sites[1].length<45?
         'I found results from '+sites[0]+', '+sites[1]+' and '+(domains-2)+(domains===3?' other site.':' other sites.'):'';
 
-    function rowFor(step){
+    function rowFor(step,index){
       const running=step===current,failed=step.status==='failed';
       const row=node('div','st-step');
       const isSearch=step===search&&queries.size>0;
+      const items=previews.get(step)||[];
+      const noun=previewKind(items);
       let title=short(step.label);
-      if(isSearch)title=searchName(title,[...queries],running);
+      if(items.length&&!(items.length===1&&items[0].excerpt)&&!/^(Using |Used |Reading charts in )/.test(title)){
+        title=(running?'Viewing ':'Viewed ')+items.length+' '+noun+(items.length===1?'':'s');
+      }
+      if(isSearch&&!chat)title=searchName(title,[...queries],running);
       if(step===reading){
         if(running)title='Reading web results';
         else if(opened===links.length)title='Read '+opened+(opened===1?' source':' sources');
         else title='Found '+links.length+(links.length===1?' source':' sources');
       }
-      const pin=node('span','st-pin '+(running?'st-spin':failed?'st-error':'st-action-icon'));
+      const pin=node('span','st-pin '+(running&&!chat?'st-spin':failed?'st-error':'st-action-icon'));
       pin.setAttribute('aria-hidden','true');
       if(failed)pin.textContent='!';
-      else if(!running)pin.append(icon(step===reading?'book':isSearch?'search':glyph(title)));
+      else if(!running||chat){
+        const kind=noun==='image'?(items.length>1?'images':'image'):items.length?'file':
+          step===reading?'book':isSearch?'search':chat?chatGlyph(title):glyph(title);
+        pin.append(icon(kind));
+      }
       const text=node('span',running?'st-now':'st-text',title+(failed?' · Unsuccessful':''));
-      if(running)text.setAttribute('aria-live','polite');
+      if(running){
+        text.setAttribute('aria-live','polite');
+        if(chat){
+          text.classList.add('st-label');
+          text.setAttribute('role','status');
+          row.setAttribute('aria-current','step');
+        }
+      }
       row.append(pin,text);
+      if(items.length){
+        const kind='views-'+index;
+        const old=previous?.querySelector('.st-'+kind+' + .st-previews');
+        const key=JSON.stringify(step.views);
+        const strip=old?.scoutViews===key?old:scoutAttachmentViews.previewStrip(items);
+        strip.scoutViews=key;
+        const offset=strip.scrollLeft;
+        disclosure(row,kind,strip,previous,true);
+        if(offset)queueMicrotask(()=>{strip.scrollLeft=offset;});
+        return row;
+      }
+      function detail(label,kind){
+        const item=node('span',kind,label);
+        if(chat)item.prepend(icon(kind==='st-query'?'search':chatGlyph(label)));
+        return item;
+      }
       if(step===reading){
         const page=running&&links.find(link=>link.url===step.source);
         const stack=marks(page?[page,...links]:links,3);
         if(page)stack.classList.add('st-publisher');
         row.append(stack);
         const panel=node('div','st-pages');
-        panel.append(chips(links));
-        if(report)panel.append(node('span','st-sub',report));
-        disclosure(row,'references',panel,previous,complete);
+        panel.append(chips(links,chat));
+        if(report)panel.append(detail(report,'st-sub'));
+        disclosure(row,'references',panel,previous,chat||complete);
       }else if(isSearch){
         const list=node('div','st-queries');
-        for(const q of queries)list.append(node('span','st-query',q));
-        disclosure(row,'topic',list,previous);
+        for(const q of queries)list.append(detail(q,'st-query'));
+        disclosure(row,'topic',list,previous,chat);
       }
-      if(step.detail&&step!==reading)row.append(node('span','st-sub',short(step.detail)));
-      if(failed&&Array.isArray(step.queries)&&!queries.size){
+      if(chat&&step!==reading&&!isSearch&&(step.detail||failed&&step.queries?.length)){
+        const list=node('div','st-queries');
+        if(step.detail)list.append(detail(short(step.detail),'st-sub'));
+        if(failed&&Array.isArray(step.queries)){
+          for(const q of step.queries.slice(0,12))if(short(q))list.append(detail(short(q,400),'st-query'));
+        }
+        if(list.childElementCount)disclosure(row,'detail-'+index,list,previous,true);
+      }else if(step.detail&&step!==reading)row.append(detail(short(step.detail),'st-sub'));
+      if(!chat&&failed&&Array.isArray(step.queries)&&!queries.size){
         const list=node('div','st-queries');
         for(const q of step.queries.slice(0,12))if(short(q))list.append(node('span','st-query',short(q,400)));
         if(list.childElementCount)disclosure(row,'retry',list,previous);
       }
       return row;
     }
-    for(const step of rows){
+    for(const [index,step] of rows.entries()){
       if(report&&step.label===report&&step.status!=='failed'&&reading)continue;
-      body.append(rowFor(step));
+      body.append(rowFor(step,index));
       if(step===reading&&note){
         const update=node('div','st-note',note);
         if(!report&&(!opened||opened===links.length))update.classList.add('st-site-summary');
@@ -353,7 +476,7 @@ const scoutTimeline=(()=>{
     }
     if(!clocks.size){clearInterval(interval);interval=null;}
   }
-  function render(host,work){
+  function render(host,work,thread,promptId){
     if(!work){
       if(!host.firstChild)return;
       host.replaceChildren();
@@ -362,24 +485,31 @@ const scoutTimeline=(()=>{
       return;
     }
     const live=Number.isFinite(work.started);
+    const chat=host.matches('.scout-chat-work,.scout-chat-log');
     const steps=(Array.isArray(work.steps)?work.steps:[]).filter(step=>short(step?.label)).slice(-24);
     const links=sources(work.sources);
     const completed=Array.isArray(work.completedSteps)?work.completedSteps.filter(step=>typeof step==='string'&&step.trim()):[];
-    const key=JSON.stringify([work.started,work.ms,steps,links,work.failed,work.paused,completed,work.stepDetails]);
+    const key=JSON.stringify([work.started,work.ms,steps,links,work.failed,work.paused,completed,work.stepDetails,work.views]);
     if(host.scoutKey===key&&host.firstChild)return;
     host.scoutKey=key;
     const old=host.querySelector(':scope > .st-track');
     const current=steps.at(-1);
     const active=live&&!work.paused&&current&&!current.status;
+    const visible=distinctSteps(steps.filter(step=>!transient.test(step.label)),active?current:null);
+    const expandable=!!(visible.length||links.length||completed.length);
+    const inline=chat&&live&&expandable;
+    if(live&&active&&transient.test(current.label)&&(visible.length||inline))visible.push(current);
+    // In chat the live rows are the status. Only the finished receipt
+    // needs a disclosure. Keep the compact call and meeting UI independent.
     const details=old||node('details','st-track');
     const same=live&&details.scoutStart===work.started;
-    if(!same)details.open=false;
+    if(!same||inline)details.open=inline;
     const previous=same&&details.open?old:null;
     const focused=previous?.contains(document.activeElement)?document.activeElement:null;
     const scroll=previous?.lastElementChild?.scrollTop||0;
     details.scoutStart=work.started;
     details.classList.toggle('st-live',live&&!work.paused);
-    const summary=details.querySelector('summary')||node('summary');
+    const summary=details.querySelector(':scope > summary')||node('summary');
     summary.dataset.interactive='';
     const main=node('span','st-heading');
     const sourcesOnly=!live && !Number.isFinite(work.ms) && !steps.length && !completed.length && links.length>0;
@@ -392,20 +522,17 @@ const scoutTimeline=(()=>{
       if(!work.paused&&host.classList.contains('scout-chat-work'))label.classList.add('assistant-progress');
     }
     main.append(label);
-    if(live&&!work.paused&&steps.some(step=>!transient.test(step.label))){
+    if(!chat&&live&&!work.paused&&steps.some(step=>!transient.test(step.label))){
       const clock=node('span','st-clock',elapsed(Date.now()-work.started));
       clock.setAttribute('aria-hidden','true');
       clocks.set(clock,work.started);
       if(!interval)interval=setInterval(tick,500);
       main.append(clock);
     }
-    const visible=distinctSteps(steps.filter(step=>!transient.test(step.label)),active?current:null);
-    if(live&&visible.length&&active&&transient.test(current.label))visible.push(current);
-    if(live&&active&&visible.length){
+    if(!inline&&live&&active&&visible.length){
       label.replaceChildren(node('span','st-current',name),node('span','st-section','Working'));
     }
-    const expandable=!!(visible.length||links.length||completed.length);
-    if(expandable){
+    if(expandable&&!inline){
       main.append(icon('up'));
       summary.removeAttribute('tabindex');
       summary.removeAttribute('aria-disabled');
@@ -413,15 +540,31 @@ const scoutTimeline=(()=>{
       summary.tabIndex=-1;
       summary.setAttribute('aria-disabled','true');
     }
-    summary.replaceChildren(main);
-    summary.onclick=expandable?null:e=>e.preventDefault();
-    const body=activities(visible,links,active?current:null,previous,!live);
+    summary.hidden=inline&&!work.paused;
+    summary.replaceChildren(...(summary.hidden?[]:[main]));
+    summary.onclick=expandable&&!inline?null:e=>e.preventDefault();
+    const previews=new Map();
+    const rows=visible.slice();
+    if(chat&&thread&&promptId){
+      if(work.views?.length)rows.unshift({label:'Viewed files',views:work.views});
+      for(const step of rows){
+        if(!step.views||step.status==='failed')continue;
+        const items=scoutAttachmentViews.viewedItems(step.views,thread,promptId);
+        if(items.length)previews.set(step,items);
+      }
+      if(work.views?.length&&!previews.has(rows[0]))rows.shift();
+    }
+    const body=activities(rows,links,active?current:null,previous,!live,chat,previews);
     if(completed.length){
       const list=node('ul','st-completed-steps');
       list.setAttribute('role','list');
       list.setAttribute('aria-label','Completed steps');
-      completed.forEach((text,i)=>list.append(planStep(text,'complete',work.stepDetails?.[i])));
+      completed.forEach((text,i)=>list.append(planStep(text,'complete',work.stepDetails?.[i],chat)));
       body.prepend(list);
+    }
+    if(chat&&expandable&&!sourcesOnly&&!work.paused){
+      const context=chatContext(visible,links,completed,live,previews.get(visible[0]));
+      if(context)body.prepend(node('div','st-context',context));
     }
     if(!old){
       details.append(summary,body);
@@ -429,16 +572,16 @@ const scoutTimeline=(()=>{
     }else details.lastElementChild.replaceWith(body);
     if(scroll)body.scrollTop=scroll;
     if(focused&&focused!==summary){
-      const target=focused.href?[...body.querySelectorAll('a')].find(a=>a.href===focused.href):
+      const target=body.contains(focused)?focused:focused.href?[...body.querySelectorAll('a')].find(a=>a.href===focused.href):
         [...body.querySelectorAll('button')].find(b=>b.className===focused.className);
       (target||summary).focus({preventScroll:true});
     }
     host.dataset.timeline=live?'live':'complete';
   }
-  function view(work){
-    const host=node('div','scout-worklog');
-    render(host,work);
+  function view(work,chat=false,thread,promptId){
+    const host=node('div',chat?'scout-worklog scout-chat-log':'scout-worklog');
+    render(host,work,thread,promptId);
     return host;
   }
-  return {trace,start,finish,cite,snapshot,render,view,sources,mark,planStep};
+  return {trace,start,finish,cite,snapshot,render,view,chatView:(work,thread,promptId)=>view(work,true,thread,promptId),hasActivity,sources,mark,planStep};
 })();

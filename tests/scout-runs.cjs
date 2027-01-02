@@ -96,13 +96,10 @@ async function main(){
       assert.equal(calls.length,paused);
       await page.getByRole('button',{name:'Resume response',exact:true}).click();
       await waitForCall();
-      const toggle=activity.locator('.st-track > summary');
-      await toggle.focus();
-      await page.keyboard.press('Enter');
+      assert.equal(await activity.locator('.st-track > summary:visible,.st-clock,.st-spin').count(),0);
       assert.match(await activity.innerText(),/Checked the calculation/);
       assert.doesNotMatch(await activity.innerText(),/\b\d+ of \d+\b|Team pricing review|Pause|Steer|Stop/i);
       await shot('detail',activity);
-      await toggle.click();
       assert.equal(await card.count(),0);
       const live=await page.evaluate(()=>liveScoutRequests().find(row=>row.planned));
       assert.equal(live.stepCount,1);
@@ -136,8 +133,11 @@ async function main(){
       assert.deepEqual(await log.locator('.st-completed-steps li:visible .scout-run-label').allTextContents(),[steps[0],'Compare monthly costs',steps[2]]);
       assert.equal(await log.locator('.st-completed-steps .scout-run-indicator svg').count(),3);
       const firstStep=log.locator('.st-completed-steps li').first();
-      await firstStep.locator('summary').click();
       assert.deepEqual(await firstStep.locator('.scout-run-detail:visible').allTextContents(),['Checked the calculation']);
+      await firstStep.locator('summary').press('Enter');
+      assert.equal(await firstStep.locator('.scout-run-detail:visible').count(),0);
+      await firstStep.locator('summary').press('Enter');
+      assert.equal(await firstStep.locator('.scout-run-detail:visible').count(),1);
       await log.locator(':scope > summary').click();
       assert.doesNotMatch(await reply.innerText(),/View receipt|Review email|Nothing sent/);
       await shot('completed',reply);

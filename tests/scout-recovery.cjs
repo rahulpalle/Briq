@@ -163,11 +163,15 @@ async function main() {
     const reading=await nextModelCall();
     await inspect.fulfill({json:{readFiles:[file.id]}});
     const followup=await reading.promise;
-    await expectActivity('Reading Close checklist');
+    // The activity heading reports the count. The preview identifies the file.
+    await expectActivity('Viewing 1 file');
+    const preview='.st-preview[aria-label="Preview Close checklist"]';
+    await page.locator('#assistant-thread .st-live').locator(preview).waitFor();
     assert.match(JSON.parse(followup.request().postDataJSON().context).attachments[0].text,/Reconcile balances/);
     await finishActivity(followup,'The checklist says to reconcile balances.');
     const record=page.locator('#assistant-thread .assistant-assistant').last().locator('.st-list');
-    assert.equal(await record.getByText('Read Close checklist',{exact:true}).count(),1);
+    assert.equal(await record.getByText('Viewed 1 file',{exact:true}).count(),1);
+    assert.equal(await record.locator(preview).count(),1);
 
     await page.evaluate(()=>openAssistantThread(null));
     await page.locator('#assistant-file').setInputFiles({

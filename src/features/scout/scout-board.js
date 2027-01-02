@@ -96,7 +96,7 @@ async function runScoutBoard({scope,attached,prompt,request,id,grant}){
   if(!tables.length && /\b(import|apply|load|post|replace)\b.*\bactuals\b|\b(new|latest|monthly|attached) actuals\b/i.test(prompt))throw Error('Attach the monthly actuals table before running the update.');
   const table=tables[0];let matrix=table?.matrix;
   if(table?.file){
-    setAssistantProgress(request,'Reading '+table.file.name);
+    setAssistantProgress(request,'Reading '+table.file.name,{views:scoutAttachmentViews.viewRefs(request,[table])});
     const book=await chartWorkbook(table.file);
     matrix=book.read(book.names.includes('Actuals')?'Actuals':book.names[0]);
   }
@@ -104,7 +104,7 @@ async function runScoutBoard({scope,attached,prompt,request,id,grant}){
     const included=new Set(matrix.slice(1).map(row=>String(row[0]).trim().slice(0,3).toLowerCase()));
     if(included.size!==monthsNamed.length || monthsNamed.some(m=>!included.has(m.toLowerCase())))throw Error('The months in the attachment differ from the requested period.');
   }
-  setAssistantProgress(request,'Reading '+model.name);
+  setAssistantProgress(request,'Reading '+model.name,{views:scoutAttachmentViews.viewRefs(request,[{file:model}])});
   const before=await chartWorkbook(model),changes=boardActualUpdates(matrix,before.read('Actuals'));
   setAssistantProgress(request,'Preparing the board update');
   const staged=await boardSourceAfter(model,changes,before,request.signal);
