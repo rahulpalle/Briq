@@ -312,3 +312,19 @@ test('JSON-only requests return the value, preserving data and rejecting extra p
   const plan=planChecks('Return JSON only.');
   for(const bad of ['  ','{','x'.repeat(61000)])assert.equal((await verifyAnswer(bad,plan)).code,'json');
 });
+
+test('brief explanations recheck a recent one-way premise without copying history into instructions',()=>{
+  const prior=[{role:'user',content:'All apples in this basket are green. Must every green fruit be an apple?'},{role:'assistant',content:'No.'}];
+  const explain='Explain in one sentence.';
+  const hint=planChecks(explain,undefined,prior).hint;
+  assert.match(hint,/direction of the implication/);
+  assert.match(hint,/Make the exception explicit/);
+  assert.doesNotMatch(planChecks('Give a counterexample in one sentence.',undefined,prior).hint,/Skip introductions/);
+  assert.doesNotMatch(planChecks('Explain why.',undefined,prior).hint,/one-sentence counterexample/);
+  assert.doesNotMatch(hint,/apple|green/i);
+  for(const history of [[],prior.slice(0,1),[...prior,{role:'user',content:'Are we done?'},prior[1]],
+    [{role:'user',content:'If and only if the bell rings, class starts. Must it ring?'},prior[1]]]){
+    assert.doesNotMatch(planChecks(explain,undefined,history).hint,/direction of the implication/);
+  }
+  assert.doesNotMatch(planChecks('Explain photosynthesis.',undefined,prior).hint,/direction of the implication/);
+});

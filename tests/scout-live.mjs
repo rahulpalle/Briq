@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {EventEmitter,once} from 'node:events';
 import {Readable} from 'node:stream';
 import WebSocket from 'ws';
@@ -102,4 +104,81 @@ test('live worklet sends short ordered frames and exactly one end even after a m
   const before=events.length;
   control(false);feed(30,.18);feed(140,0);
   assert.equal(events.length,before);
+});
+
+test('stalled final speech releases the socket with no partial reply after the end marker',async t=>{
+  const server=createServer();
+  const committed=Promise.withResolvers();
+  let terminated=false;
+  attachTranscription(server,'fixture',()=>{
+    const next=new EventEmitter();
+    next.terminate=()=>{terminated=true;};
+    const emit=event=>next.emit('message',JSON.stringify(event));
+    next.send=raw=>{
+      const {type,session}=JSON.parse(raw);
+      if(type==='session.update')emit({type:'session.updated',session});
+      if(type==='input_audio_buffer.commit'){
+        emit({type:'input_audio_buffer.committed',item_id:'frozen'});
+        emit({type:'conversation.item.input_audio_transcription.delta',delta:'yes'});
+        committed.resolve();
+      }
+    };
+    setImmediate(()=>next.emit('open'));
+    return next;
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>server.close());
+  const host='127.0.0.1:'+server.address().port;
+  t.mock.timers.enable({apis:['setTimeout']});
+  const socket=new WebSocket('ws://'+host+'/api/scout-live',{origin:'http://'+host});
+  t.after(()=>socket.terminate());
+  const replies=[];
+  socket.on('message',raw=>replies.push(raw));
+  const closed=once(socket,'close');
+  await once(socket,'open');
+  t.mock.timers.tick(21000);
+  socket.send(Buffer.alloc(3200));
+  socket.send('end');
+  await committed.promise;
+  t.mock.timers.tick(19999);
+  assert.equal(terminated,false);
+  t.mock.timers.tick(1);
+  assert.equal(terminated,true);
+  t.mock.timers.reset();
+  assert.equal((await closed)[0],1011);
+  assert.deepEqual(replies,[]);
+});
+
+test('a lost final speech packet cannot block the next turn or submit a late approval',async t=>{
+  const src=readFileSync('src/features/scout/scout-voice.js','utf8').match(/  function streamTurn[\s\S]+?\n  }/)[0];
+  const sockets=[];
+  class Socket {
+    static OPEN=1;
+    readyState=1;
+    bufferedAmount=0;
+    closed=0;
+    constructor(){sockets.push(this);}
+    close(){this.closed++;}
+    send(){}
+  }
+  t.mock.timers.enable({apis:['setTimeout']});
+  const start=runInNewContext(src+'\nstreamTurn',{WebSocket:Socket,URL,location:{href:'https://example.org/'},setTimeout,clearTimeout});
+  const session=new AbortController();
+  const first=start(session.signal);
+  t.mock.timers.tick(26000);
+  first.write(new ArrayBuffer(3200));
+  first.write('end');
+  t.mock.timers.tick(24999);
+  assert.equal(sockets[0].closed,0);
+  const second=start(session.signal);
+  second.write(new ArrayBuffer(3200));
+  second.write('end');
+  sockets[1].onmessage({data:JSON.stringify({text:'What time is it?'})});
+  t.mock.timers.tick(1);
+  sockets[0].onmessage({data:JSON.stringify({text:'Yes'})});
+  assert.equal(await first.result,undefined);
+  assert.equal((await second.result).text,'What time is it?');
+  t.mock.timers.tick(135000);
+  assert.deepEqual(sockets.map(s=>s.closed),[1,1]);
 });

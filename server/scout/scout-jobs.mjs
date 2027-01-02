@@ -153,7 +153,9 @@ export function scoutJobs(){
         // Preserve cancellation and the original absolute job deadline.
         const transient=[429,502,504].includes(result?.status) ||
           (result?.status===503 && result.value?.retryable===true);
-        if(!attempt && (result?.value?.modelBusy||transient) && Date.now()-at<140000){
+        const rejected=result?.value?.retryable===false || result?.value?.verificationFailed ||
+          result?.value?.incomplete || result?.value?.rejectedTool;
+        if(!attempt && !rejected && (result?.value?.modelBusy||transient) && Date.now()-at<140000){
           metrics.retries++;
           if(transient){
             const delay=Number(result.value?.retryAfterMs);

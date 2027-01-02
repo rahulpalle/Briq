@@ -500,15 +500,24 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
          terse?(evidenceHint?evidenceHint+' ':'')+'Return only the requested result, no explanation or surrounding punctuation. Keep the requested capitalization, syntax and separators exactly. When the user names answer choices, use one of those choices verbatim. Apply corrections to the named inputs before recalculating. Use only supplied evidence for questions about a note or record.':
          (evidenceHint?evidenceHint+' ':'')+'Lead with a clear answer in the user’s language. Match their audience, length and tone. Address each requested part. Follow explicit output constraints first. Keep simple answers short. Use headings for distinct topics, numbered steps for procedures, bullets for short lists and tables for comparisons where useful. Prefer a middle dot (·) for label and value pairs. Separate evidence from assumptions. For code, keep the original function names and API, check syntax and give verification steps. For word problems, work in consistent units, distinguish available resources from protected ones and net changes from totals. Check signs, integer constraints and independent capacity limits before stating the result. Verify it by substitution. For a launch or strategy, identify the buyer, channel, experiment and success metric. For financial or health questions, do not invent current prices, personal recommendations or diagnoses. State key risks and what a professional should verify. '+focus);
       const question=req.meetingQuestion||prompt;
-      const plan=planChecks(question);
+      const plan=planChecks(question,undefined,previous);
       // A constrained reply doesn't need instructions for unrelated output
       // types. Retain the complete history, safety boundary, subject checks,
       // evidence hints and the same verification/retry path below.
       if(knownProfile&&!transcript&&!labels.length&&!choice&&!factOnly&&!worked&&!numeric&&!representation&&
          !terse&&!plan.spec&&!plan.expected&&!notes.length&&prompt.length<=600){
-        const specific=/\b(?:one (?:short )?(?:sentence|word)|(?:return|reply|give|output)(?: with)? only (?:the )?(?:name|owner|word|sentence|symbol|date|city|title|label|code|id)|only the (?:name|word|sentence|symbol|date|city|title|label|code|id)|(?:under|at most|within|fewer than) \d{1,2} words|(?:one|two|[12]) sentences? at most)\b/i.test(prompt);
+        const specific=/\b(?:(?:one|a single|1) (?:(?:short|brief|concise|simple) )?(?:sentence|word)|(?:return|reply|give|output)(?: with)? only (?:the )?(?:name|owner|word|sentence|symbol|date|city|title|label|code|id)|only the (?:name|word|sentence|symbol|date|city|title|label|code|id)|(?:under|at most|within|fewer than) \d{1,2} words|(?:one|two|[12]) sentences? at most|(?:at most|within|no more than) (?:one|two|[12]) sentences?|(?:just give|return only) the (?:updated|revised|edited) (?:request|sentence|draft|text))\b/i.test(prompt);
         const sensitive=/\b(?:legal|medical|health|drug|medication|treat\w*|diagnos\w*|prescri\w*|dos(?:e|age)|symptom\w*|investment|financial|security|safety|contract|emergency|tax|advice|recommend\w*|mortgage|publish|send|delete|share|password|payment|transfer)\b/i;
-        if((specific||plan.json||binary)&&!sensitive.test(prompt)&&!previous.some(m=>sensitive.test(m.content))){
+        // A word such as "send" inside a short piece of copy is data.
+        // Apply this exception only to explicit edits and their immediate
+        // revisions. Real send requests and other sensitive subjects retain
+        // the full instructions, even when the user asks for a short answer.
+        const draft=text=>/^(?:please )?(?:rewrite|rephrase|edit|polish|shorten|copyedit)\b[^.!?\n]{0,150}[.:]\s+\S/i.test(text);
+        const editing=draft(prompt)||previous.length>0&&draft(previous[0].content)&&
+          /^(?:please )?(?:rewrite|rephrase|edit|shorten|move it|make it|change|explain|what changed)\b/i.test(prompt);
+        const guardedText=(text,copy)=>sensitive.test(editing&&copy?text.replace(/\bsend\b/gi,''):text);
+        if((specific||plan.json||binary)&&!guardedText(prompt,draft(prompt))&&
+           !previous.some(m=>guardedText(m.content,m.role==='assistant'||draft(m.content)))){
           // Keep a stable prefix between the original and follow-ups for
           // token reuse. Each turn still has its own history and checks.
           const concise='You are Scout. No tools or workspace access. Never claim actions. Ask if facts are missing. Check prior answers. Follow the latest request, corrections, language and exact format. Be brief. No preamble. When explaining include the key reason.';
@@ -517,7 +526,8 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
           // never the previous message's evidence or other directives.
           const revise=previous.length&&!focus&&specific&&
             /^(?:please )?(?:make (?:it|that|this)|(?:rewrite|rephrase|revise|shorten|lengthen|translate) (?:it|that|this)|change (?:it|that|this) to)\b/i.test(prompt);
-          const writer=revise?specialists(previous.at(-2).content).find(s=>s.name==='Writer')?.goal:'';
+          const writerSource=editing?(draft(prompt)?prompt:previous[0].content):revise?previous.at(-2).content:'';
+          const writer=writerSource?specialists(writerSource).find(s=>s.name==='Writer')?.goal:'';
           // An explanation subject to additional reasoning checks needs
           // the full instruction about verifying earlier answers.
           const guarded=plan.reasoning.length&&!binary

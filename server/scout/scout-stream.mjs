@@ -47,10 +47,12 @@ export function attachTranscription(server,key,connect=(url,init)=>new WebSocket
       const buffer=[];
       const remote=connect(endpoint,{headers:{Authorization:'Bearer '+key},handshakeTimeout:10000,maxPayload:1024*1024});
       const timer=setTimeout(()=>finish(),130000);
+      let finalTimer;
       function finish(text){
         if(done)return;
         done=true;
         clearTimeout(timer);
+        clearTimeout(finalTimer);
         if(remote.readyState!==WebSocket.CLOSED)remote.terminate();
         if(client.readyState===WebSocket.OPEN){
           if(text)client.send(JSON.stringify({text}));
@@ -81,8 +83,12 @@ export function attachTranscription(server,key,connect=(url,init)=>new WebSocket
           total+=bytes.length;
           if(!bytes.length || bytes.length%4 || total>32000*110 || (!ready && total>320000))return finish();
           buffer.push(bytes);
-        }else if(bytes.toString()==='end' && total>=3200)ended=true;
-        else return finish();
+        }else if(bytes.toString()==='end' && total>=3200){
+          // The long deadline accommodates speech, not a stuck final
+          // transcript. A timeout must never submit a partial utterance.
+          ended=true;
+          finalTimer=setTimeout(()=>finish(),20000);
+        }else return finish();
         flush();
       });
       remote.on('open',()=>send({type:'session.update',session:{type:'transcription',

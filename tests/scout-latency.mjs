@@ -14,7 +14,7 @@ function fixture(provider=()=>Response.json({output:[text('Full response.')]})){
   const config={apiKey:'fixture',models:[model],queryModel:async(_,options)=>{
     const body=JSON.parse(options.body);
     calls.push(body);
-    return provider(body);
+    return provider(body,options.signal);
   }};
   const handler=createScoutHandler(config);
   const ask=(question,extra={},request={},response=new EventEmitter())=>handler({
@@ -277,5 +277,150 @@ test('only clients supporting grouped arithmetic can receive bounded read-only b
   }
   for(checks of [[check],Array(5).fill(check),[check,{...check,operation:'move_deal'}],[check,{...check,values:['no']}]]){
     assert.equal((await ask(question,options)).status,502);
+  }
+});
+
+test('isolated transformations and flat records preserve requested order and literal values',()=>{
+  for(let i=0;i<40;i++){
+    const qty=randomInt(-5000,5000);
+    const question='Return only JSON with keys city, stock and visible. Visible is true and stock is '+qty+' and city is Oslo.';
+    assert.equal(utilities.answerTurn(question),undefined,'case mismatch requires review');
+    assert.equal(utilities.answerTurn(question.replace('Visible','visible')),
+      '{"city": "Oslo", "stock": '+qty+', "visible": true}');
+  }
+  for(const [q,answer] of [
+    ['Convert this text to lowercase: Test BLOCK','test block'],
+    ['Uppercase: Four seasons','FOUR SEASONS'],
+    ['Count the words in this text:  quiet  summer night','3'],
+    ['Remove extra spaces: two    words','two words'],
+    ['Reverse this word: theta','ateht']
+  ])assert.equal(utilities.answerTurn(q),answer);
+  for(const q of ['Count the words in this text: part-time jobs','Uppercase: some text, then explain',
+    'Reverse this word: apples and oranges','Return only JSON with keys city and count. City is Oslo and count is 42.',
+    'Return only JSON with keys city and count. city is Lima and count is 03.',
+    'Return only JSON with keys city and city. city is Lima and city is Paris.',
+    'Return only JSON with keys zip and city. zip is 48123 and city is London.',
+    'Return only JSON with keys city and count. city is Lima and count is 3. Then add one.'])
+    assert.equal(utilities.answerTurn(q),undefined,q);
+});
+
+test('note retrieval checks corrections and refuses vague, stale or inconsistent ownership',()=>{
+  const q='From these notes, give only the owner of rollout: Ada Chen owns rollout. Lea leads QA. Jack owns intake.';
+  const update='Update: Ali now owns rollout. Who owns it now? Name only.';
+  const pair=(content,result)=>[{role:'user',content},{role:'assistant',content:result}];
+  const prior=pair(q,'Ada Chen'),history=[...prior,...pair(update,'Ali')];
+  assert.equal(utilities.answerTurn(q),'Ada Chen');
+  assert.equal(utilities.answerTurn(update,prior),'Ali');
+  assert.equal(utilities.answerTurn('Who still owns intake? Name only.',history),'Jack');
+  assert.equal(utilities.answerTurn('Who owns rollout? Only the name.',history),'Ali');
+  assert.equal(utilities.answerTurn('Who leads QA? Only the name.',history),'Lea');
+  for(const query of [q+' Sue owns rollout.',q+' Except Jack.',q.replace('Ada Chen','They'),
+      'Who owns QA? Name only.',update.replace('rollout','payments'),q+' Delete records.',
+      'Who owns intake? Name only. Explain.'])assert.equal(utilities.answerTurn(query,history),undefined,query);
+  assert.equal(utilities.answerTurn(update,pair(q,'Jack')),undefined);
+  assert.equal(utilities.answerTurn(update,[]),undefined);
+});
+
+test('permanent provider errors are distinguished from transient failures',async()=>{
+  for(const status of [400,401,402,403,404,413,422,408,502,503,504]){
+    const {ask}=fixture(()=>new Response('',{status}));
+    for(const webQuery of [undefined,'public question']){
+      const result=await ask('public question',{webQuery});
+      assert.equal(result.value.retryable===false,status<500&&status!==408,status+' '+webQuery);
+    }
+  }
+});
+
+test('room research retries once with the same public query, still requiring citations',async()=>{
+  const cited={...text('Read the report.')};
+  cited.content[0].annotations=[{type:'url_citation',url:'https://example.org/reports',title:'Report',start_index:0,end_index:15}];
+  for(const failure of ['timeout','busy','forbidden','uncited','cancel','repeated']){
+    const controller=new AbortController();
+    let count=0;
+    const {meeting,calls}=fixture(()=>{
+      count++;
+      if(failure==='cancel')controller.abort();
+      if(failure==='busy'||failure==='forbidden')return new Response('',{status:failure==='busy'?429:403});
+      if(count===1||failure==='repeated')throw new DOMException('Timed out','TimeoutError');
+      return Response.json({output:[failure==='uncited'?text('No attribution.'):cited]});
+    });
+    const pending=meeting.search('public question',controller.signal,undefined,'private context');
+    if(failure==='cancel')await assert.rejects(pending,{name:'AbortError'});
+    else {
+      const result=await pending;
+      if(failure==='timeout')assert.equal(result.citations[0].url,'https://example.org/reports');
+      else assert.equal(result,undefined,failure);
+    }
+    assert.equal(count,['busy','forbidden','cancel'].includes(failure)?1:2,failure);
+    for(const body of calls){
+      assert.equal(body.input,'public question');
+      assert.ok(!JSON.stringify(body).includes('private context'));
+    }
+    if(count===2)assert.deepEqual(calls.map(p=>p.max_tool_calls),[8,3]);
+  }
+});
+
+test('an idle streaming search can recover early but completed lookup events retain the full deadline',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  for(const progress of [false,true]){
+    const controller=new AbortController();
+    const output=[{type:'web_search_call',status:'completed',action:{type:'search',query:'official release schedule'}},
+      {type:'message',content:[{type:'output_text',text:'See report.',annotations:[
+        {type:'url_citation',url:'https://example.test/news',title:'News',start_index:0,end_index:10}]}]}];
+    let searches=0,firstSignal;
+    const {meeting}=fixture((body,signal)=>{
+      firstSignal??=signal;
+      if(++searches===2)return Response.json({output});
+      assert.equal(body.stream,true);
+      return new Response(new ReadableStream({
+        start(stream){
+          const send=event=>stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify(event)+'\n\n'));
+          if(progress)send({type:'response.output_item.done',item:output[0]});
+          firstSignal.addEventListener('abort',()=>stream.error(firstSignal.reason),{once:true});
+          setTimeout(()=>{
+            if(!firstSignal.aborted){
+              send({type:'response.completed',response:{output}});
+              stream.close();
+            }
+          },39000);
+        }
+      }),{headers:{'content-type':'text/event-stream'}});
+    });
+    const pending=meeting.search('release schedule',controller.signal,undefined,'private context',()=>{});
+    await new Promise(resolve=>setImmediate(resolve));
+    t.mock.timers.tick(34001);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(firstSignal.aborted,!progress);
+    t.mock.timers.tick(5000);
+    const answer=await pending;
+    assert.equal(answer.text,'See report.');
+    assert.equal(searches,progress?1:2);
+  }
+});
+
+test('supplied text and expressions omit workspace tools without changing effort or weakening context checks',async()=>{
+  const {ask,calls}=fixture();
+  const phrase='Rewrite the following sentence in active voice: The package was returned by Lee.';
+  const opts={suiteAgent:true,allowActions:true,batchCalculations:true,workspaceSearch:true};
+  for(const voiceCall of [true,false]){
+    for(const q of [phrase,'Differentiate 3x^2 + 5x','Reverse this word: Sunday']){
+      await ask(q,{...opts,voiceCall});
+      assert.deepEqual(calls.at(-1).tools.map(t=>t.name),['check_calculation','check_calculations']);
+      assert.equal(calls.at(-1).reasoning.effort,'xhigh');
+    }
+  }
+  for(const [q,extra] of [
+    [phrase,{context:'{"files":[{"name":"draft"}]}'}],
+    [phrase,{context:'{"page":{"text":"notes"}}'}],
+    [phrase,{context:'{"steps":[{"action":"read"}]}'}],
+    [phrase,{context:'{"savedInstructions":"Include footnotes."}'}],
+    [phrase,{messages:[{role:'user',content:'Background'},{role:'assistant',content:'OK'},{role:'user',content:phrase}]}],
+    [phrase,{images:['data:image/jpeg;base64,AA==']}],
+    ['Rewrite this sentence in active voice: Send my calendar to Ana.',{}],
+    ['Differentiate 3x^2 and create a document',{}],
+    ['Use my notes to calculate project costs.',{}],
+  ]){
+    await ask(q,{...opts,...extra});
+    assert.ok(calls.at(-1).tools.some(t=>t.name==='search_workspace'),q);
   }
 });

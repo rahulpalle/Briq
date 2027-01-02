@@ -204,19 +204,27 @@ export function sharedMeetingAnswer(handler,models,{apiKey,anthropicKey,geminiKe
 // attachments, workspace grants, custom prompt, or write permissions.
 async function runWebSearch(handler,model,query,signal,cookie,onSearchActivity){
   signal.throwIfAborted();
-  const response=new EventEmitter(),cancel=()=>response.emit('close');
-  signal.addEventListener('abort',cancel,{once:true});
-  try{
-    let answer;
-    const body={model,webQuery:query,sharedReply:true,context:'',messages:[{role:'user',content:query}]};
-    const headers={'content-type':'application/json'};
-    if(cookie)headers.cookie=cookie;
-    await handler({headers,method:'POST',body,sharedMeeting:true,onSearchActivity},response,'/api/assistant',(status,data)=>{
-      if(status===200&&data.text&&data.webCitations?.length)answer={text:data.text,citations:data.webCitations};
-    });
+  const headers={'content-type':'application/json'};
+  if(cookie)headers.cookie=cookie;
+  const started=performance.now();
+  for(let attempt=0;attempt<2;attempt++){
     signal.throwIfAborted();
-    return answer;
-  }finally{signal.removeEventListener('abort',cancel);}
+    const response=new EventEmitter(),cancel=()=>response.emit('close');
+    signal.addEventListener('abort',cancel,{once:true});
+    try{
+      let answer,retry=false;
+      const body={model,webQuery:query,sharedReply:true,context:'',messages:[{role:'user',content:query}]};
+      if(attempt)body.webRecovery=true;
+      await handler({headers,method:'POST',body,sharedMeeting:true,onSearchActivity},response,'/api/assistant',(status,data)=>{
+        if(status===200&&data.text&&data.webCitations?.length)answer={text:data.text,citations:data.webCitations};
+        retry=[408,502,503,504].includes(status)&&data?.retryable!==false&&!data?.verificationFailed&&!data?.incomplete&&!data?.modelBusy;
+      });
+      signal.throwIfAborted();
+      // A late failure should not launch a second paid request with
+      // virtually no time left before the chart discards its result.
+      if(!retry||performance.now()-started>35000)return answer;
+    }finally{signal.removeEventListener('abort',cancel);}
+  }
 }
 
 // Loopback only. The host explicitly authorizes searches in one current room.

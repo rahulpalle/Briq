@@ -330,10 +330,12 @@ window.installScoutVoice=function(launcher,showCallPage){
     const result=new Promise(done=>{resolve=done})
     const abort=()=>finish()
     const timer=setTimeout(abort,135000)
+    let finalTimer
     function finish(value){
       if(finished)return
       finished=true
       clearTimeout(timer)
+      clearTimeout(finalTimer)
       signal.removeEventListener('abort',abort)
       frames.length=0
       socket.close()
@@ -358,6 +360,9 @@ window.installScoutVoice=function(launcher,showCallPage){
       // connection grace period. Never drop only part of an instruction.
       if(frames.reduce((n,x)=>n+(x.byteLength||0),0)+(value.byteLength||0)>320000 ||
          socket.bufferedAmount>640000)return abort()
+      // Leave transport headroom beyond the server's 20s finalization
+      // window. A lost socket must not hold every subsequent turn.
+      if(value==='end'&&!finalTimer)finalTimer=setTimeout(abort,25000)
       frames.push(value)
       flush()
     }}

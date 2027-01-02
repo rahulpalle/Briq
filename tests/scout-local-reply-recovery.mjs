@@ -7,7 +7,7 @@ const source=readFileSync('src/features/scout/assistant.js','utf8').match(/async
 function setup(responses,controller){
   const sent=[];
   const ask=runInNewContext(source+'\nscoutReasonLocally',{
-    scoutEndpoint:x=>x,performance,SyntaxError,TypeError,fetch:async(url,init)=>{
+    scoutEndpoint:x=>x,performance,SyntaxError,TypeError,AbortSignal,fetch:async(url,init)=>{
       assert.equal(url,'reason');
       sent.push(init.body);
       if(controller)controller.abort();
@@ -34,4 +34,55 @@ test('never retry errors, cancellations or repeated blank responses indefinitely
   const {ask,sent}=setup([Response.json({})],controller);
   await assert.rejects(ask('Next?',controller.signal),{name:'AbortError'});
   assert.equal(sent.length,1);
+});
+
+test('a stalled local response shares the original deadline across both attempts',async()=>{
+  const expires=new AbortController(),signals=[];
+  const ask=runInNewContext(source+'\nscoutReasonLocally',{
+    performance,SyntaxError,TypeError,scoutEndpoint:s=>s,
+    AbortSignal:{any:signals=>AbortSignal.any(signals),timeout:ms=>{
+      assert.equal(ms,80000);
+      return expires.signal;
+    }},
+    fetch:async(url,{signal})=>{
+      signals.push(signal);
+      if(signals.length===1)return Response.json({});
+      return {ok:true,json:async()=>{
+        expires.abort(new DOMException('Timed out','TimeoutError'));
+        signal.throwIfAborted();
+      }};
+    }
+  });
+  await assert.rejects(ask('Hello',new AbortController().signal),{name:'TimeoutError'});
+  assert.equal(signals.length,2);
+  assert.equal(signals[0],signals[1]);
+});
+
+test('inline questions allow time for reasoning and preserve a stalled body timeout without a second submission',async()=>{
+  const inline=readFileSync('src/features/scout/assistant.js','utf8').match(/async function answerScoutInline[\s\S]+?\n}/)[0];
+  for(const effort of [undefined,'high','xhigh']){
+    const expires=new AbortController();
+    let sent=0;
+    const ask=runInNewContext(inline+'\nanswerScoutInline',{
+      pendingAssistantModels:null,$:()=>null,scoutPromptLimit:4000,scoutEndpoint:()=>'/api/assistant',
+      assistantRoute:()=>({model:'fixture',reasoningEffort:effort}),scoutUtilities:{answerTurn:()=>undefined},
+      AbortSignal:{timeout:ms=>{
+        assert.equal(ms,effort?95000:45000);
+        return expires.signal;
+      }},
+      fetch:async(url,{body,signal})=>{
+        sent++;
+        assert.equal(signal,expires.signal);
+        const payload=JSON.parse(body);
+        assert.equal(payload.allowActions,false);
+        assert.equal(payload.sharedReply,true);
+        return {ok:true,json:async()=>{
+          expires.abort(new DOMException('Timed out','TimeoutError'));
+          signal.throwIfAborted();
+        }};
+      }
+    });
+    await assert.rejects(ask('Explain the proposal.',{page:{label:'Plan',text:'Some text'}}),{name:'TimeoutError'});
+    assert.equal(sent,1);
+  }
 });

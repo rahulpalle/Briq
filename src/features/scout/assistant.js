@@ -1098,7 +1098,7 @@ async function scoutStreamResult(response,request,signal){
   try{
     for(;;){
       const {done,value}=await reader.read();
-      if(done)throw Error('The response stopped early. Please try again.');
+      if(done)throw Object.assign(Error('The response stopped early. Please try again.'),{status:502});
       signal.throwIfAborted();
       pending+=value;
       const lines=pending.split('\n');
@@ -1109,7 +1109,7 @@ async function scoutStreamResult(response,request,signal){
           if(event.status===502&&event.value?.rejectedTool)return event.value;
           if(event.status!==200){
             const error=Error(event.value?.error || 'The reply could not be completed.');
-            if(!event.value?.verificationFailed && !event.value?.incomplete)error.status=event.status;
+            if(!event.value?.verificationFailed && !event.value?.incomplete && event.value?.retryable!==false)error.status=event.status;
             throw error;
           }
           return event.value;
@@ -1398,6 +1398,10 @@ async function scoutReasonLocally(prompt,signal,history=[],request){
   const notes=request?scoutApplicableMemories(request.project,prompt,chatAgent(request.thread.id)?.id)
     .filter(item=>item.kind==='correction').slice(0,3).map(item=>item.text):[];
   const body=JSON.stringify({prompt,history,...(request?{liveActivity:true}:{}),...(notes.length?{corrections:notes}:{})});
+  // The local server has a 75s inference deadline. Bound a stalled
+  // transport as well, sharing one budget across both read-only attempts.
+  const deadline=AbortSignal.timeout(80000);
+  signal=signal?AbortSignal.any([signal,deadline]):deadline;
   const started=performance.now();
   for(let attempt=0;attempt<2;attempt++){
     signal?.throwIfAborted();
@@ -2348,7 +2352,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
             const problem=await response.clone().json().catch(()=>null);
             // The server has already checked and tried to correct the answer.
             // Replaying the same request can repeat both inference passes.
-            if(problem?.rejectedTool || problem?.incomplete || problem?.verificationFailed){
+            if(problem?.rejectedTool || problem?.incomplete || problem?.verificationFailed || problem?.retryable===false){
               await response.body?.cancel();
               result=problem;
               break;
@@ -2399,6 +2403,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         delete result.runUsage;
       }
       if(response.status===502 && result.rejectedTool && !selection && !webQuery)return result;
+      if(!response.ok && result?.retryable===false)throw Error(result.error || 'The provider rejected this request.');
       if(!response.ok)throw Object.assign(Error(result.error || 'The model request failed.'),{status:response.status});
       if(digest || briefing){
         if(typeof result.text!=='string' || !result.text.trim())throw Error('Scout could not prepare the email summary. Please retry.');
@@ -5243,11 +5248,17 @@ async function answerScoutInline(question,audience) {
       model,reasoningEffort,sharedReply:true,suiteAgent:false,allowActions:false,allowRead:false,allowFileEdit:false,
       messages:history,context:JSON.stringify(context),connectedApps:[]
     };
+    // Match main chat's 5s transport margin over the provider deadline.
+    // This is a single shared reply. Never replay it as a private request.
+    const deadline=AbortSignal.timeout(reasoningEffort?95000:45000);
     const response=await fetch(scoutEndpoint(),{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),
-      signal:AbortSignal.timeout(45000)
+      signal:deadline
     });
-    const result=await response.json().catch(()=>({}));
+    const result=await response.json().catch(()=>{
+      deadline.throwIfAborted();
+      return {};
+    });
     if(!response.ok)throw Error(result.error || 'Scout couldn’t answer. Try again.');
     text=String(result.text || result.reply || result.message || '').trim();
     if(!text)throw Error('Scout couldn’t answer. Try again.');

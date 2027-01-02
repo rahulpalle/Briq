@@ -3008,6 +3008,104 @@ const scoutUtilities=(()=>{
     return continueCalculation(prompt,state)?.value;
   }
 
+  // Reuse the isolated literal-operation grammar. Do not interpret a
+  // second instruction, a title-casing convention or an ambiguous count.
+  function literalResult(prompt){
+    if(!literalTransform(prompt))return;
+    const [operation,text]=prompt.trim().split(/\s*:\s*/);
+    if(!/^[a-z]+(?: +[a-z]+)*$/i.test(text)||/\b(?:then|also|except|instead|excluding|including|only|ignore|without|preserve)\b/i.test(text))return;
+    if(/upper ?case$/i.test(operation))return text.toUpperCase();
+    if(/lower ?case$/i.test(operation))return text.toLowerCase();
+    if(/remove extra spaces$/i.test(operation))return text.replace(/ +/g,' ');
+    if(/count the words/i.test(operation))return String(text.split(/ +/).length);
+    if(!text.includes(' ')){
+      if(/count the characters/i.test(operation))return String(text.length);
+      if(/reverse /i.test(operation))return [...text].reverse().join('');
+    }
+  }
+
+  // Only project explicitly supplied, unambiguous flat records. Match every
+  // field and every clause. A missing type, extra instruction or conflicting
+  // value belongs to the ordinary model and its verification path.
+  function recordJson(prompt){
+    if(prompt.length>1200)return;
+    const request=prompt.trim().match(/^(?:please )?(?:return|give|output) (?:only json|json only) with (?:the )?keys ([\w ,]+)[.:]\s+(.+?)\.?$/i);
+    if(!request)return;
+    const keys=request[1].split(/, (?:and )?| and /i);
+    if(keys.length<2||keys.length>12||new Set(keys).size!==keys.length||
+       keys.some(k=>!/^[a-zA-Z]\w{0,39}$/.test(k)||/^(?:and|or|is|the)$/i.test(k)))return;
+    const fields=request[2].split(/, (?:and )?| and |\. /i);
+    if(fields.length!==keys.length)return;
+    const record=new Map();
+    for(const part of fields){
+      const field=part.match(/^(?:[Tt]he )?(\w+) (?:is|=) ("[^"\\\r\n]*"|[A-Z][a-z]+|-?(?:0|[1-9]\d{0,13})|true|false|null)$/);
+      if(!field||!keys.includes(field[1])||record.has(field[1]))return;
+      const [,key,value]=field;
+      if(/^(?:True|False|Null|None|Unknown|Missing|Undefined|Nan|Infinity)$/.test(value))return;
+      if(/^-?\d/.test(value)&&/(?:id|phone|code|zip|account|serial|date|year)$/i.test(key))return;
+      if(/^[A-Z]/.test(value)&&!/^(?:city|name|country|color|state|title|owner|brand|team|language|status)$/i.test(key))return;
+      record.set(key,/^[A-Z]/.test(value)?JSON.stringify(value):value);
+    }
+    const json='{'+keys.map(key=>JSON.stringify(key)+': '+record.get(key)).join(', ')+'}';
+    try{JSON.parse(json);return json;}catch{return;}
+  }
+
+  // Parse a closed list of assignments, never the ambient transcript.
+  // Replay corrections only if every prior question and answer still agrees
+  // with this same record. Never use the assistant as a source of facts.
+  function noteLookup(prompt,history){
+    if(prompt.length>400||!/\b(?:owner|owns|leads|lead)\b/i.test(prompt))return;
+    const assignments=new Map();
+    const topic=s=>s.toLowerCase();
+    const initial=/^from (?:these|the following) notes[,:] (?:return|give) only the (owner|lead) of ([\w -]+)[.:]\s+([\s\S]+)$/i;
+    const read=/^who (?:still )?(owns|leads) ([\w -]+)\? (?:only the name|name only)\.?$/i;
+    const correction=/^(?:Correction|Update): (.+)\. Who (owns|leads) (it|[\w -]+) now\? (?:Only the name|Name only)\.?$/i;
+    const isOwner=verb=>/^own/i.test(verb);
+    function assign(clause,update=false){
+      const m=clause.match(/^([\p{Lu}][\p{L}'’-]*(?: [\p{Lu}][\p{L}'’-]*)?) (now )?(owns|leads) ([\w-]+(?: [\w-]+){0,3})$/u);
+      if(!m||/^(?:We|He|She|They|Nobody|Someone|Who|I|It|Everyone|No|The|You|TBD|None|Unknown|Maybe|Only|New|Old|Former)\b/.test(m[1])||
+         /\b(?:and|or|not|unless|except|if|until|temporarily|maybe|for|with|it|this|that)\b/i.test(m[4]))return;
+      const key=topic(m[4]);
+      if(!key||assignments.has(key)!==update||(!update&&m[2])||
+          (update&&isOwner(m[3])!==isOwner(assignments.get(key).verb)))return;
+      assignments.set(key,{name:m[1],verb:m[3]});
+      return key;
+    }
+    function lookup(text){
+      const start=text.match(initial);
+      if(start){
+        if(assignments.size)return;
+        for(const clause of start[3].replace(/[.;]$/,'').split(/(?:[.;]\s+|\n+)/)){
+          if(!assign(clause))return;
+        }
+        const row=assignments.get(topic(start[2]));
+        if(row&&isOwner(start[1])===isOwner(row.verb))return row.name;
+        return;
+      }
+      const change=text.match(correction);
+      if(change){
+        const key=assign(change[1],true);
+        if(!key||change[3].toLowerCase()!=='it'&&key!==topic(change[3]))return;
+        const row=assignments.get(key);
+        if(isOwner(change[2])===isOwner(row.verb))return row.name;
+        return;
+      }
+      const q=text.match(read);
+      if(!q)return;
+      const row=assignments.get(topic(q[2]));
+      if(row&&isOwner(q[1])===isOwner(row.verb))return row.name;
+    }
+    const text=prompt.trim();
+    if(initial.test(text))return lookup(text);
+    if(!history?.length||history.length%2||(!read.test(text)&&!correction.test(text)))return;
+    for(let i=0;i<history.length;i+=2){
+      const q=history[i],a=history[i+1];
+      if(q?.role!=='user'||a?.role!=='assistant'||typeof q.content!=='string'||q.content.length>400||
+         typeof a.content!=='string'||lookup(q.content.trim())!==a.content.trim())return;
+    }
+    return lookup(text);
+  }
+
   // A literal edit of a flat JSON reply can preserve every unrelated byte.
   // Reject duplicate keys, ambiguous numbers, nesting and additional work.
   function editJsonInteger(prompt,previous){
@@ -3033,7 +3131,7 @@ const scoutUtilities=(()=>{
   // Callers supply only a continuous, permitted conversation. Never read
   // application state or infer an action from a calculation.
   function answerTurn(prompt,history=[]){
-    const direct=answer(prompt);
+    const direct=answer(prompt)??literalResult(prompt)??recordJson(prompt)??noteLookup(prompt,history);
     if(direct!==undefined)return direct;
     const question=history.at(-2),reply=history.at(-1);
     if(question?.role==='user' && reply?.role==='assistant')

@@ -389,3 +389,21 @@ test('the 9B profile validates a single token and leaves ordinary requests uncon
     assert.equal(body.text,'A full explanation.');
   }
 });
+
+test('constrained edits reuse a stable writer instruction and retain changes and safety context',async()=>{
+  const question='Rewrite this as a polite request in under 14 words. Send our 8 reports before noon.';
+  const answer='Could you please send our 8 reports before noon?';
+  const history=[{role:'user',content:question},{role:'assistant',content:answer}];
+  for(const profile of ['qwen35-9b-q6','qwen36-27b-q3']){
+    const first=await classify(question,answer,[],profile);
+    const second=await classify('Make it formal. Only the sentence.',answer,history,profile);
+    assert.equal(first.sent.messages[0].content,second.sent.messages[0].content);
+    assert.match(first.sent.messages[0].content,/Preserve names, figures/);
+    assert.deepEqual(second.sent.messages.slice(1,-1),history);
+    for(const prompt of ['Send it now. Only the sentence.','Explain this prescription in a single sentence.',
+      'Rewrite this as a formal request in under 10 words. Send the payment.']){
+      const other=await classify(prompt,'Please clarify.',history,profile);
+      assert.match(other.sent.messages[0].content,/financial or health/);
+    }
+  }
+});

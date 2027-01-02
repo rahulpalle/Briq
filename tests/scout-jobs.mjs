@@ -226,3 +226,17 @@ for(const origin of ['text','voice']){
     assert.equal((await invoke('A','cancel-job',{id})).status,409);
   });
 }
+
+test('background workers stop on permanent errors, truncated replies and failed verification',async()=>{
+  for(const problem of [{retryable:false},{verificationFailed:true},{incomplete:true},{rejectedTool:true}]){
+    let calls=0;
+    const {invoke,finish}=runner(async(req,res,path,reply)=>{
+      calls++;
+      return reply(502,{...problem,error:'Held for review.'});
+    });
+    const {id}=await invoke('A','jobs',task);
+    await finish();
+    assert.equal(calls,1);
+    assert.equal((await invoke('A','job',null,id)).state,'failed');
+  }
+});

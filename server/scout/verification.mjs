@@ -181,7 +181,7 @@ export function exactCalculation(prompt,plan){
   if(decimal.test(value))return value;
 }
 
-export function planChecks(prompt,context){
+export function planChecks(prompt,context,history=[]){
   const expected=resultOf(utilities.concise(prompt));
   const quantity=utilities.exactRequest(prompt)??quantityCheck(prompt);
   // Only enforce machine-readable output for a direct instruction.
@@ -198,6 +198,20 @@ export function planChecks(prompt,context){
   const sources=normalizeSources(context);
   const report=sources.length>1?evidenceReport(sources):undefined;
   const reasoning=[];
+  // A bare request for an explanation can omit the actual premise. Use
+  // only the immediately preceding exchange and never quote it as a rule.
+  if(/^(?:please )?(?:why(?: is that)?|explain(?: (?:why|that|your answer))?)(?: (?:briefly|in (?:at most )?(?:a single|one|1|two|2) (?:short )?sentences?))?[.?!]?$/i.test(prompt.trim())){
+    const prior=history.at(-2),reply=history.at(-1);
+    if(prior?.role==='user'&&reply?.role==='assistant'&&/^(yes|no)[.!]?$/i.test(reply.content.trim())&&
+       /^(?:all|every|each|if)\b/i.test(prior.content.trim())&&
+       /\b(?:necessarily|must|imply|follow|conclude)\b/i.test(prior.content)&&
+       !/\b(?:iff|if and only if)\b/i.test(prior.content)){
+      reasoning.push('Recheck the direction of the implication. If the conclusion does not follow, give one concrete counterexample allowed by the premise. Otherwise state the decisive link. Avoid restating the conclusion.');
+      if(/\b(?:one|a single|1) (?:short )?sentence\b/i.test(prompt)){
+        reasoning.push('For a one-sentence counterexample, give just the example directly. Make the exception explicit. Skip introductions and do not repeat the rule.');
+      }
+    }
+  }
   if(/\bcounter[- ]?example\b/i.test(prompt)){
     reasoning.push('Give a concrete situation satisfying ALL premises while making the exact proposed conclusion false. To disprove existence show zero qualifying cases, not just one exception. To disprove universality one exception suffices.');
   }

@@ -135,10 +135,10 @@ async function main(){
     await control.click();
     await answer.waitFor();
     assert.match(await answer.innerText(),/Cloud droplets grow/);
-    // Exercise both failure shapes without waiting for a real provider
+    // Exercise transport failures without waiting for a real provider
     // watchdog or changing any other timer. The next attempt must have a
     // distinct, live signal, and must not receive the workspace.
-    for(const failure of ['client-deadline','stream-timeout']){
+    for(const failure of ['client-deadline','stream-timeout','stream-disconnect']){
       await page.evaluate(mode=>{
         openAssistantThread(null);
         const original=window.fetch,delay=window.setTimeout;
@@ -162,7 +162,8 @@ async function main(){
           if(mode==='client-deadline')return new Promise((_,reject)=>{
             opts.signal.addEventListener('abort',()=>reject(opts.signal.reason),{once:true});
           });
-          return Promise.resolve(new Response('{"activity":{"kind":"search","query":"launch dates"}}\n{"status":504,"value":{"error":"Timed out"}}\n',
+          const ending=mode==='stream-disconnect'?'':'{"status":504,"value":{"error":"Timed out"}}\n';
+          return Promise.resolve(new Response('{"activity":{"kind":"search","query":"launch dates"}}\n'+ending,
             {headers:{'content-type':'application/x-ndjson'}}));
         };
       },failure);
