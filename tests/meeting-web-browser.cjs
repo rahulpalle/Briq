@@ -62,6 +62,7 @@ module.exports=()=>{
         const tracker=card(p).locator('.st-live');
         await tracker.locator('summary').getByText('Searching the web',{exact:true}).waitFor();
         await tracker.locator('summary').click();
+        await tracker.locator('.st-topic').click();
         await tracker.locator('.st-list .st-query').waitFor();
         assert.match(await tracker.innerText(),/wind capacity by region/i);
         assert.doesNotMatch(await tracker.innerText(),/Confidential|Fjord|Host|Maya|sample-shared-key/);
@@ -87,7 +88,8 @@ module.exports=()=>{
     await both('.rv-graph[data-style="bar"] button',3);
     for(const [p,theme] of [[h,'light'],[g,'dark']]){
       const result=card(p).locator('.scout-worklog details');
-      await result.locator('summary').filter({hasText:'1 source'}).waitFor();
+      await result.locator('summary').filter({hasText:'Worked for'}).waitFor();
+      assert.equal(await result.locator('summary .st-count').count(),0);
       assert.equal(await result.getAttribute('open'),null);
       await result.locator('summary').click();
       assert.equal(await result.locator('.st-source').first().getAttribute('href'),'https://example.org/fixture');

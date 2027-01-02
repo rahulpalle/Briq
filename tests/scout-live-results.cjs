@@ -26,6 +26,8 @@ test(async({page,call,type,pane,wait,shot})=>{
   const receipt=()=>call.locator('.voice-receipt').waitFor();
   const checkSources=async name=>{
     const link=output(name).locator('.voice-sources a');
+    const drawer=output(name).locator('.scout-pane-evidence');
+    if(await drawer.getAttribute('open')===null)await drawer.locator('summary').click();
     await link.first().waitFor();
     assert.equal(await link.count(),1);
     assert.equal(await link.getAttribute('href'),'https://example.test/research');
@@ -81,7 +83,8 @@ test(async({page,call,type,pane,wait,shot})=>{
   await type('Add Tasks');
   await pane('Tasks').locator('.drive-task-controls').waitFor();
   await type('Search the web for launch news');
-  await call.locator('.voice-content .voice-sources a').first().waitFor();
+  await call.locator('.scout-worklog .st-source').first().waitFor({state:'attached'});
+  assert.equal(await call.locator('.voice-content .voice-sources a').count(),0);
   await wait();
   assert.deepEqual(await frames(),['Watchlist','Charts','Dashboard','Tasks']);
   await type('Replace Tasks with Web');
@@ -101,7 +104,8 @@ test(async({page,call,type,pane,wait,shot})=>{
   assert.deepEqual(await frames(),[]);
   console.log('PASS full grid retained, deferred web preview restored, unsourced quotes rejected');
   await type('Search the web for launch news, chat only');
-  await call.locator('.voice-content .voice-sources a').first().waitFor();
+  await call.locator('.scout-worklog .st-source').first().waitFor({state:'attached'});
+  assert.equal(await call.locator('.voice-content .voice-sources a').count(),0);
   await wait();
   assert.deepEqual(await frames(),[]);
   console.log('PASS read-only interactive checklist, no files written, chat-only respected');

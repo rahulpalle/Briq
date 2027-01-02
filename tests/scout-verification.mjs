@@ -291,3 +291,22 @@ test('local inference keeps user notes out of meeting requests even when submitt
   assert(!JSON.stringify(await run(prompt,[note])).includes(note));
   assert(!JSON.stringify(await run(undefined,[note,{},note])).includes(note));
 });
+
+test('JSON-only requests return the value, preserving data and rejecting extra prose',async()=>{
+  const raw='{"sample":"**keep** x^2","rows":[1,2]}';
+  for(const [i,prompt] of ['Please reply with JSON only.', 'Only return valid JSON.', 'Give two rows. Return this as JSON only.', 'Respond with only valid JSON.'].entries()){
+    assert.equal(planChecks(prompt).json,true,prompt);
+    const {calls,send}=fixture(['~~~json\n'+raw+'\n~~~']);
+    const answer=await send(prompt,i%2===1);
+    assert.equal(answer.value.text,raw,prompt);
+    assert.equal(calls.length,1);
+  }
+  for(const prompt of ['Explain what JSON only means.','Never return JSON only.','Show JSON and explain it.','What is JSON?']){
+    assert.equal(planChecks(prompt).json,false,prompt);
+  }
+  const {calls,send}=fixture(['Here you go\n'+raw,raw]);
+  assert.equal((await send('Please return only JSON.')).value.text,raw);
+  assert.equal(calls.length,2);
+  const plan=planChecks('Return JSON only.');
+  for(const bad of ['  ','{','x'.repeat(61000)])assert.equal((await verifyAnswer(bad,plan)).code,'json');
+});

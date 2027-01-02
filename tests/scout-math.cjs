@@ -73,3 +73,23 @@ test('composer converts supported notation and protects literal source',()=>{
   for(const raw of ['code: \x60x^2\x60','\x60\x60\x60js\nx^2\n\x60\x60\x60','https://example.org/x^2','\\(x^2','\\(\\unknown{x}\\)','Write LaTeX \\(x^2\\)','Costs $2 and $3','2027/1/1','const x = a^2;'])
     assert.equal(math.compose(raw),raw);
 });
+
+test('read-aloud keeps exponent operators between numbers and removes real emphasis',()=>{
+  assert.equal(math.speech('Evaluate 2**3**4. Check **both** powers.'),'Evaluate 2**3**4. Check both powers.');
+});
+
+test('literal code never hides later streaming text or changes the composer payload',()=>{
+  for(const sample of ['Use \x60\\[\x60 then continue.', 'Write \x60\x60 x^2 + \x60a\x60 \x60\x60 as given.',
+    '~~~tex\n\\[x^2\n~~~\nNext paragraph.', 'Use https://example.org/$$ then continue.']){
+    assert.equal(math.preview(sample),sample);
+    assert.equal(math.compose(sample),sample);
+    assert.deepEqual(math.formulas(sample),[]);
+    assert.equal(math.preview(sample+' and \\[x='),sample+' and …');
+  }
+  for(const data of ['{"x":"x^2"}','[\n {"x":"x^2"}\n]','{"x":"x^2'])
+    assert.equal(math.compose('Return JSON only:\n'+data),'Return JSON only:\n'+data);
+  for(const paste of ['Return this CSV:\nname,title\nexample,x^2','Review:\nconst x = a^2;\nconsole.log(x^2);'])
+    assert.equal(math.compose(paste),paste);
+  assert.equal(math.compose('let \\(x^2\\) represent area'),'let x² represent area');
+  assert.equal(math.formulas('y = x^2.5')[0].tex,'y = x^{2.5}');
+});

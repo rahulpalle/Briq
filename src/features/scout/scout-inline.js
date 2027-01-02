@@ -80,12 +80,30 @@ const scoutInline=(()=>{
     return format==='watchlist'?'table':isData(format)?format:format?'answer':intent(prompt);
   }
 
+  // Some saved answers include their own trailing Markdown source list.
+  // Fold it only if every entry is already reachable from the work history.
+  function foldSourceList(text,sources){
+    const heading=/\n[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*)?sources:?(?:\*\*)?:?[ \t]*\r?\n/gi;
+    const last=[...text.matchAll(heading)].at(-1);
+    if(!last||!text.slice(0,last.index).trim())return text;
+    const pages=new Set(sources.map(item=>item.url.split('#')[0]));
+    const rows=text.slice(last.index+last[0].length).trim().split(/\r?\n/);
+    for(const row of rows){
+      if(!row.trim())continue;
+      const link=row.trim().match(/^(?:(?:[-*+•]|\d+[.)])\s+)?\[[^\]\n]+\]\((https?:\/\/[^\s]+)\)$/);
+      if(!link)return text;
+      const [item]=scoutTimeline.sources([{url:link[1]}]);
+      if(!item||!pages.has(item.url.split('#')[0]))return text;
+    }
+    return text.slice(0,last.index).trimEnd();
+  }
+
   // Provider offsets refer to the original answer. Remove only annotated
   // markers so they cannot turn a numeric value into a link or break a plot.
-  function callText(reply){
+  function callText(reply,{tray,keepLinks=false,showNamed=false,keepList=false}={}){
     const body=reply.text || '';
     const refs=Array.isArray(reply.webCitations)?reply.webCitations:[];
-    if(!refs.length)return body;
+    if(!refs.length&&!tray?.length)return body;
     let start=0,text='';
     for(const cite of refs){
       if(!Number.isInteger(cite?.before) || !Number.isInteger(cite.after) ||
@@ -93,6 +111,8 @@ const scoutInline=(()=>{
       // A stale span from a revised answer must never delete a fact.
       const marker=body.slice(cite.before,cite.after).trim();
       if(!/^(?:\(?\[[^\]\n]+\]\(https?:\/\/[^\s]+\)\)?|cite[^]+|\[\d+\])$/.test(marker))continue;
+      if(keepLinks&&marker.includes(']('))continue;
+      if(showNamed&&/^\[[^\d\]][^\]]*\]\(https?:\/\//.test(marker))continue;
       const between=body.slice(start,cite.before);
       if(!start || !/^[ \t]*[·•][ \t]*$/.test(between))text+=between;
       start=cite.after;
@@ -102,22 +122,164 @@ const scoutInline=(()=>{
     // Some providers also write a Markdown bibliography after each
     // paragraph. Fold only links already available under Sources. Leave
     // requested links, code, table cells and literal [numbers] alone.
-    if(!text.includes('](') || !/[·•]/.test(text) || /^\s*(?:\x60{3}|~~~)/m.test(text))return text;
-    const pages=new Set(scoutTimeline.sources(refs).map(item=>item.url.split('#')[0]));
+    if(keepLinks || !text.includes('](') || /^\s*(?:\x60{3}|~~~)/m.test(text))return text;
+    const sources=tray || scoutTimeline.sources(refs);
+    if(!keepList && reply.inlineKind!=='draft')text=foldSourceList(text,sources);
+    if(!/[·•]/.test(text))return text;
     return text.replace(/([.!?])([ \t]+\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)(?:[ \t]*[·•][ \t]*\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))+)[ \t]*$/gm,
-      (all,stop,links)=>{
-        for(const [,href] of links.matchAll(/\]\((https?:\/\/[^\s)]+)\)/g)){
-          let url;
-          try{url=new URL(href);}catch{return all;}
-          if(!pages.has(url.href.split('#')[0]))return all;
+      (all,stop,links,index)=>{
+        const before=text.slice(text.lastIndexOf('\n',index)+1,index);
+        if(/[|\x60]|^\s*>/.test(before))return all;
+        // In chat, also make unannotated bibliography links available in
+        // the disclosure. Other surfaces may only fold existing references.
+        const extra=Array.from(links.matchAll(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g),
+          ([,title,url])=>({title,url}));
+        const visible=tray?scoutTimeline.sources([...sources,...extra]):sources;
+        const pages=new Set(visible.map(item=>item.url.split('#')[0]));
+        for(const {url} of extra){
+          try{if(!pages.has(new URL(url).href.split('#')[0]))return all;}
+          catch{return all;}
         }
+        if(tray)tray.splice(0,tray.length,...visible);
         return stop;
       });
   }
+  const publishers=new Map([
+    ['finance.yahoo.com','Yahoo Finance'],['google.com','Google'],['sec.gov','SEC'],
+    ['investor.nvidia.com','NVIDIA'],['nasdaq.com','Nasdaq'],['nyse.com','NYSE'],
+    ['invesco.com','Invesco'],['ishares.com','iShares'],['ssga.com','State Street'],
+    ['morningstar.com','Morningstar'],['stockanalysis.com','Stock Analysis'],
+    ['microsoft.com','Microsoft'],['dropbox.com','Dropbox']
+  ]);
+  function citationPill(group){
+    const main=group[0],name=publishers.get(main.domain)||main.domain;
+    const pill=element(group.length===1?'a':'button','','scout-citation');
+    const logo=scoutTimeline.mark(main.domain);
+    if(!logo.classList.contains('st-initial'))pill.append(logo);
+    pill.append(element('span',name));
+    if(group.length===1){
+      pill.href=main.url;
+      pill.rel='noopener noreferrer';
+      pill.target='_blank';
+      pill.title=main.title+' · '+main.domain;
+    }else{
+      pill.type='button';
+      pill.append(element('span','+'+(group.length-1),'scout-citation-count'));
+      pill.setAttribute('aria-label',name+' and '+(group.length-1)+' more '+(group.length===2?'source':'sources'));
+      bindWorksheetMenu(pill,()=>group.map(item=>({
+        label:item.title===item.domain?item.domain:item.title.replace(/ quote$/i,'')+' · '+item.domain,
+        action:()=>window.open(item.url,'_blank','noopener,noreferrer')
+      })),true,'Sources for this statement',true);
+    }
+    return pill;
+  }
+
+  // Keep navigational links intact. A badge belongs only to the cited URL
+  // in this row, even when two rows have the same publisher.
+  function badgeLink(link,pages){
+    const source=pages.get(link.href.split('#')[0]);
+    if(!source)return false;
+    link.classList.add('scout-cited-link');
+    link.after(citationPill([{...source,url:link.href}]));
+    return true;
+  }
+
+  // Provider annotations without a position often default to the end of the
+  // response. Never use that as a reason to append a bibliography. Require
+  // a unique, unchanged claim and a verified URL before adding a badge.
+  function pinnedClaims(root,raw,refs,pages){
+    if(!pages.size||!raw||!Array.isArray(refs)||!refs.length)return;
+    const blocks=root.matches('p')?[root]:root.querySelectorAll('p,li');
+    const matches=new Map(),groups=new Map();
+    for(const block of blocks){
+      if(block.closest('pre,code,blockquote,table,.scout-snippet')||
+        block.querySelector('a,code,button,ol,ul,.scout-math'))continue;
+      // A plain Scout reply can contain multiple paragraphs in one <p>.
+      // Remember line ends without rewriting Markdown or splitting links.
+      let line='';
+      function record(node,offset){
+        const key=line.trim();
+        if(key)matches.set(key,matches.has(key)?null:{node,offset});
+        line='';
+      }
+      for(const node of block.childNodes){
+        if(node.nodeType!==Node.TEXT_NODE){line+=node.textContent;continue;}
+        let start=0;
+        for(const match of node.data.matchAll(/\r?\n/g)){
+          line+=node.data.slice(start,match.index);
+          record(node,match.index);
+          start=match.index+match[0].length;
+        }
+        line+=node.data.slice(start);
+      }
+      record(block);
+    }
+    for(const ref of refs){
+      if(!Number.isInteger(ref?.after)||ref.after<1||ref.after>raw.length)continue;
+      let end=ref.after;
+      if(Number.isInteger(ref.before)){
+        if(ref.before<0||ref.before>=end||!/^(?:\[\d+\]|cite[^]+)$/.test(raw.slice(ref.before,end).trim()))continue;
+        end=ref.before;
+      }else if(end===raw.length)continue;
+      const key=raw.slice(raw.lastIndexOf('\n',end-1)+1,end).trim()
+        .replace(/^(?:[-*+•]|\d+[.)])\s+/,'').replace(/\*\*/g,'')
+        .replace(/(?:\s*(?:\[\d+\]|cite[^]+))+$/,'');
+      const block=matches.get(key);
+      if(!block)continue;
+      const [cite]=scoutTimeline.sources([ref]);
+      const source=cite&&pages.get(cite.url.split('#')[0]);
+      if(!source)continue;
+      if(!groups.has(block))groups.set(block,new Set());
+      groups.get(block).add(source);
+    }
+    // Work backwards so splitting a text node leaves earlier offsets valid.
+    const pins=[...groups].sort(([a],[b])=>(b.offset??0)-(a.offset??0));
+    for(const [{node,offset},group] of pins){
+      const pill=citationPill([...group]);
+      if(offset===undefined)node.append(pill);
+      else node.splitText(offset).before(pill);
+    }
+  }
+
+  // Use the destination, never model-supplied link text, for the publisher.
+  // Only a cluster of links beside one claim contributes to its +N count.
+  function citationPills(root,citations,raw,refs){
+    const pages=new Map(citations.map(item=>[item.url.split('#')[0],item]));
+    pinnedClaims(root,raw,refs,pages);
+    for(const first of root.querySelectorAll('p > a[href]:not(.scout-citation),li > a[href]:not(.scout-citation)')){
+      if(!root.contains(first)||first.closest('blockquote,pre,code,table,.scout-snippet'))continue;
+      const prior=first.previousSibling?.textContent || '';
+      if(first.parentElement.matches('li')&&/[·•]\s*$/.test(prior)&&!first.nextElementSibling&&!first.nextSibling?.textContent.trim()){
+        badgeLink(first,pages);
+        continue;
+      }
+      if(!/[.!?。！？][ \t]*$/.test(prior))continue;
+      const links=[first];
+      let next=first.nextSibling;
+      while(next?.nodeType===Node.TEXT_NODE && /^[ \t]*$/.test(next.data) && next.nextSibling?.matches?.('a[href]')){
+        links.push(next.nextSibling);
+        next=next.nextSibling.nextSibling;
+      }
+      if(next && (next.nodeType!==Node.TEXT_NODE || !/^[ \t]*(?:\r?\n|$)/.test(next.data)))continue;
+      if(links.length>40 || links.some(link=>link.href.length>2048))continue;
+      const group=scoutTimeline.sources(links.map(link=>({url:link.href,title:link.textContent})));
+      if(!group.length || group.some(item=>!pages.has(item.url.split('#')[0]) &&
+        !(publishers.has(item.domain) && /\b(?:quote|prices?|report|filing|data|source)\b/i.test(item.title))))continue;
+      const pill=citationPill(group);
+      for(const link of links.slice(1)){
+        link.previousSibling.remove();
+        link.remove();
+      }
+      first.replaceWith(pill);
+    }
+  }
+
   function callSources(citations){
     const sources=element('div','','voice-sources');
     for(const cite of scoutTimeline.sources(citations)){
       const link=element('a',cite.title);
+      const logo=scoutTimeline.mark(cite.domain);
+      if(!logo.classList.contains('st-initial'))link.prepend(logo);
       link.href=cite.url;
       link.target='_blank';
       link.rel='noopener noreferrer';
@@ -132,7 +294,7 @@ const scoutInline=(()=>{
     const sources=Array.isArray(reply.webCitations)?reply.webCitations:[];
     const fenced=/^\s*\x60{3}(chart|bar|table)\b/m.exec(text)?.[1];
     const lines=text.split('\n');
-    const table=lines.some((line,i)=>line.includes('|') && readTable(lines,i,'table'));
+    const table=lines.some((line,i)=>line.includes('|') && scoutFormat.readTable(lines,i,'table'));
     const kind=isData(reply.inlineKind)?reply.inlineKind:fenced || (table?'table':reply.inlineKind);
     const structured=table || fenced || rich(text,kind);
     const requested=format || /\b(?:show|display|make|build|generate|give|create|write|prepare|put together|render|list)\b/i.test(prompt) &&
@@ -153,7 +315,7 @@ const scoutInline=(()=>{
     const match=/^(?:(?:please|now|can you|could you) )*(?:(?:chart|graph|plot|visuali[sz]e) |(?:make|show|draw|create)(?: me)? (?:a )?(?:bar )?(?:chart|graph) (?:of|from|for) )(?:(?:these|the|those|that|this) )?(prices?|changes?|values?|data|list|results?|stocks?|watch ?list|it|this|that|those|these)[.!?]*$/i.exec(request);
     if(!match || !reply?.webCitations?.length || reply.role!=='assistant')return;
     const text=callText(reply),lines=text.split('\n');
-    const tables=lines.map((_,i)=>readTable(lines,i,'table')).filter(Boolean);
+    const tables=lines.map((_,i)=>scoutFormat.readTable(lines,i,'table')).filter(Boolean);
     if(tables.length!==1)return;
     const {header,rows}=tables[0];
     if(rows.length<2 || rows.length>200)return;
@@ -224,11 +386,8 @@ const scoutInline=(()=>{
     const clean=value.trim().replace(/^−/,'-').replaceAll(',','').replace(/^[€$£]/,'').replace(/%$/,'');
     return /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(clean) && Number.isFinite(+clean) && Math.abs(+clean)<=1e100?+clean:NaN;
   }
-  function split(line){
-    return line.trim().replace(/^\||(?<!\\)\|$/g,'').split(/(?<!\\)\|/).map(v=>v.trim().replaceAll('\\|','|').replace(/^\*\*(.+)\*\*$/,'$1'));
-  }
   function rich(text,kind){
-    return kind==='draft' || text.includes('|') || /^[ \t]*(?:\x60{3}|>|#{1,6}\s|[-*+•]\s|(?:\*\*)?\d+[.)]\s)/m.test(text);
+    return kind==='draft' || text.includes('|') || /^[ \t]*(?:\x60{3}|~{3}|>|#{1,6}\s|[-*+•]\s|(?:\*\*)?\d+[.)]\s)/m.test(text);
   }
   function snippet(language,source,context){
     if(language.toLowerCase()==='draft' && !context?.previewOnly)return scoutDraftPreview(source,context);
@@ -245,22 +404,6 @@ const scoutInline=(()=>{
     box.append(bar,body);
     return box;
   }
-  // Only parse known blocks. All model-supplied content is text, including
-  // fenced HTML. Malformed and oversized tables stay readable as text.
-  function readTable(lines,i,kind){
-    if(!lines[i].includes('|') || !/^\s*\|?\s*:?-{2,}/.test(lines[i+1] || ''))return;
-    const header=split(lines[i]),rules=split(lines[i+1]);
-    if(header.length<2 || header.length>30 || header.length!==rules.length || !rules.every(v=>/^:?-{2,}:?$/.test(v)))return;
-    const data=[];
-    let end=i+2;
-    while(end<lines.length && lines[end].includes('|')){
-      const row=split(lines[end]);
-      if(row.length!==header.length)break;
-      data.push(row);end++;
-      if(data.length>300)return;
-    }
-    if(data.length)return {end,header,rows:data,kind};
-  }
   function append(host,text,kind,sources=[],context){
     // Keep source links next to their block without putting a citation inside
     // a chart value, a checklist label or the text copied from a code sample.
@@ -270,6 +413,11 @@ const scoutInline=(()=>{
       while(lineIndex<end)cursor+=lines[lineIndex++].length+1;
       while(sourceIndex<sources.length && sources[sourceIndex].after<cursor)
         host.append(sources[sourceIndex++].link);
+    }
+    if(kind!=='draft'&&scoutFormat.literal(text)){
+      host.append(snippet('json',text,context));
+      for(const {link} of sources)host.append(link);
+      return;
     }
     const layout=typeof scoutMath!=='undefined' && kind!=='draft' && !sources.length;
     const lines=layout?scoutMath.lines(text):text.split('\n');
@@ -292,24 +440,21 @@ const scoutInline=(()=>{
     }
     const listItem=/^\s*(?:(\d+)[.)]|[-+*•])\s+(?:\[([ xX])\]\s+)?(.+)$/s;
     for(let i=0;i<lines.length;){
-      const line=lines[i],fence=line.match(/^\s*```\s*([^`]*)$/);
+      const line=lines[i],fence=scoutFormat.fenced(lines,i);
       if(fence){
-        let end=i+1;
-        while(end<lines.length && !/^\s*```\s*$/.test(lines[end]))end++;
-        if(end===lines.length)break;
+        const {end,language,source}=fence;
         prose(i);
-        const language=fence[1].trim(),source=lines.slice(i+1,end).join('\n');
-        const plot=['chart','bar','table'].includes(language) && readTable(lines,i+1,language);
+        const plot=['chart','bar','table'].includes(language) && scoutFormat.readTable(lines,i+1,language);
         if(plot && plot.end===end)appendData(host,plot);
         else host.append(snippet(language,source,context));
         start=i=end+1;
         cite(start);
         continue;
       }
-      const table=readTable(lines,i,kind);
+      const table=scoutFormat.readTable(lines,i,kind);
       if(table){
         prose(i);
-        appendData(host,table);
+        appendData(host,table,context?.citations);
         start=i=table.end;
         cite(start);
         continue;
@@ -373,18 +518,19 @@ const scoutInline=(()=>{
     prose(lines.length);
   }
   // Move a standalone caption into the toolbar. Keep surrounding prose intact.
-  function appendData(host,{header,rows,kind}){
+  function appendData(host,{header,rows,kind},citations){
     const before=host.lastElementChild;
     const caption=before?.matches('h1,h2,h3,h4,h5,h6') || before?.matches('p') &&
       before.firstElementChild?.matches('strong') && before.textContent===before.firstElementChild.textContent;
     const title=caption && !before.querySelector('a') ? before.textContent.trim() : '';
     if(title)before.remove();
-    host.append(widget(header,rows,kind,title));
+    host.append(widget(header,rows,kind,title,citations));
   }
 
   function tableClipboard(sheet,title){
     // Clone only the rendered cells, never the sort controls or Markdown syntax.
     const table=sheet.cloneNode(true);
+    for(const badge of table.querySelectorAll('.scout-citation'))badge.remove();
     table.dataset.briqTable=title;
     table.setAttribute('aria-label',title);
     table.style.cssText='border-collapse:collapse;font:14px Arial,sans-serif';
@@ -518,7 +664,8 @@ const scoutInline=(()=>{
   }
 
   const chartViews=new WeakMap();
-  function widget(header,rows,kind,caption){
+  function widget(header,rows,kind,caption,citations=[]){
+    const pages=new Map(citations.map(item=>[item.url.split('#')[0],item]));
     const root=element('span','','scout-data');
     const bar=element('span','','scout-data-tools'),body=element('span','','scout-data-body');
     const columns=header.slice(1).map((name,i)=>({name,values:rows.map(row=>number(row[i+1]))}));
@@ -594,6 +741,9 @@ const scoutInline=(()=>{
           for(const value of row){
             const cell=element('td');
             appendScoutText(cell,value);
+            const link=pages.size&&cell.querySelector(':scope > a:only-child');
+            if(link&&link.textContent===cell.textContent&&badgeLink(link,pages)&&
+               header.length===2&&!caption&&!canChart)root.classList.add('scout-linked-table');
             tr.append(cell);
           }
           return tr;
@@ -797,5 +947,5 @@ const scoutInline=(()=>{
     frame.setAttribute('height',top+h+60);
     return reportPng(new XMLSerializer().serializeToString(frame));
   }
-  return {needsMarketSources,replot,callFormat,callIntent,callResult,callSources,callText,pasteStructured,renderPastePreviews,intent,mixedOutput,isData,rich,append,growth,fromSource,markdown,chartImages};
+  return {needsMarketSources,replot,callFormat,callIntent,callResult,callSources,callText,citationPills,pasteStructured,renderPastePreviews,intent,mixedOutput,isData,rich,append,growth,fromSource,markdown,chartImages};
 })();

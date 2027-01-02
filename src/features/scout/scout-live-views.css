@@ -359,6 +359,10 @@ body.scout-pane > .scout-source-preview {padding:0 var(--pane-edge);overscroll-b
   .scout-output-inline .scout-data-body.is-plot {padding-bottom:3px}
   .scout-output-inline .scout-plot-key:has(> :only-child) {display:none}
 }
+.scout-pane-evidence {grid-column:1/-1;min-width:0;font:450 12px/1.5 Inter,system-ui,sans-serif;color:var(--muted)}
+.scout-pane-evidence summary {width:fit-content;cursor:pointer;padding-block:5px}
+.scout-pane-evidence .voice-sources {max-height:26vh;overflow:auto}
+.scout-visual>.scout-pane-evidence{padding-inline:18px}
 .scout-output-inline .voice-sources {display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;padding:12px 0;border-top:1px solid var(--divider);font-size:12px}
 .scout-output-inline .voice-sources a {color:var(--muted);text-underline-offset:3px}
 .scout-output-inline .voice-sources a:hover {color:var(--text)}
@@ -588,7 +592,7 @@ html[data-theme=light] .scout-visual .scene {background:linear-gradient(#d5e8fc,
 .scout-visual .study-feedback {margin-top:16px;color:var(--text-soft)}
 .scout-visual .study-feedback strong {color:var(--text);display:block;margin-bottom:5px}
 .scout-visual .matrix {display:flex;flex-direction:column;gap:12px;height:100%;min-height:210px;max-width:1450px}
-.scout-visual .matrix:has(~.voice-sources) {height:calc(100% - 58px)}
+.scout-visual .scout-pane-evidence ~ .matrix {height:calc(100% - 58px)}
 .scout-visual .matrix input {flex:1;max-width:340px;padding:8px 14px;min-width:min(100%,100px)}
 .scout-visual .matrix-scroll {overflow:auto;flex:1}
 .scout-visual .matrix table {width:100%;font-size:14px;border-spacing:0;line-height:1.45;color:var(--text-soft)}

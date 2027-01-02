@@ -115,7 +115,13 @@ body.workspace-shell > dialog#scout-voice[open]{background:var(--bg)!important}
 #scout-voice :is(.voice-actions,.voice-queue) button:hover{opacity:.8}
 #scout-voice :is(.voice-actions,.voice-queue) button:disabled{opacity:.45;cursor:default}
 #scout-voice:is([data-view=Miniplayer],[data-view=Minimize]) :is(.voice-queue,.voice-panel){display:none}
-#scout-voice .voice-sources{display:grid;gap:6px;font-size:13px;text-align:center}
+#scout-voice .voice-sources{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;font-size:13px}
+#scout-voice .voice-sources a,.scout-output-inline .voice-sources a{
+  display:inline-block;box-sizing:border-box;max-width:100%;min-width:0;padding:5px 10px;border-radius:16px;
+  text-decoration:none;background:color-mix(in srgb,var(--text) 8%,var(--bg));font-size:12px;
+}
+.voice-sources a :is(img,svg){width:14px;height:14px;vertical-align:-.18em;object-fit:contain;border-radius:50%;background:#fff;margin-inline-end:6px}
+.voice-sources a:is(:focus-visible,:hover){text-decoration:underline}
 #scout-voice .voice-sources a{color:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-underline-offset:3px}
 #scout-voice .voice-content .attachment-group{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 #scout-voice .voice-content .scout-file-card{width:min(100%,240px)}

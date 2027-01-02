@@ -68,6 +68,17 @@
 }
 .scout-math.scout-wrap svg {flex:none;max-width:none}
 .scout-math.scout-equation.scout-wrap {display:flex;max-width:100%;padding-block:.12em}
+/* Static tables in user prompts, streaming captions and meeting transcripts. */
+.scout-read-table {display:block;max-width:100%;overflow-x:auto;margin:.65em 0;white-space:normal}
+.scout-read-grid {display:table;min-width:100%;border-collapse:collapse;font-size:inherit}
+.scout-read-row {display:table-row}
+.scout-read-cell {display:table-cell;min-width:5em;vertical-align:top;text-align:start;padding:.4em .65em;border-bottom:1px solid color-mix(in srgb,currentColor 16%,transparent);overflow-wrap:anywhere}
+.scout-read-cell:first-child {padding-inline-start:0}
+.scout-read-cell[role=columnheader] {font-weight:640}
+.scout-read-grid code {white-space:pre-wrap}
+.scout-user-bubble .scout-prose {margin-block:.32em}
+.scout-user-bubble .scout-prose:first-child {margin-block-start:0}
+.scout-user-bubble .scout-prose:last-child {margin-block-end:0}
 /* Preserve the usual Scout type scale and give each step a hanging number. */
 .scout-solution {display:block;margin-block:.48em 0;white-space:normal}
 .scout-solution > [role=listitem],.scout-read-item {
@@ -112,6 +123,7 @@ button.scout-work-toggle,#messages li button.scout-work-toggle {
   color:var(--muted);
   cursor:pointer;
 }
+.scout-math-reply > button.scout-work-toggle {margin-inline-start:6px;vertical-align:baseline}
 button.scout-work-toggle:hover,#messages li button.scout-work-toggle:hover {color:inherit;text-decoration:underline}
 #messages li button.scout-math-reply {box-sizing:border-box;line-height:1.58;max-width:100%}
 #scout-reply #scout-reply-text.scout-math-reply {line-height:1.58;color:inherit}

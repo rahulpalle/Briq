@@ -520,24 +520,7 @@ function appendScoutText(paragraph,text) {
 }
 
 function appendScoutMarkdown(paragraph,text) {
-  let offset=0;
-  // No innerHTML. Only explicitly safe web links become active.
-  const tokens=/^\x60\x60\x60[^\n]*\n([\s\S]*?)^\x60\x60\x60[ \t]*$|\x60([^\x60\n]+)\x60|\*\*(?=\S)([^\n]+?)\*\*|(?<!\*)\*(?!\*)(?=\S)([^*\n]+?)\*|(?<!\w)_([^_\n]+)_(?!\w)|(?<!!)\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/gm;
-  for(const match of text.matchAll(tokens)){
-    paragraph.append(text.slice(offset,match.index));
-    if(match[6]){
-      try{
-        const url=new URL(match[7]);
-        if(!['http:','https:'].includes(url.protocol) || url.username || url.password)throw Error();
-        const link=element('a',match[6]);
-        link.href=url.href;link.rel='noopener noreferrer';link.target='_blank';
-        paragraph.append(link);
-      }catch{paragraph.append(match[0]);}
-    }else paragraph.append(element(match[3]?'strong':match[4] || match[5]?'em':'code',
-      match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5]));
-    offset=match.index+match[0].length;
-  }
-  paragraph.append(text.slice(offset));
+  scoutFormat.inline(paragraph,text,true);
 }
 
 function scoutWorkLabel(start,end) {
@@ -841,19 +824,26 @@ function syncAssistantConversation() {
     }
     history.dataset.renderedThread=assistantThreadId;
     history._signature = signature;
-    const sentAt=new Map(messages.filter(m=>m.role==='user').map(m=>[m.id,m.at]));
+    const questions=new Map(messages.filter(m=>m.role==='user').map(m=>[m.id,m]));
     scoutAttachmentViews.reset();
     history.replaceChildren(...messages.map((message,index) => {
       const role = message.role === 'assistant' ? 'assistant' : 'user';
       const entry = element('article','','assistant-message assistant-'+role);
       if(message.id)entry.dataset.messageId=message.id;
+      const prior=messages[index-1];
+      const prompt=(message.replyTo&&questions.get(message.replyTo)?.text)||(prior?.role==='user'?prior.text:'');
+      const raw=scoutReplyBody(message);
+      const literal=role==='assistant' && (scoutFormat.literal(raw) || scoutFormat.exact(prompt));
+      const preserve=literal||message.inlineKind==='draft'||/\b(?:links?|urls?|inline citations?|verbatim|exact (?:format|wording)|no (?:lists?|bullets?)|one (?:sentence|paragraph))\b/i.test(prompt);
+      const citations=scoutTimeline.sources([
+        ...(Array.isArray(message.webCitations)?message.webCitations:[]),
+        ...(Array.isArray(message.worklog?.sources)?message.worklog.sources:[])
+      ]);
+      const text=role==='assistant'&&!literal?scoutInline.callText({text:raw,webCitations:message.webCitations},
+        {tray:citations,keepLinks:preserve,showNamed:true,keepList:/\b(?:sources?|references?|bibliography|citations?)\b/i.test(prompt)}):raw;
       if (role === 'user') entry.setAttribute('aria-label','You');
       else {
-        const prior=messages[index-1];
-        // One disclosure owns all provider references, including citations
-        // retained from earlier tool calls without a position in this text.
-        const citations=scoutTimeline.sources(message.webCitations);
-        const start=message.replyTo?sentAt.get(message.replyTo):prior?.role==='user'?prior.at:null;
+        const start=message.replyTo?questions.get(message.replyTo)?.at:prior?.role==='user'?prior.at:null;
         const finish=message.agentFinishedAt || message.at;
         const elapsed=message.agentElapsedMs ?? (finish-start);
         const label=message.agentExpired?'Worker timed out':scoutWorkLabel(0,elapsed);
@@ -865,19 +855,13 @@ function syncAssistantConversation() {
           });
           entry.append(progress);
         }else if(message.activity && !message.retryable && !message.checkpoint){
-          const count=message.activity.steps?.length || 0;
-          const text=(count && !message.activity.partial?'Completed '+count+' step'+(count===1?'':'s')+' in ':'Worked for ')+scoutRuns.duration(message.activity.ms);
-          const summary=element('details','','scout-milestones scout-run-summary');
-          const heading=element('summary',text);
-          if(count && !message.activity.partial)heading.prepend(outlineIcon('checkmark'));
-          const list=element('ol');
-          for(const step of message.activity.steps || [])list.append(element('li',step));
-          summary.append(heading,list);
-          entry.append(count?summary:element('strong',text));
-        }else if(message.worklog&&!message.agentExpired){
-          const work=message.worklog;
-          entry.append(scoutTimeline.view(citations.length?
-            {...work,sources:[...citations,...(Array.isArray(work.sources)?work.sources:[])]}:work));
+          entry.append(scoutTimeline.view({
+            ms:message.activity.ms,completedSteps:message.activity.steps,stepDetails:message.activity.stepDetails,sources:citations
+          }));
+        }else if((message.worklog||citations.length)&&!message.agentExpired){
+          const work=message.worklog||{};
+          const ms=work.ms??(Number.isFinite(elapsed)&&elapsed>=0?elapsed:undefined);
+          entry.append(scoutTimeline.view({...work,ms,sources:citations}));
         }else if(label && (message.agentExpired || elapsed>=3000))
           entry.append(element('strong',label));
         // Older messages and workflow receipts can lack a timeline.
@@ -887,14 +871,17 @@ function syncAssistantConversation() {
       if(role==='assistant' && !message.worklog && !message.activity?.steps?.length && Array.isArray(message.milestones) && message.milestones.length>1)
         entry.append(scoutMilestones(message.milestones));
       const panels=role==='assistant' && message.visualPlan && scoutVisuals.restore(message.visualPlan);
-      const raw=scoutReplyBody(message);
-      const text=role==='assistant'?scoutInline.callText({text:raw,webCitations:message.webCitations}):raw;
-      const body=panels?scoutVisuals.transcript(text,panels):text;
-      const rich=role==='assistant' && scoutInline.rich(body,message.inlineKind);
+      const transcript=panels&&!literal?scoutVisuals.transcript(text,panels):text;
+      const lookup=role==='assistant' && citations.length && !preserve && !panels && !scoutInline.rich(text,message.inlineKind);
+      const body=lookup?scoutFormat.lookup(text):transcript;
+      const rich=role==='assistant' && !literal && scoutInline.rich(body,message.inlineKind);
       const paragraph=element(rich?'div':'p','',rich?'scout-rich-reply':'');
-      if(role==='assistant' && message.webCitations?.length)paragraph.classList.add('scout-sourced-reply');
-      if(rich)scoutInline.append(paragraph,body,message.inlineKind,[],{
-        prompt:messages[index-1]?.role==='user'?messages[index-1].text:'',
+      if(role==='assistant' && citations.length)paragraph.classList.add('scout-sourced-reply');
+      if(body!==transcript)paragraph.classList.add('scout-lookup-reply');
+      paragraph.dir='auto';
+      if(literal)paragraph.textContent=raw;
+      else if(rich)scoutInline.append(paragraph,body,message.inlineKind,[],{
+        prompt,citations,
         saveBody(before,after){
           const current=assistantConversation(thread.id);
           const original=current?.content.find(m=>m.id===message.id);
@@ -906,7 +893,8 @@ function syncAssistantConversation() {
         }
       });
       else if(role==='assistant')appendScoutText(paragraph,scoutFormat.prose(body));
-      else if(!scoutMath.append(paragraph,body,(el,value)=>el.append(value)))paragraph.append(body);
+      else scoutMath.prompt(paragraph,body);
+      if(role==='assistant' && !preserve)scoutInline.citationPills(paragraph,citations,raw,message.webCitations);
       const bubble=role==='user'?element('div',null,'scout-user-bubble'):entry;
       if(bubble!==entry)entry.append(bubble);
       bubble.append(paragraph);
@@ -966,8 +954,9 @@ function syncAssistantConversation() {
         scoutChangeCard(entry,message,thread.id);
       if(role==='assistant' && message.scoutJob && message.proposal)scoutProposalButton(entry,message);
       if(detail.length) bubble.append(element('small',detail.join(' · '),'assistant-message-source'));
-      const controls=scoutMessageActions(thread.id,message,body,role);
-      if(role==='assistant' && paragraph.classList.contains('scout-math-reply'))scoutMath.work(paragraph,controls);
+      const controls=scoutMessageActions(thread.id,message,transcript,role);
+      if(role==='assistant' && paragraph.classList.contains('scout-math-reply'))
+        scoutMath.work(paragraph,controls,scoutFormat.repeatedCalculation(body,prompt));
       entry.append(controls);
       return entry;
     }));
@@ -1073,7 +1062,7 @@ async function scoutStreamResult(response,request,signal){
       voice.onPreview?.(lead,voice.live);
     }else{
       request.preview=answer;
-      voice?.onPreview?.(answer);
+      voice?.onPreview?.(answer,undefined,request.prompt);
     }
     if(assistantRequests.get(assistantThreadId)===request)renderAssistantProgress($('assistant-thread'),request);
   };
@@ -1107,7 +1096,7 @@ async function scoutStreamResult(response,request,signal){
             if(request.timeline?.steps.at(-1)?.queries)scoutTimeline.finish(request,'Searched the web');
             scoutTimeline.cite(request,links);
             const count=event.activity.opened;
-            setAssistantProgress(request,'Reading web results',{detail:count+(count===1?' page opened':' pages opened')});
+            setAssistantProgress(request,'Reading web results',{detail:count+(count===1?' page opened':' pages opened'),source:links?.at(-1)?.url});
           }
           continue;
         }
@@ -1160,7 +1149,7 @@ function renderAssistantProgress(history,request) {
       line.setAttribute('aria-live','off');
       history.append(line);
     }
-    if(line.scoutSource!==text)scoutMath.show(line,scoutMath.preview(text));
+    if(line.scoutSource!==text)scoutMath.show(line,text,undefined,{streaming:true,prompt:request.prompt});
     line.scoutSource=text;
   }else{
     if(!line?.classList.contains('scout-chat-work')){
@@ -2083,7 +2072,8 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     const list=request.milestones??=[];
     if(list.length<12 && text!==list.at(-1))list.push(text);
     const last=request.timeline?.steps.at(-1);
-    if(!request.run && (last?.label!==text||!last.status)){
+    if(request.run)scoutTimeline.finish(request,text);
+    else if(last?.label!==text||!last.status){
       if(!last||last.status)scoutTimeline.start(request,text);
       scoutTimeline.finish(request,text);
     }
@@ -3517,15 +3507,30 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     if(expected)steerScoutTurn(id,entry);
     else sendQueuedTurn(id,entry,true);
   }
-  function preview(host,reply,leave){
-    const body=scoutInline.callText({...reply,text:scoutReplyBody(reply)});
+  function preview(host,reply,leave,activity){
+    const question=reply.replyTo && assistantConversation(id)?.content.find(m=>m.id===reply.replyTo&&m.role==='user');
+    const raw=scoutReplyBody(reply);
+    const literal=scoutFormat.literal(raw) || scoutFormat.exact(question?.text);
+    const citations=scoutTimeline.sources(reply.webCitations);
+    const source=literal?raw:scoutInline.callText({...reply,text:raw},{
+      showNamed:true,keepList:/\b(?:links?|sources?|references?|bibliography|citations?)\b/i.test(question?.text)
+    });
+    const body=!literal&&citations.length&&!scoutInline.rich(source,reply.inlineKind)?scoutFormat.lookup(source):source;
     if(reply.generatedMedia && Array.isArray(reply.attachmentNames))
       scoutAttachmentViews.cards(host,id,reply,reply.attachmentNames);
     const detailed=reply.inlineKind!=='draft' && !/^\s*\x60{3}draft\b/im.test(body) &&
       (body.length>=480 || scoutInline.rich(body,reply.inlineKind));
-    if(detailed || scoutMath.formulas(body).length || scoutInline.isData(reply.inlineKind) || /^\s*(?:\x60\x60\x60(?:chart|bar|table)\b|\|.*\|)/m.test(body)){
+    if(literal){
       const content=element('div','','scout-rich-reply');
-      scoutInline.append(content,body,reply.inlineKind);
+      const value=element('p',raw);
+      value.dir='auto';
+      value.style.whiteSpace='pre-wrap';
+      content.append(value);
+      host.append(content);
+    }else if(detailed || scoutMath.formulas(body).length || scoutInline.isData(reply.inlineKind) || /^\s*(?:\x60\x60\x60(?:chart|bar|table)\b|\|.*\|)/m.test(body)){
+      const content=element('div','','scout-rich-reply');
+      scoutInline.append(content,body,reply.inlineKind,[],{citations});
+      if(citations.length)scoutInline.citationPills(content,citations,raw,reply.webCitations);
       host.append(content);
       const answer=content.classList.contains('scout-math-reply')?content:content.querySelector(':scope > p.scout-math-reply:only-child');
       if(answer)scoutMath.work(answer,host);
@@ -3544,8 +3549,8 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     }
     scoutResultReceipts(reply,card=>group.append(card),host,leave);
     if(group.childElementCount)host.append(group);
-    const sources=scoutInline.callSources(reply.webCitations);
-    if(sources.childElementCount)host.append(sources);
+    if(citations.length&&!activity?.querySelector('.st-references'))
+      host.prepend(scoutTimeline.view({sources:citations}));
   }
   function mailAccess(){
     if(signal.aborted || (id && !here()) || assistantReadingMode()!=='workspace' ||
@@ -5011,7 +5016,7 @@ function showScoutInlineTurn(field,turn) {
   if(!host)return;
   host.hidden=false;
   if(turn.pending)host.textContent='Thinking';
-  else scoutMath.show(host,turn.text);
+  else scoutMath.show(host,turn.text,undefined,{prompt:turn.question});
   host.classList.toggle('scout-pending',!!turn.pending);
 }
 

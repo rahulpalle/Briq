@@ -269,11 +269,17 @@ window.installScoutVoice=function(launcher,showCallPage){
     if(c.live?.route(text,start,afterSelection))return
     submitToChat(c,text,start)
   }
+  function promptCaption(text){
+    if(!text)return ''
+    const caption=document.createElement('span')
+    scoutMath.prompt(caption,text)
+    return caption
+  }
   function submitToChat(c,text,start,current){
     if(c.prepareChat){
       // Retain the original turn snapshot while the native tab starts.
       // A later approval must never be accepted by this earlier input.
-      listen(c,text)
+      listen(c,promptCaption(text))
       c.prepareChat().then(ready=>{
         if(c!==active || c.outside || c.tabVersion!==start.tabVersion || (current && !current()))return
         if(!ready)return listen(c,'Couldn’t start that request. Please try again.')
@@ -286,7 +292,7 @@ window.installScoutVoice=function(launcher,showCallPage){
   function sendTurn(c,text,start){
     const note=c.chat.send(text,start)
     if(!c.displayed && !note)hidePanel()
-    listen(c,note==='Queued'?'':note || text)
+    listen(c,note==='Queued'?'':note || promptCaption(text))
     if(note && note!=='Queued' && !note.endsWith('…') && !c.recording && !c.pending){
       speak(c,note.startsWith('Say “approve')?'Please name the action on the card to confirm.':note)
     }
@@ -439,7 +445,7 @@ window.installScoutVoice=function(launcher,showCallPage){
   }
   function answer(c,reply){
     if(c!==active)return
-    const body=callCaption(reply.presentation?.speech || scoutInline.callText(reply)).replace(/\*\*([^*]+)\*\*/g,'$1')
+    const body=callCaption(reply.presentation?.speech || scoutInline.callText(reply))
     const {decision,parked,away}=c.chat.status()
     if(c.outside || c.recording || c.pending || (decision && !parked) || away){
       c.deferred.push(reply)
@@ -447,12 +453,16 @@ window.installScoutVoice=function(launcher,showCallPage){
     }
     // Restore the card quietly so its readout never interrupts the side answer.
     review(c,decision,true)
-    c.lastWorklog=reply.worklog
+    const cited=scoutTimeline.sources([
+      ...(Array.isArray(reply.worklog?.sources)?reply.worklog.sources:[]),
+      ...(Array.isArray(reply.webCitations)?reply.webCitations:[])
+    ])
+    c.lastWorklog=cited.length?{...reply.worklog,sources:cited}:reply.worklog
     c.finishedWork=c.chat.status().work
     scoutTimeline.render(el('.scout-worklog'),decision?null:c.lastWorklog)
     const content=document.createElement('div')
     content.className='voice-content'
-    if(!reply.presentation)c.chat.preview(content,reply,()=>setView('Miniplayer'))
+    if(!reply.presentation)c.chat.preview(content,reply,()=>setView('Miniplayer'),el('.scout-worklog'))
     const visual=!!content.childElementCount
     const rich=content.querySelector('.scout-rich-reply')
     let formattedCaption
@@ -467,7 +477,7 @@ window.installScoutVoice=function(launcher,showCallPage){
         // Charts, linked files and receipts have their own controls. Keep
         // these usable, with a way back to the live screen in one click.
         const math=content.querySelector('.scout-math-reply')
-        if(math || content.querySelector('.attachment-group,.scout-file-card,.scout-data,.voice-sources')){
+        if(math || cited.length || content.querySelector('.attachment-group,.scout-file-card,.scout-data,.voice-sources')){
           const back=button('Back to screen',()=>{hidePanel();c.live.sync(c.chat.status())})
           actions.prepend(back)
           // A receipt can arrive before the saved file loads. Keep its
@@ -494,10 +504,15 @@ window.installScoutVoice=function(launcher,showCallPage){
       }
       panel.hidden=false
     }
-    const spoken=scoutMath.speech(body).replace(/\x60\x60\x60[\s\S]*?\x60\x60\x60/g,'')
+    const spoken=scoutMath.speech(body).replace(/(\x60{3}|~{3})[\s\S]*?\1/g,'')
       .replace(/^\s*\|.*\|\s*$/gm,'').replace(/!?\[([^\]]*)\]\([^)]+\)/g,'$1')
       .replace(/^\s*(?:#{1,6}|[-*+])\s+/gm,'').replace(/\s+/g,' ').trim() || 'Your result is ready.'
-    listen(c,rich ? formattedCaption || '' : reply.webCitations?.length ? spoken : body)
+    let line=reply.webCitations?.length?spoken:body
+    if(!rich && !reply.presentation && !reply.webCitations?.length && /[*_\x60]|~~|\]\(https?:/.test(body) && !/^\s*(?:\x60{3}|~{3})draft\b/im.test(reply.text)){
+      line=document.createElement('span')
+      scoutMath.show(line,body)
+    }
+    listen(c,rich ? formattedCaption || '' : line)
     c.last=spoken
     if(!decision && c.live?.narrate?.(reply))return
     c.live?.rememberMail(spoken)
@@ -746,7 +761,7 @@ window.installScoutVoice=function(launcher,showCallPage){
     const ctx=new AudioContext({sampleRate:16000})
     const chatPane=scoutVisiblePanes().find(pane=>scoutIsChatPane(pane) && pane.scoutChatVisible?.())
     const lifecycle=new AbortController()
-    const session=owner=>owner.createScoutVoiceSession(lifecycle.signal,reply=>answer(c,reply),(preview,live)=>{
+    const session=owner=>owner.createScoutVoiceSession(lifecycle.signal,reply=>answer(c,reply),(preview,live,prompt)=>{
       if(active===c && !c.outside && !c.pending && !c.recording && !c.displayed && !c.chat.status().away){
         preview=callCaption(preview)
         if(!preview || live?.guided)return
@@ -758,7 +773,7 @@ window.installScoutVoice=function(launcher,showCallPage){
           speak(c,text,true,lead)
         }
         listen(c,preview)
-        scoutMath.show(caption,scoutMath.preview(preview))
+        scoutMath.show(caption,preview,undefined,{streaming:true,prompt})
       }
     })
     const c=active={ctx,chat:session(chatPane || window),lifecycle,attempt:0,in:ctx.createAnalyser(),out:ctx.createAnalyser(),

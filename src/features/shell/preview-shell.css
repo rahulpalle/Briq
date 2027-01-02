@@ -392,7 +392,7 @@ body.preview-scout>main{grid-column:2;grid-row:1;display:flex;flex-direction:col
 .workspace-shell #assistant-form{background:var(--raised);border:1px solid var(--selected);box-shadow:none}
 .scout-home-page .assistant-chat{width:min(100%,760px);overflow:hidden;padding-top:12px}
 .scout-home-page #assistant-thread{padding-inline:clamp(4px,2cqw,18px);scrollbar-width:thin}
-.scout-home-page #assistant-thread .assistant-message{padding:9px 13px}
+.scout-home-page #assistant-thread .assistant-message{padding:4px 13px;margin-bottom:3px}
 .scout-home-page #assistant-panel:has(#assistant-thread:empty){justify-content:flex-end}
 .scout-home-page #assistant-panel:has(#assistant-thread:empty) .scout-home-title:not(:empty){display:grid;place-items:center;flex:1;order:0;font-size:clamp(21px,4cqw,29px);font-weight:500;letter-spacing:-.035em;text-align:center;margin:0;color:var(--text-soft)}
 .scout-home-page #assistant-panel:has(#assistant-thread:empty) .assistant-chat{flex:0 0 auto;order:1;padding:0}

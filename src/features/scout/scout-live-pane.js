@@ -445,6 +445,15 @@ function installCallFiles(name,strip,realm=globalThis){
       }
     }
   };
+  // Standalone panes can outlive the turn that opened them. Keep their
+  // evidence in a disclosure at the start, without inventing elapsed time.
+  function paneSources(items){
+    const links=scoutInline.callSources(items);
+    if(!links.childElementCount)return;
+    const details=element('details','','scout-pane-evidence');
+    details.append(element('summary','Sources'),links);
+    return details;
+  }
   async function showOutput(data,valid){
     const ticket=++sequence;
     if(visualOnly && !data.visual)return;
@@ -505,11 +514,8 @@ function installCallFiles(name,strip,realm=globalThis){
         const rendered=element('div','','scout-rich-reply');
         scoutInline.append(rendered,markdown,kind,[],{previewOnly:true});
         if(!rendered.childElementCount || preview && !rendered.querySelector('.scout-data'))return false;
-        const links=scoutInline.callSources(sources);
-        if(links.childElementCount){
-          links.prepend(element('strong','Sources'));
-          rendered.append(links);
-        }
+        const evidence=paneSources(sources);
+        if(evidence)rendered.prepend(evidence);
         panel.replaceChildren(rendered);
         return true;
       }
@@ -580,8 +586,8 @@ function installCallFiles(name,strip,realm=globalThis){
     if(data.visual){
       document.adoptNode(panel);
       panel.disposeVisual=scoutVisuals.render(panel,data.visual,data.clock,data.channel,data.session);
-      const links=scoutInline.callSources(data.sources);
-      if(links.childElementCount)panel.append(links);
+      const evidence=paneSources(data.sources);
+      if(evidence)panel.prepend(evidence);
     }
     document.body.append(panel);
     const selected=panel.querySelector('[aria-selected=true]');

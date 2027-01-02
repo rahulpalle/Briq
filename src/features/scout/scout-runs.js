@@ -14,7 +14,7 @@ const scoutRuns=(()=>{
       if(!steps.length || !review && steps.length<3)return;
       const title=typeof args.title==='string'?args.title.trim().slice(0,90):'';
       run=request.run={title:title || 'Workspace task',review,done:[],started:Date.now(),
-        card:element('section','','scout-run scout-draft-pane')};
+        card:element('section','','scout-run')};
       run.card.setAttribute('aria-label','Scout progress');
     }else if(run.evidence){
       // Count only the completed prefix of an unchanged plan. A rewritten
@@ -23,6 +23,8 @@ const scoutRuns=(()=>{
       const count=prior.length-steps.length;
       if(count>0 && steps.every((step,i)=>prior[i+count]===step))run.done.push(...prior.slice(0,count));
     }
+    // Don't carry a previous step's events into an edited replacement.
+    if(run.stepDetails&&run.plan?.remaining[0]!==steps[0])run.stepDetails.length=Math.min(run.stepDetails.length,run.done.length);
     run.evidence=false;
     run.plan=plan;
     refresh(request);
@@ -86,7 +88,8 @@ const scoutRuns=(()=>{
     // A terminal write needs no further model call to remove the last step.
     const last=finalWrite && run.plan.remaining.length===1;
     const steps=last?[...run.done,...run.plan.remaining]:[...run.done];
-    return {title:run.title,ms:Date.now()-run.started,steps,partial:!!request.outcome || (!last && !!run.plan.remaining.length)};
+    const stepDetails=run.stepDetails?.slice(0,steps.length);
+    return {title:run.title,ms:Date.now()-run.started,steps,...(stepDetails?.length?{stepDetails}:{}),partial:!!request.outcome || (!last && !!run.plan.remaining.length)};
   }
   function render(history,request){
     const run=request?.run;
@@ -104,27 +107,31 @@ const scoutRuns=(()=>{
     }
     if(run.editing)return true;
     const remaining=plan.remaining;
-    const total=remaining.length+done.length;
-    const signature=JSON.stringify([review,paused,!!run.waiter,done,remaining,run.closed,run.steering,request.committing,request.progress,run.failed]);
+    const signature=JSON.stringify([review,paused,!!run.waiter,done,remaining,run.stepDetails,run.closed,run.steering,request.committing,request.progress,run.failed]);
     if(signature===run.signature)return true;
     run.signature=signature;
     const status=review?'Agent plan':run.failed?'Interrupted':paused?(run.waiter?'Paused':'Pausing after this step'):remaining.length?'Running':'Finishing';
-    const count=review?total+' step'+(total===1?'':'s'):done.length+' of '+total+' complete';
-    const header=element('div','','scout-draft-header');
+    const header=element('div','','scout-run-header');
     const heading=element('div','','scout-run-title');
-    const meta=element('span',status+' · '+count);
-    meta.setAttribute('role','status');
-    const line=element('span');
-    line.append(meta);
+    const line=element('span','','scout-run-meta');
+    if(status!=='Running')line.append(element('span',status));
     if(!review && !run.waiter && !run.failed){
       const clock=element('span');
       scoutLiveClock(clock,()=>' · '+duration(Date.now()-run.started));
       line.append(clock);
     }
+    if(run.closed&&status==='Running'){
+      const spinner=element('span','','scout-run-spinner');
+      spinner.setAttribute('aria-hidden','true');
+      heading.append(spinner);
+    }
+    heading.setAttribute('role','status');
+    heading.setAttribute('aria-label',status==='Running'?run.title+' · '+remaining[0]:run.title+' · '+status);
     heading.append(element('strong',run.title),line);
-    header.append(outlineIcon('scout'),heading);
+    header.append(heading);
     const panel=element('div','','scout-run-panel');
-    const rows=element('ol');
+    const rows=element('ul');
+    rows.setAttribute('role','list');
     const controls=element('div','','scout-review-actions');
     const action=(label,icon,fn,primary=false)=>{
       const control=button(label,fn,primary?'scout-approve':'');
@@ -140,7 +147,7 @@ const scoutRuns=(()=>{
       input.setAttribute('aria-label','Plan steps, one per line');
       const error=element('div','','scout-draft-error');
       error.setAttribute('role','alert');
-      header.replaceChildren(outlineIcon('scout'),element('strong','Edit plan'));
+      header.replaceChildren(element('strong','Edit plan'));
       panel.replaceChildren(element('span','One step per line'),input,error);
       panel.hidden=false;
       controls.replaceChildren();
@@ -151,7 +158,7 @@ const scoutRuns=(()=>{
         refresh(request);
       };
       action('Cancel',null,finish);
-      action('Done','checkmark',()=>{
+      action('Done',null,()=>{
         const next=input.value.split('\n').map(line=>line.trim()).filter(Boolean);
         if(!next.length || next.length>20 || next.some(line=>line.length>=200) || next.join('\n').length>3600){
           error.textContent='Use 1–20 steps, under 200 characters each and 3,600 total.';
@@ -173,27 +180,27 @@ const scoutRuns=(()=>{
       card.querySelector('[aria-expanded]')?.focus({preventScroll:true});
     });
     collapse.setAttribute('aria-expanded',String(!run.closed));
-    header.append(collapse);
+    if(done.length||remaining.length)header.append(collapse);
+    const expanded=new Set([...card.querySelectorAll('.scout-run-more[open]')].map(el=>el.querySelector('.scout-run-label').textContent));
+    const focused=card.contains(document.activeElement)&&document.activeElement.closest('.scout-run-more')?.querySelector('.scout-run-label').textContent;
     card.replaceChildren(header);
-    if(!review){
-      const meter=element('progress');
-      meter.max=total || 1;
-      meter.value=done.length;
-      meter.setAttribute('aria-label','Steps completed');
-      card.append(meter);
-    }
     panel.hidden=!!run.closed;
-    for(const [i,text] of [...done,...remaining].entries()){
-      const complete=i<done.length,active=!review && !paused && i===done.length;
-      const row=element('li','',complete?'complete':active?'current':'');
-      const icon=element('span',!active && !complete?String(i+1):'','scout-run-mark');
-      if(complete)icon.append(outlineIcon('checkmark'));
-      row.append(icon,element('span',text));
+    const steps=[...done,...remaining];
+    const progress=request.progress&&!steps.includes(request.progress)&&request.progress!==run.title?request.progress:'';
+    let restore;
+    for(const [i,text] of steps.entries()){
+      const active=!review&&!paused&&i===done.length;
+      const details=run.stepDetails?.[i]||[];
+      const row=scoutTimeline.planStep(text,i<done.length?'complete':active?'current':'',
+        active&&progress?[...details,progress]:details);
+      const more=row.querySelector('details');
+      if(more&&expanded.has(text))more.open=true;
+      if(more&&focused===text)restore=more.querySelector('summary');
       rows.append(row);
     }
     panel.append(rows);
-    const detail=review?plan.check:run.failed?'The model didn’t respond. Retry from this step without repeating saved work.':paused?'':request.progress;
-    if(detail && detail!==remaining[0])panel.append(element('div',detail,'scout-run-detail'));
+    const detail=review?plan.check:run.failed?'The model didn’t respond. Retry from this step without repeating saved work.':'';
+    if(detail && ![run.title,...steps].includes(detail))panel.append(element('div',detail,'scout-run-detail'));
     if(review){
       action('Cancel',null,()=>request.abort());
       action('Run plan','play',()=>{
@@ -220,6 +227,7 @@ const scoutRuns=(()=>{
       if(run.steering)card.append(element('div','Type a direction below and press Enter to steer this run.','scout-run-hint'));
     }
     card.append(panel,controls);
+    restore?.focus({preventScroll:true});
     if(follow || previous!==card)history.scrollTop=history.scrollHeight;
     return true;
   }

@@ -1634,7 +1634,12 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         if(card)bubble.append(card);
         else{
           const p=element('p');
-          if(scout && typeof scoutMath!=='undefined' && scoutMath.formulas(m.message).length)scoutMath.show(p,m.message);
+          // Shared Scout replies use the read-only layout. Keep the channel's
+          // bare URL handling when the answer has no structured content.
+          if(scout && typeof scoutMath!=='undefined' &&
+             (scoutFormat.literal(m.message)||scoutMath.formulas(m.message).length||
+              scoutInline.rich(m.message)||!/\bhttps?:\/\//i.test(m.message)||m.message.includes('](')))
+            scoutMath.show(p,m.message,appendScoutMarkdown);
           else p.innerHTML=slackMarkdown(m.message);
           bubble.append(p);
         }

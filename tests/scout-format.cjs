@@ -1,7 +1,33 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {prose}=require('../src/features/scout/scout-format.js');
+const {prose,lookup,repeatedCalculation}=require('../src/features/scout/scout-format.js');
 const math=require('../src/features/scout/scout-math.js');
+
+
+test('short sourced answers separate parallel figures while retaining dates and qualifications',()=>{
+  const text='Northwind had a **€3.6 billion market cap** and an estimated **€4.2 billion enterprise value** at its June 3, 2025 close of **€18 per share**. That’s about **2.5× trailing 12-month revenue** through March 2025. All figures are in EUR.\n\nBased on the last reported share count.';
+  const display=lookup(text);
+  assert.equal(display,[
+    'Northwind had a **€3.6 billion market cap** at its June 3, 2025 close.',
+    '- Closing share price · €18\n- Estimated enterprise value · €4.2 billion\n- Trailing 12-month revenue multiple · about 2.5× through March 2025',
+    'Based on the last reported share count. All figures are in EUR.'
+  ].join('\n\n'));
+  assert.equal(lookup(display),display);
+  const rates='A team of 20 pays **$800 a year**. The fee is $40 per seat. Renewals cost $45 per seat. Excluding taxes, that is $900 next year.';
+  assert.equal(lookup(rates),'A team of 20 pays **$800 a year**.\n\n- The fee is $40 per seat.\n- Renewals cost $45 per seat.\n\nExcluding taxes, that is $900 next year.');
+  for(const src of [text.replace('had','did not have'),rates+' [Guide](https://example.com)',JSON.stringify({rates}),'> '+rates,
+    'It costs $12. Tax is $1.',rates+' \\(x^2\\)',rates+'\n\n- Note: terms vary.'])assert.equal(lookup(src),src);
+});
+
+test('only a repeated arithmetic result can start closed and the user can always request steps',()=>{
+  const math='\\(7^2 \\times 2{,}800\\) is **137,200**.\n\n\\(7^2\\) means “7 squared”: \\(7 \\times 7 = 49\\). Then \\(49 \\times 2{,}800 = 137{,}200\\).';
+  const question='7² what is this time 2800noirno';
+  assert.equal(repeatedCalculation(math,question),true);
+  assert.equal(repeatedCalculation('8 × 12 = **96**.\n\n8 × 12 = 96.', '8 times 12'),true);
+  for(const prompt of ['','show your work','Explain this','Why is that?','How do I do it?', 'step by step'])assert.equal(repeatedCalculation(math,prompt),false);
+  for(const text of [math.replace('137,200','137,201'),math.replace('Then','Assuming a fixed price, then'),
+      math+'\n\nMore context.',math.replace('Then','注意'),math.replace('137,200','137,200 kg')])assert.equal(repeatedCalculation(text,question),false);
+});
 
 test('dense answers get only whitespace changes at sentence boundaries',()=>{
   for(const count of [1,6,45,180]){
@@ -32,4 +58,49 @@ test('speech and Markdown line detection cover equations beyond the preview scan
   const speech=math.speech(input);
   assert.equal(speech.match(/plus/g).length,140);
   assert.doesNotMatch(speech,/[\\{}]/);
+});
+
+test('plain output is intentional and structured literals are left intact',()=>{
+  const {literal,exact}=require('../src/features/scout/scout-format.js');
+  for(const text of ['{"x":"2**3**4","y":"# title"}','\n[1,2,3]\n'])assert(literal(text));
+  for(const text of ['[x] finished','[Open](https://example.org)','{not a JSON object}'])assert(!literal(text));
+  for(const text of ['Return this as JSON only.','Respond with plain text.','Copy it verbatim.','No Markdown.','CSV only'])assert(exact(text),text);
+  for(const text of ['Explain plain text.','Explain what JSON only means.','Compare CSV and XML.','Do not use plain text.'])assert(!exact(text),text);
+});
+test('fences, partial input and long tables have consistent boundaries',()=>{
+  const {fenced,readTable}=require('../src/features/scout/scout-format.js');
+  assert.deepEqual(fenced(['~~~~js','~~~','x ** 2','~~~~','tail'],0),{language:'js',source:'~~~\nx ** 2',end:3});
+  assert.equal(fenced(['~~~html','<h1>x</h1>'],0).source,'<h1>x</h1>');
+  const rows=['Label | Count',':--- | ---:',...Array.from({length:300},(_,i)=>'x\\|y | '+i)];
+  assert.deepEqual(readTable(rows,0).rows[299],['x|y','299']);
+  assert.equal(readTable([...rows,'z | 301'],0),undefined);
+  assert.equal(readTable(['x | y','---','a | b'],0),undefined);
+});
+
+test('very long incomplete markup renders unchanged',()=>{
+  const {inline}=require('../src/features/scout/scout-format.js');
+  for(const input of ['**x '.repeat(25000),'[a'.repeat(50000),'__z '.repeat(25000)]){
+    const parts=[];
+    inline({append:s=>parts.push(s)},input);
+    assert.equal(parts.join(''),input);
+  }
+});
+
+test('emphasis in speech follows the text renderer and preserves code, arithmetic and data',()=>{
+  assert.equal(math.speech('**Read the _full_ report** by __Friday__. 这是**重点**。'),
+    'Read the full report by Friday. 这是重点。');
+  for(const value of ['\x60**literal**\x60','2**3**4', 'user_name_1', '{"x":"**raw** x^2"}']){
+    assert.equal(math.speech(value),value);
+  }
+});
+
+test('pipes in code, absolute values and URLs leave the table shape intact',()=>{
+  const {readTable}=require('../src/features/scout/scout-format.js');
+  const cells=['\x60a | b\x60','\x60\x60 a | \x60b\x60 \x60\x60','\\(|x|\\)','$|x|$','[Docs](https://example.org/?a=1|2)','**A** and **B**'];
+  const table=readTable(['Expression | Value',':---|---:',...cells.map(s=>'| '+s+' | 9 |')],0);
+  assert.deepEqual(table.rows,cells.map(s=>[s,'9']));
+  for(const next of ['$ 20','$(500)','$|x|$']){
+    const row=readTable(['Plan | Price | Adjustment','---|---|---','A | $15 | '+next],0);
+    assert.deepEqual(row.rows,[['A','$15',next]]);
+  }
 });

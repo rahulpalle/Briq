@@ -42,6 +42,7 @@ assets.set('/scout-format.js','text/javascript');
 assets.set('/scout-math.js','text/javascript');
 assets.set('/scout-timeline.css','text/css');
 assets.set('/scout-timeline.js','text/javascript');
+assets.set('/vendor/scout-source-icons.js','text/javascript');
 assets.set('/vendor/math/load-renderer.js','text/javascript');
 assets.set('/vendor/math/tex-svg-3.2.2.js','text/javascript');
 assets.set('/participant.js','text/javascript');

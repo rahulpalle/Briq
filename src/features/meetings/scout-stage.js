@@ -1210,11 +1210,15 @@ function createRoomVisual({tile,node,button,cmd,host,workspace,review}){
     const title=node('h2','',v.title);
     head.append(node('i','ms-orb'),title,tool('Minimize',()=>{mini=true;expanded=false;draw();}),
       tool(expanded?'Restore':'Expand',()=>{expanded=!expanded;draw();}),tool('Dismiss',()=>{hidden=true;expanded=false;draw();}));
-    if(lookup||v.lookup)body.append(scoutTimeline.view(lookup||{...v.lookup,sources:v.stale?[]:v.sources}));
+    const activity=(lookup||v.lookup)&&scoutTimeline.view(lookup||{...v.lookup,sources:v.stale?[]:v.sources});
+    if(activity)body.append(activity);
     if(v.sources){
       const line=node('div','rv-sources');
       const checked=new Date(v.checkedAt);
+      // Keep numbered chart keys and dated or stale evidence accessible.
+      // The disclosure already owns the full list on ordinary results.
       for(const [i,src] of v.sources.entries()){
+        if(!v.attribution&&!v.stale&&!src.date&&activity?.querySelector('.st-references'))continue;
         const link=node('a','',(v.attribution?'['+(i+1)+'] ':'')+src.name+' ↗');
         link.href=src.url;link.target='_blank';link.rel='noopener noreferrer';link.dataset.interactive='';
         link.title=src.url;

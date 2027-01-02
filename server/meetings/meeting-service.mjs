@@ -575,7 +575,11 @@ export function createMeetingService({iceServers=[],turnUrls=[],turnSecret,cloud
       broadcast(room,peer,{type:'state',id:peer.id,state:peer.state});
     } else if (action === 'chat' && typeof data.text === 'string' && data.text.trim() && data.text.length <= 4000) {
       const scout=data.scout===true;
-      shareEntry(room,'chat',100,{type:'chat',id:scout?'scout':peer.id,name:scout?'Scout':peer.name,text:data.text.trim(),at:Date.now(),...(scout?{scout:true}:{})});
+      // Rooms without the participant service relay Scout via ordinary chat.
+      // Display hints must not affect the sender, recap or action routing.
+      shareEntry(room,'chat',100,{type:'chat',id:scout?'scout':peer.id,name:scout?'Scout':peer.name,text:data.text.trim(),at:Date.now(),
+        ...(scout?{scout:true}:{}),...(scout&&data.literal===true?{literal:true}:{}),
+        ...(!scout&&data.displayAsPrompt===true?{displayAsPrompt:true}:{})});
     } else if (action === 'speech') {
       const before=speechRequested(room), beforeTranscript=transcriptRequested(room);
       peer.wantsCaptions=data.captions===true;

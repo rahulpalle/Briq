@@ -115,7 +115,9 @@ async function main() {
       const log=reply.last().locator('.scout-worklog details');
       assert.equal(await log.getAttribute('open'),null);
       await log.locator('summary').click();
+      assert.equal(await log.locator('.st-references').getAttribute('aria-expanded'),'true');
       await citations.first().waitFor({state:'visible'});
+      await log.locator('.st-topic').click();
       assert.equal(await log.locator('.st-source').first().getAttribute('href'),source);
       assert.equal(await log.locator('.st-list .st-query').innerText(),question);
     }

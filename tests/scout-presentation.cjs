@@ -1,0 +1,250 @@
+// Real workspace renderers, with saved turns and tool events as fixtures.
+// This test intentionally makes no requests to remote sites or AI providers.
+const assert=require('node:assert/strict');
+const {createServer}=require('node:http');
+const {join}=require('node:path');
+const {chromium}=require('playwright');
+
+async function run(){
+  const {createWorkspaceHandler}=await import('../server.mjs');
+  const server=createServer(createWorkspaceHandler({apiKey:'',models:[],anthropicKey:'',geminiKey:''}));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const errors=[],dir=process.env.SCOUT_PROOF;
+  let browser;
+  try{
+    browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--mute-audio']});
+    const page=await browser.newPage({viewport:{width:1250,height:1080},deviceScaleFactor:1.5,reducedMotion:'reduce'});
+    page.on('pageerror',e=>errors.push(e.message));
+    const origin='http://127.0.0.1:'+server.address().port;
+    await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    await page.goto(origin+'/chat/new',{waitUntil:'domcontentloaded'});
+    await page.locator('#assistant-prompt').waitFor();
+    await page.mouse.move(0,0);
+    const log=page.locator('#assistant-thread');
+    const user=log.locator('.scout-user-bubble').last(),reply=log.locator('.assistant-assistant').last();
+    async function show(prompt,text,worklog,webCitations,activity){
+      await page.evaluate(({prompt,text,worklog,webCitations,activity})=>{
+        const now=Date.now(),id=crypto.randomUUID();
+        const thread={...create('Chat','Presentation check'),assistantChat:true,content:[
+          {id,role:'user',text:prompt,at:now-53000},
+          {id:crypto.randomUUID(),role:'assistant',replyTo:id,text,worklog,webCitations,activity,at:now}
+        ]};
+        save([...files,thread]);openAssistantThread(thread.id);
+      },{prompt,text,worklog,webCitations,activity});
+      await reply.waitFor();
+    }
+    async function shot(theme,name){
+      await page.evaluate(async theme=>{synchronousTheme.set(theme);await document.fonts.ready;},theme);
+      await page.mouse.move(0,0);
+      await page.waitForTimeout(350);
+      const box=await log.boundingBox(),first=await user.boundingBox(),last=await reply.boundingBox();
+      const y=Math.max(box.y,first.y-24);
+      const clip={x:box.x,y,width:box.width,height:Math.min(last.y+last.height+8,box.y+box.height)-y};
+      if(dir)await page.screenshot({path:join(dir,name+'-'+theme+'.png'),clip,animations:'disabled'});
+      assert(await log.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'horizontal overflow '+name+' '+theme);
+    }
+    const data='{"id":"x^2","text":"**literal**","html":"<img src=x>","url":"[a](https://example.org)"}';
+    await show(data,data);
+    for(const el of [user.locator('p'),reply.locator(':scope > p')]){
+      assert.equal(await el.textContent(),data);
+      assert.equal(await el.locator('*').count(),0);
+    }
+    await show('Output plain text.','**raw** 2*3*4\n# literal\n[link](https://example.org)');
+    assert.equal(await reply.locator(':scope > p').innerText(),'**raw** 2*3*4\n# literal\n[link](https://example.org)');
+    const long=Array.from({length:150},(_,i)=>(i+1)+'. Keep **row '+(i+1)+'** and '+(i+1)+'*2*3.').join('\n');
+    await show(long,long);
+    assert.equal(await user.locator('.scout-read-item').count(),150);
+    assert.equal(await reply.locator('li').count(),150);
+    for(const item of [user,reply]){
+      assert.equal(await item.locator('em').count(),0);
+      assert.match(await item.textContent(),/150\*2\*3/);
+    }
+    console.log('PASS literal formats, arithmetic and 150-item questions and answers');
+    const literalExample='Return JSON only:\n{"expression":"x^2","label":"**raw**"}';
+    await show(literalExample,'{"answer":"x^2"}');
+    assert.equal(await user.locator('p').textContent(),literalExample);
+    assert.equal(await user.locator('strong,.scout-math').count(),0);
+    const nested='**Read the _release_ notes** and ~~remove this~~.\n\n'+
+      '- __Price__ · $25.50\n- [**Reference**](https://example.org/help)\n\n'+
+      'Example | Output\n--- | ---\n\x60a | b\x60 | 4\n\x60\x60 x^2 + \x60c\x60 \x60\x60 | 2';
+    await show(nested,nested);
+    for(const block of [user,reply]){
+      assert.equal(await block.locator('strong em').innerText(),'release');
+      assert.equal(await block.locator('del').innerText(),'remove this');
+      assert.deepEqual(await block.locator('code').allTextContents(),['a | b','x^2 + \x60c\x60']);
+      assert.equal(await block.locator('.scout-math').count(),0);
+    }
+    assert.equal(await user.locator('a').count(),0);
+    assert.equal(await reply.locator('li a strong').innerText(),'Reference');
+    assert.equal(await reply.locator('tbody tr').count(),2);
+    assert.equal(await reply.locator('p strong').first().evaluate(el=>getComputedStyle(el).fontSize),'13px');
+    console.log('PASS embedded data, nested emphasis, literal code, linked labels and table pipes');
+    const streamed=await page.evaluate(()=>{
+      const host=document.createElement('div');
+      const render=(text,prompt)=>{
+        scoutMath.show(host,text,undefined,{streaming:true,prompt});
+        return [host.textContent,host.querySelectorAll('*').length];
+      };
+      return [render('**as typed** x^2','Respond with plain text.'),
+        render('{"partial":"x^2 **do not style**'),render('Use \x60\\[\x60 then **continue**.'),
+        render('**Answer** \\[x^2'),render('**Answer** \\[x^2\\]')];
+    });
+    assert.deepEqual(streamed,[['**as typed** x^2',0],['{"partial":"x^2 **do not style**',0],
+      ['Use \\[ then continue.',2],['Answer …',1],['Answerx²',2]]);
+    console.log('PASS streaming exact output, JSON, inline code and partial equations');
+    for(const [text,word,dir] of [
+      ['这是**重点**。','重点','ltr'],
+      ['これは**重要**です。','重要','ltr'],
+      ['السعر هو **٢٥ ريالًا**.','٢٥ ريالًا','rtl'],
+      ['התשובה היא **כן**.','כן','rtl'],
+      ['El total es **15,50 €**.','15,50 €','ltr'],
+      ['Le total est de **25 €**.','25 €','ltr'],
+      ['कुल **₹५०** है।','₹५०','ltr']
+    ]){
+      await show(text,text);
+      for(const line of [user.locator('p'),reply.locator(':scope > p')]){
+        assert.equal(await line.textContent(),text.replaceAll('**',''));
+        assert.equal(await line.locator('strong').textContent(),word);
+        assert.equal(await line.evaluate(el=>getComputedStyle(el).direction),dir);
+      }
+    }
+    console.log('PASS multilingual and bidirectional prompts and replies');
+    const mixed='## Check the totals\n- **North** sold 3 packs.\n- **South** sold 2 packs.\n\nRegion | Units per pack\n--- | ---\nNorth | 10\nSouth | 12\n\nHow many units did we sell? Show the calculation.';
+    await show(mixed,'We sold **54 units** in total.\n\n1. **Count each region**\nNorth sold 30 units and South sold 24.\n\\[3 \\times 10 = 30 \\qquad 2 \\times 12 = 24\\]\n\n2. **Add the totals**\n\\[30 + 24 = 54\\]',{ms:3200,steps:[{label:'Checked the calculation',status:'done'}]});
+    assert.equal(await user.locator('[role=row]').count(),3);
+    assert.equal(await user.locator('strong').count(),2);
+    assert.equal(await reply.locator('.scout-step-title').count(),2);
+    await reply.locator('.scout-math svg').first().waitFor();
+    assert.equal(await user.locator('p').evaluate(el=>getComputedStyle(el).fontSize),'13px');
+    assert.equal(await reply.locator('.scout-rich-reply').evaluate(el=>getComputedStyle(el).fontSize),'13px');
+    for(const mode of ['light','dark'])await shot(mode,'format');
+    const flags=await page.evaluate(()=>{
+      const target=document.createElement('button');
+      const sample='## Notes\n- [x] **done**\n  - *nested*\n> A quote\n\nA | B\n--- | ---\n1 | 2\n\n~~~html\n<img src=x> x^2\n~~~\n2*3*4 + 2**3**4\n[read](https://example.org)';
+      return ['prompt','show'].map(key=>{
+        target.replaceChildren();
+        scoutMath[key](target,sample);
+        return [target.querySelectorAll('[role=row]').length,target.querySelectorAll('strong').length,
+          target.querySelectorAll('em').length,target.querySelector('.scout-code-block')?.textContent,
+          target.querySelectorAll('a,button,input,img').length,target.textContent.includes('2*3*4 + 2**3**4'),
+          target.querySelector('.scout-read-quote')?.textContent.trim()];
+      });
+    });
+    for(const row of flags)assert.deepEqual(row,[2,1,1,'<img src=x> x^2',0,true,'A quote']);
+    console.log('PASS mixed math, tables, read-only messages, quotes, nested lists and untrusted markup');
+    const sources=['www.invesco.com/qqq-etf/en/home.html','www.ssga.com/us/en/intermediary/etfs','www.ishares.com/us/products/239710/ishares-russell-2000-etf','www.nasdaq.com/market-activity/etf/qqq','www.morningstar.com/etfs','www.etf.com/QQQ','finance.yahoo.com/quote/DIA/history/'].map(url=>({url:'https://'+url}));
+    const steps=[{label:'Searched the web',status:'done',queries:['10-year ETF returns','site:ssga.com SPY DIA 10-year performance']},
+      {label:'Reviewed web results',status:'done',detail:'7 pages opened'}];
+    const worklog={ms:53000,steps:[...steps,{label:'Checked source references',status:'done'}],sources};
+    await show('Where can I check 10-year returns for QQQ, SPY, IWM and DIA?',
+      'Start with the **fund providers’ performance pages**.\n\n- **QQQ** · Invesco\n- **SPY and DIA** · State Street\n- **IWM** · iShares\n\nCompare annualized total returns for the same end date, with dividends reinvested.',worklog);
+    const activity=reply.locator('.scout-worklog');
+    await activity.evaluate((host,{steps,sources})=>{
+      scoutTimeline.render(host,{started:Date.now()-35000,sources,steps:[...steps,{label:'Checking source references'}]});
+      host.querySelector('summary').click();
+      for(const child of host.parentElement.children)if(child!==host)child.hidden=true;
+    },{steps,sources});
+    assert.equal(await activity.locator('.st-spin').count(),1);
+    assert.equal(await activity.locator('.st-query').first().isVisible(),false);
+    for(const mode of ['light','dark'])await shot(mode,'working');
+    await activity.evaluate((host,work)=>{
+      for(const child of host.parentElement.children)child.hidden=false;
+      scoutTimeline.render(host,work);
+    },worklog);
+    assert.equal(await activity.locator('details').getAttribute('open'),null);
+    assert.equal(await activity.locator('.st-spin').count(),0);
+    for(const mode of ['light','dark'])await shot(mode,'answer');
+    assert.equal(await reply.locator('.st-count,.st-view-all').count(),0);
+    await activity.locator('summary').click();
+    assert.equal(await activity.locator('.st-source:visible').count(),7);
+    assert.deepEqual(await activity.locator('.st-source').evaluateAll(links=>links.map(a=>a.href)),sources.map(s=>s.url));
+    for(const mode of ['light','dark'])await shot(mode,'sources');
+    await page.setViewportSize({width:375,height:1000});
+    for(const mode of ['light','dark'])await shot(mode,'phone');
+    await page.setViewportSize({width:1250,height:1080});
+    const urls=["https://www.invesco.com/qqq-etf/en/home.html","https://www.ssga.com/us/en/individual/etfs/state-street-spdr-sp-500-etf-trust-spy","https://www.ishares.com/us/products/239710/ishares-russell-2000-etf","https://www.ssga.com/us/en/individual/etfs/state-street-spdr-dow-jones-industrial-average-etf-trust-dia"];
+    const funds=[
+      ['QQQ','Nasdaq-100','Invesco QQQ'],['SPY','S&P 500','State Street SPY'],
+      ['IWM','Russell 2000','iShares IWM'],['DIA','Dow Jones Industrial Average','State Street DIA']
+    ];
+    const history={ms:18000,steps:[steps[0],{...steps[1],detail:'4 pages opened'}],
+      sources:urls.map((url,i)=>({url,title:funds[i][2]}))};
+    const question='Where can I check the 10-year returns for QQQ, SPY, IWM and DIA?';
+    const lead='Check the **10-year annualized total return** in the Performance section of each issuer’s page.';
+    const table='| ETF | Official performance page |\n| --- | --- |\n'+
+      funds.map(([ticker,index,title],i)=>'| **'+ticker+'** · '+index+' | ['+title+']('+urls[i]+') |').join('\n');
+    async function preview(name){
+      for(const mode of ['light','dark']){
+        await shot(mode,name+'-thread');
+        const links=reply.locator('a.scout-cited-link');
+        assert.equal(await links.count(),4);
+        assert.ok(await links.evaluateAll(items=>items.every(link=>{
+          const badge=link.nextElementSibling;
+          return getComputedStyle(link).color===getComputedStyle(link.parentElement).color &&
+            getComputedStyle(link).textDecorationLine==='none' &&
+            badge?.matches('a.scout-citation') && badge.href===link.href &&
+            badge.querySelector('img')?.naturalWidth>0;
+        })),name+' '+mode+' uses normal text color and matching publisher links');
+        const entry=await reply.boundingBox(),head=await activity.boundingBox();
+        const end=await reply.locator('.scout-message-actions').boundingBox();
+        const clip={x:entry.x-24,y:head.y-18,width:entry.width+48,height:end.y-head.y+24};
+        if(dir)await page.screenshot({path:join(dir,name+'-'+mode+'.png'),clip,animations:'disabled'});
+      }
+    }
+    await show(question,lead+'\n\n'+table,history);
+    const summary=activity.locator('summary').first();
+    assert.match(await summary.innerText(),/Worked for 18s/);
+    assert.doesNotMatch(await summary.innerText(),/sources/i);
+    assert.equal(await reply.locator('.st-count,.st-view-all,.voice-sources,.st-source:visible').count(),0);
+    await preview('closed');
+    const badges=reply.locator('td .scout-citation');
+    assert.deepEqual(await badges.evaluateAll(b=>b.map(a=>a.href)),urls);
+    await summary.click();
+    assert.equal(await activity.locator('.st-source:visible').count(),4);
+    await preview('expanded');
+    await summary.click();
+    await reply.locator('th button').first().click();
+    assert.equal(await badges.count(),4);
+    assert.ok(await badges.evaluateAll(links=>links.every(a=>a.href===a.previousElementSibling.href)));
+    await page.setViewportSize({width:375,height:1000});
+    await preview('compact');
+    await page.setViewportSize({width:1250,height:1080});
+    await show(question,lead+'\n\n'+funds.map(([ticker,,title],i)=>'- **'+ticker+'** · ['+title+']('+urls[i]+')').join('\n'),history);
+    await preview('bullets');
+    assert.equal(await reply.locator('li .scout-citation').count(),4);
+    const first='The first finding is **supported**.',report=first+'[1]\n\nThe last paragraph has no explicit citation.';
+    const many=Array.from({length:15},(_,i)=>({url:'https://example.org/report/'+i,after:report.length}));
+    await show('Write a research report.',report,{ms:75000},[
+      {...history.sources[0],before:first.length,after:first.length+3},...many]);
+    assert.equal(await reply.locator('.scout-citation').count(),1);
+    assert.equal(await reply.locator('.scout-citation').getAttribute('href'),urls[0]);
+    assert.equal(await reply.locator('.st-view-all,.st-count,.st-source:visible,.voice-sources').count(),0);
+    assert.doesNotMatch(await reply.innerText(),/view all sources|16 sources|\[1\]/i);
+    await summary.click();
+    assert.equal(await activity.locator('.st-source:visible').count(),16);
+    assert.equal(await reply.locator('a:not(.scout-citation):not(.scout-worklog a)').count(),0);
+    const legacy=lead+'\n\n### Sources\n'+history.sources.map(({title,url})=>'- ['+title+']('+url+')').join('\n');
+    await show(question,legacy,history);
+    assert.equal(await reply.locator('a:not(.scout-worklog a)').count(),0);
+    await summary.click();
+    assert.deepEqual(await activity.locator('.st-source:visible').evaluateAll(list=>list.map(a=>a.href)),urls);
+    await show('Include a bibliography.',legacy,history);
+    assert.equal(await reply.locator('li a').count(),4);
+    await show(question,legacy,{...history,sources:history.sources.slice(0,3)});
+    assert.equal(await reply.locator('li a').count(),4,'never discard a unique link');
+    console.log('PASS source disclosure, linked table sort, bullets, and no footer even on a 16-source report');
+    const stepsDone=['Check pricing','Compare plans','Summarize'];
+    await show('Review prices and summarize.','**Plan A** costs less.',undefined,sources,{ms:18000,steps:stepsDone});
+    assert.equal(await reply.locator('summary').count(),1);
+    assert.equal(await summary.innerText(),'Worked for 18s');
+    assert.equal(await reply.locator('li:visible,.st-source:visible').count(),0);
+    await summary.click();
+    assert.deepEqual(await activity.locator('li:visible').allTextContents(),stepsDone);
+    assert.equal(await activity.locator('.st-source:visible').count(),sources.length);
+    assert.equal(await reply.locator('a:not(.scout-worklog a)').count(),0);
+    console.log('PASS one Worked for disclosure holds the workflow steps and its sources');
+    assert.deepEqual(errors,[]);
+    console.log('PASS live and saved activity, seven original links, light/dark, desktop and mobile');
+  }finally{await browser?.close();server.close();}
+}
+run().catch(error=>{console.error(error);process.exitCode=1;});

@@ -8,6 +8,7 @@ import {statuses,examples} from './visual-board.mjs';
 import scoutCatalog from '../../src/features/scout/scout-catalog.js';
 import scoutUtilities from '../../src/features/scout/scout-utilities.js';
 import scoutMath from '../../src/features/scout/scout-math.js';
+import scoutFormat from '../../src/features/scout/scout-format.js';
 import scoutEvidence from '../../src/features/scout/scout-evidence.js';
 import {randomUUID} from 'node:crypto';
 import {answerMeetingQuestion,meetingCalculation,meetingAnswerTimeoutMs} from './meeting-ask.mjs';
@@ -106,13 +107,21 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     if(ms<3000&&work.steps[0].label==='Thinking')return;
     return {ms,steps:work.steps.map(step=>({...step,status:step.status||'done'}))};
   }
-  function message(room,text,report,worklog){
-    // Preserve long explanations across chat entries without breaking a Unicode character.
+  function message(room,text,report,worklog,question){
+    // Bound each transport entry, but let clients typeset a whole response.
+    // Send a formatting flag only, never the original speaker's prompt.
+    const answerId=text.length>3950?randomUUID():undefined;
+    const literal=question&&scoutFormat.exact(question);
     const characters=Array.from(text);
+    let offset=0;
     for(let i=0;i<characters.length;){
       let end=i,size=0;
       while(end<characters.length&&(size+=characters[end].length)<=3950)end++;
-      shareEntry(room,'chat',100,{type:'chat',id:'scout',name:'Scout',scout:true,report:i?undefined:report,...(!i&&worklog?{worklog}:{}),text:characters.slice(i,end).join(''),at:Date.now()});
+      const chunk=characters.slice(i,end).join('');
+      shareEntry(room,'chat',100,{type:'chat',id:'scout',name:'Scout',scout:true,report:i?undefined:report,
+        ...(!i&&worklog?{worklog}:{}),...(literal?{literal:true}:{}),
+        ...(answerId?{answerId,offset}:{}),text:chunk,at:Date.now()});
+      offset+=chunk.length;
       i=end;
     }
   }
@@ -491,7 +500,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
         rememberScoutArtifact(room,artifacts.written(question,answer));
       answer=answer||fallback(question,entries);
       s.histories.set(s.requestedBy,[...history,{role:'user',content:question},{role:'assistant',content:clip(answer,12000)}].slice(-8));
-      message(room,answer,report,completed(s.work));
+      message(room,answer,report,completed(s.work),question);
       s.work=null;
       if(spoken&&!s.muted)publish(room);
       if(!spoken||s.muted)return;
@@ -805,7 +814,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       const computed=meetingCalculation(question,history);
       const work={started:Date.now(),steps:[{label:computed===undefined?'Thinking':'Answered locally'}]};
       const finish=text=>{
-        message(room,text,undefined,completed(work));
+        message(room,text,undefined,completed(work),question);
         peer.scoutHistory=[...history,{role:'user',content:question},{role:'assistant',content:clip(text,12000)}].slice(-8);
       };
       if(computed!==undefined)finish(computed);

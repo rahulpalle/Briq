@@ -1,7 +1,22 @@
 // Keep the model's original text for history, copying, citations and exports.
 // Only the presentation and speech paths consume these derived expressions.
 const scoutMath=(()=>{
-  const shields=/\x60\x60\x60[\s\S]*?(?:\x60\x60\x60|$)|\x60[^\x60\n]*\x60|!?\[[^\]\n]*\]\(https?:\/\/[^\s)]+\)|https?:\/\/\S+/g;
+  const format=typeof module!=='undefined'&&module.exports?require('./scout-format.js'):scoutFormat;
+  const shields=/^[ \t]*(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[ \t]*\r?$|(?![\s\S]))|\x60\x60\x60[\s\S]*?(?:\x60\x60\x60|$)|(?<!\x60)(\x60{1,2})(?!\x60)[^\n]*?(?<!\x60)\2(?!\x60)|!?\[[^\[\]\n]*\]\(https?:\/\/[^\s)]+\)|https?:\/\/\S+/gm;
+  // Preserve data embedded after a request as well as standalone data. This
+  // also applies before a pasted or streamed JSON document is complete.
+  const dataStart=/(?:^|[\n:])[ \t]*(?:\{\s*"|\[\s*(?:\{\s*"|"))/;
+  const sourceStart=/^[ \t]*(?:(?:const|let|var)\s+(?:[\w$]+\s*(?:=|:|;)|[{\[])|import |def |function |<\?xml)/m;
+  const hasFence=/^[ \t]*(?:\x60{3}|~{3})/m;
+  function rawData(text){
+    return dataStart.test(text)&&!hasFence.test(text);
+  }
+  function literalPrompt(text){
+    // A paste may include instructions above raw data or unfenced source.
+    // Do not silently turn a program's XOR or a CSV field into math.
+    return format.literal(text)||!hasFence.test(text)&&
+      (sourceStart.test(text)||dataStart.test(text)||/[:\n]/.test(text)&&format.exact(text));
+  }
   // An escaped currency symbol belongs to the enclosing formula. Only
   // exclude it as a delimiter, otherwise it splits the expression in two.
   const delimiters=/\\\[([\s\S]{1,2048}?)\\\]|(?<!\\)\$\$([\s\S]{1,2048}?)(?<!\\)\$\$|\\\(([\s\S]{1,2048}?)\\\)|(?<![\\\w$])\$(?![\s$])((?:\\\$|[^\n$]){1,512}?)(?<![\\\s])\$(?![\w$])/g;
@@ -14,7 +29,7 @@ const scoutMath=(()=>{
       .replace(/(\d)%/g,'$1\\%').replace(/(?<!\\)\$(?=\d)/g,'\\$$')
       .replace(/\bsqrt\(([^()\n]+)\)/g,'\\sqrt{$1}')
       .replace(/(?<![\w\\])([a-zA-Z]|\d+|\([^()\n]+\))\^(?:\{1\/2\}|\(1\/2\)|1\/2(?![\d/]))/g,'\\sqrt{$1}')
-      .replace(/\^\(([^()\n]{1,32})\)/g,'^{$1}').replace(/\^([+-]?\d{2,}|[+-]\d)/g,'^{$1}')
+      .replace(/\^\(([^()\n]{1,32})\)/g,'^{$1}').replace(/\^([+-]?\d+\.\d+|[+-]?\d{2,}|[+-]\d)/g,'^{$1}')
       .replace(/(?<![\w./^])(\d+)\s*\/\s*(\d+)(?![\w/]|[.]\d)/g,'\\frac{$1}{$2}');
   }
   // These unit and symbol shortcuts are for a draft only. They share the
@@ -126,7 +141,7 @@ const scoutMath=(()=>{
     return s.replace(/[ \t]+/g,' ').trim();
   }
   function compose(text){
-    if(!/[\\^$]|sqrt\(|[α-ωΑ-Ω]_/.test(text)||text.length>64000)return text;
+    if(!/[\\^$]|sqrt\(|[α-ωΑ-Ω]_/.test(text)||text.length>64000||literalPrompt(text))return text;
     let out='',pos=0;
     for(const m of formulas(text,true)){
       const raw=text.slice(m.start,m.end);
@@ -188,12 +203,13 @@ const scoutMath=(()=>{
     });
   }
   function speech(text){
+    if(format.literal(text))return text;
     let out='',pos=0;
     for(const m of formulas(text,false,Infinity)){
       out+=text.slice(pos,m.start)+readable(m.tex,true);
       pos=m.end;
     }
-    return (out+text.slice(pos)).replace(/\*\*([^*]+)\*\*/g,'$1');
+    return format.withoutEmphasis(out+text.slice(pos));
   }
 
   // Keep rendering local. Never evaluate links, macro definitions, styling,
@@ -314,14 +330,7 @@ const scoutMath=(()=>{
     span.replaceChildren(alt,...(parts||[copy]));
   }
   function simple(host,text){
-    let pos=0;
-    for(const m of text.matchAll(/\x60\x60\x60([\s\S]*?)\x60\x60\x60|\x60([^\x60\n]+)\x60|\*\*([^*\n]+)\*\*/g)){
-      const el=document.createElement(m[3]?'b':'code');
-      el.textContent=m[1]??m[2]??m[3];
-      host.append(text.slice(pos,m.index),el);
-      pos=m.index+m[0].length;
-    }
-    host.append(text.slice(pos));
+    format.inline(host,text);
   }
   // Preserve a whole formula as one logical Markdown line. A continuation
   // such as "+ \frac{...}" is not a new list item. Keep offsets lossless.
@@ -344,8 +353,8 @@ const scoutMath=(()=>{
     const render=(el,source)=>{
       if(!append(el,source,write))write(el,source);
     };
-    if(scoutFormat.steps(host,rows,render))return true;
-    if(readOnly)scoutFormat.blocks(host,rows,render);
+    if(format.steps(host,rows,render))return true;
+    if(readOnly)format.blocks(host,rows,render);
     return false;
   }
   function append(host,text,write=simple){
@@ -406,39 +415,67 @@ const scoutMath=(()=>{
     host.append(fragment);
     return true;
   }
-  function show(host,text){
+  // Keep the submitted and copied text intact. Typed instructions are
+  // never turned into active links or executable code.
+  function prompt(host,text){
+    host.dir='auto';
+    if(literalPrompt(text)){
+      host.textContent=text;
+      return;
+    }
+    const render=(el,value)=>{
+      if(!append(el,value,simple))simple(el,value);
+    };
+    if(/^[ \t]*(?:#{1,6}\s|\x60{3}|~{3}|>\s|[-*+•]\s|\d+[.)]\s)/m.test(text)||/\|.+\r?\n\s*\|?\s*:?-{2,}/.test(text)){
+      format.blocks(host,lines(text),render,value=>value);
+    }else render(host,text);
+  }
+  function show(host,text,write=simple,options={}){
     host.replaceChildren();
     host.classList.remove('scout-math-reply');
-    formatted(host,lines(text),simple,true);
+    host.dir='auto';
+    if(options.literal||format.literal(text)||options.prompt&&format.exact(options.prompt)||
+      options.streaming&&rawData(text))host.textContent=text;
+    else formatted(host,lines(options.streaming?preview(text):text),write,true);
   }
   function preview(text){
     // Keep a half-streamed expression off screen until the closing delimiter
     // arrives. Never truncate the saved, final reply.
-    let pending=-1;
-    for(const m of text.matchAll(/\\[()[\]]|\$\$/g)){
-      if(m[0]==='$$')pending=pending<0?m.index:-1;
-      else pending=/[([]/.test(m[0])?m.index:-1;
+    if(!/\\[[(]|\$\$/.test(text))return text;
+    let pending=-1,close='';
+    const protectedSpans=text.matchAll(shields);
+    let shield=protectedSpans.next().value;
+    for(const m of text.matchAll(/(?<!\\)(?:\\[()[\]]|\$\$)/g)){
+      while(shield&&m.index>=shield.index+shield[0].length)shield=protectedSpans.next().value;
+      if(shield&&m.index>=shield.index)continue;
+      if(pending>=0){
+        if(m[0]===close)pending=-1;
+      }else if(m[0]==='$$'||/[([]/.test(m[0])){
+        pending=m.index;
+        close=m[0]==='$$'?'$$':m[0]==='\\['?'\\]':'\\)';
+      }
     }
     return pending<0?text:text.slice(0,pending)+'…';
   }
-  function work(host,controls){
+  function work(host,controls,compact=false){
     const gap=host.querySelector(':scope > .scout-paragraph-break:has(+ .scout-solution)') || host.querySelector('.scout-paragraph-break');
     if(!gap || gap.parentElement!==host || !gap.previousSibling)return;
     const detail=document.createElement('span');
     const button=document.createElement('button');
     button.type='button';
     button.className='scout-work-toggle';
-    button.setAttribute('aria-expanded','true');
-    button.textContent='Answer only';
     while(gap.nextSibling)detail.append(gap.nextSibling);
     gap.after(detail);
-    button.onclick=()=>{
-      detail.hidden=gap.hidden=!detail.hidden;
-      button.setAttribute('aria-expanded',String(!detail.hidden));
-      button.textContent=detail.hidden?'Show work':'Answer only';
-    };
-    controls.append(button);
+    function expand(open){
+      detail.hidden=gap.hidden=!open;
+      button.setAttribute('aria-expanded',String(open));
+      button.textContent=open?(compact?'Hide work':'Answer only'):'Show work';
+    }
+    expand(!compact);
+    button.onclick=()=>expand(detail.hidden);
+    if(compact)gap.before(button);
+    else controls.append(button);
   }
-  return {append,show,lines,formatted,speech,work,formulas,preview,compose,bindComposer};
+  return {append,show,prompt,lines,formatted,speech,work,formulas,preview,compose,bindComposer};
 })();
 if(typeof module!=='undefined')module.exports=scoutMath;

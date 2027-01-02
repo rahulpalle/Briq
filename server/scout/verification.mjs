@@ -170,7 +170,16 @@ export function citationReport(answer){
 export function planChecks(prompt,context){
   const expected=resultOf(utilities.concise(prompt));
   const quantity=quantityCheck(prompt);
-  const json=/^(?:return|respond with|output|give me) (?:only (?:valid )?json|(?:valid )?json only)\b/im.test(prompt);
+  // Only enforce machine-readable output for a direct instruction.
+  const json=prompt.split(/(?:\r?\n|[.!?]\s+)/).some(part=>{
+    const line=part.trim().replace(/^please\s+/i,'');
+    if(/^(?:valid )?json only(?=\s*(?:[.!?:]|$))/i.test(line))return true;
+    const instruction=line.match(/^(only\s+)?(?:return|reply|respond|output|give me|answer)\s+/i);
+    if(!instruction)return false;
+    const format=line.slice(instruction[0].length).replace(/^(?:(?:this|it|the (?:answer|result))\s+)?(?:(?:with|in|as)\s+)?/i,'');
+    return /^(?:only (?:valid )?json|(?:valid )?json only)\b/i.test(format) ||
+      !!instruction[1] && /^(?:valid )?json\b/i.test(format);
+  });
   const spec=contract(prompt);
   const sources=normalizeSources(context);
   const report=sources.length>1?evidenceReport(sources):undefined;
@@ -193,6 +202,7 @@ export function planChecks(prompt,context){
 }
 
 export async function checkedResult(prompt,plan,activity,signal){
+  if(plan.json)return;
   const numeric=plan.quantity;
   const result=numeric??await traceScript(prompt,signal);
   if(result!==undefined){
@@ -203,9 +213,16 @@ export async function checkedResult(prompt,plan,activity,signal){
 }
 
 export {requestedFormat};
+// A single envelope is unambiguous. Never guess where the requested
+// value begins inside prose or alter the contents of a JSON string.
+export function jsonValue(text){
+  if(typeof text!=='string')return text;
+  const fence=text.trim().match(/^(\x60{3}|~~~)(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n\1$/i);
+  return fence?fence[2]:text;
+}
 export async function verifyAnswer(text,plan,{activity=()=>{},signal}={}){
   const passed=[];
-  if(typeof text!=='string'||!text.trim()||text.length>60000)return {passed};
+  if(!plan.json && (typeof text!=='string'||!text.trim()||text.length>60000))return {passed};
   const {expected,json,spec,sources,report}=plan;
   const emit=(label,failed=false)=>activity('checked',{label,failed});
   const success=(code,label)=>{passed.push(code);emit(label);};
@@ -213,7 +230,7 @@ export async function verifyAnswer(text,plan,{activity=()=>{},signal}={}){
   const start=label=>activity('check',{label});
   if(json){
     start('Checking JSON');
-    try{JSON.parse(text);}
+    try{if(typeof text!=='string')throw Error();JSON.parse(text);}
     catch{return failure('json',guidance.json,'Invalid JSON');}
     success('json','Parsed the JSON response');
     return {passed};

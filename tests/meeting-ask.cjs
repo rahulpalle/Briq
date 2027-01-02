@@ -42,6 +42,22 @@ async function main(){
     assert.deepEqual(await asked.json(),{answer:'You decided to ship the beta on Friday.'});
     assert.equal(calls.length,1);
     console.log('Meeting questions answered from the live transcript.');
+    for(const entry of [{text:'Return plain text. **Example**',displayAsPrompt:true},
+      {text:'**Example**',scout:true,literal:true},{text:'Ordinary chat'}]){
+      const sent=await fetch(api+'/chat',{method:'POST',headers,body:JSON.stringify(entry)});
+      assert.equal(sent.status,200);
+    }
+    const guest=await fetch(api+'/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Guest'})});
+    assert.equal(guest.status,201);
+    const {chat}=await guest.json();
+    assert.equal(chat[0].displayAsPrompt,true);
+    assert.equal(chat[0].id,host.id);
+    assert.equal(chat[0].scoutPrompt,undefined);
+    assert.equal(chat[1].literal,true);
+    assert.equal(chat[1].text,'**Example**');
+    assert.equal(chat[2].literal,undefined);
+    assert.equal(chat[2].displayAsPrompt,undefined);
+    console.log('Prompt and literal reply formatting retained for a late guest without the Scout participant.');
   }finally{
     await new Promise(resolve=>server.close(resolve));
   }

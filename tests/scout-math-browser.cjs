@@ -97,7 +97,9 @@ async function themes(page,locator,name,count){
   let response=days;
   const server=createLocalMeeting({apiKey:'fixture',models:['fixture'],
     queryModel:async()=>Response.json({output:[{type:'message',content:[{type:'output_text',text:response}]}]}),
-    meetingNetworkConfig:{meetingParticipant:{voice:async text=>{meetingVoice.push(text);return null;}},askShared:async()=>radii},
+    meetingNetworkConfig:{meetingParticipant:{voice:async text=>{meetingVoice.push(text);return null;}},
+      askShared:async({question})=>question.includes('trials')?longAnswer:
+        question.includes('plain text')?'**literal** x^2':radii},
     meetingArchiveDirectory:dir,collabDirectory:join(dir,'collab')});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const origin='http://127.0.0.1:'+server.address().port;
@@ -216,6 +218,20 @@ async function themes(page,locator,name,count){
     console.log('PASS 40 steps, mixed headings and bullets, 164 rendered formulas and original message retention');
     console.log('PASS Chat, mobile, read aloud, work visibility and source preservation');
 
+    response='\\(7^2 \\times 2{,}800\\) is **137,200**.\n\n\\(7^2\\) means “7 squared”: \\(7 \\times 7 = 49\\). Then \\(49 \\times 2{,}800 = 137{,}200\\).';
+    await p.evaluate(()=>sendAssistantMessage('7² what is this time 2800noirno'));
+    const show=last.getByRole('button',{name:'Show work'});
+    await show.waitFor({timeout:5000});
+    assert.equal(await last.locator('.scout-math:visible').count(),1);
+    await show.click();
+    assert.equal(await last.locator('.scout-math:visible').count(),4);
+    await last.getByRole('button',{name:'Hide work'}).click();
+    assert.equal(await last.locator('.scout-math:visible').count(),1);
+    assert.equal(await p.evaluate(()=>assistantConversation().content.at(-1).text),response);
+    await p.evaluate(()=>sendAssistantMessage('Explain the previous calculation step by step.'));
+    assert.equal(await last.locator('.scout-math:visible').count(),4);
+    console.log('PASS repeated arithmetic is expandable and explicit explanations stay open');
+
     // A math prompt, or even an ordinary prompt followed by a math answer,
     // used to change size after rendering. Include both alongside plain text.
     response='The review is on Friday.';
@@ -285,6 +301,29 @@ async function themes(page,locator,name,count){
     }
     assert.match(meetingVoice.join(' '),/squared/);
     assert.doesNotMatch(meetingVoice.join(' '),/[\\^{}*]/);
+    await host.fill('#message','@Scout Explain the **trials** with the equations for each.');
+    await host.press('#message','Enter');
+    for(const r of [host,guest]){
+      const whole=r.locator('#messages li[data-answer-id] > button[data-source]');
+      await whole.waitFor();
+      await checkLongAnswer(r,whole);
+      assert.equal(await whole.getAttribute('data-source'),longAnswer);
+      assert.equal(await whole.locator('strong:visible').count(),40);
+    }
+    assert.equal(await host.locator('#messages li.own-message button strong:visible').last().innerText(),'trials');
+    await guest.evaluate(()=>{
+      const text='**Keep this value**';
+      appendMeetingEntry({type:'chat',id:'scout',name:'Scout',scout:true,text,at:Date.now()});
+    });
+    assert.equal(await guest.locator('#messages li.chat-continuation:last-child button strong:visible').innerText(),'Keep this value');
+    await host.fill('#message','@Scout Output plain text. Show the literal example.');
+    await host.press('#message','Enter');
+    for(const r of [host,guest]){
+      const literal=r.locator('#messages li.scout-reply > button[data-source]').filter({hasText:'**literal** x^2'});
+      await literal.waitFor();
+      assert.equal(await literal.locator('*').count(),0);
+    }
+    console.log('PASS long shared answer, own and consecutive bold text, and exact output for both participants');
     await guest.evaluate(a=>showMeetingScoutReply(a),days);
     await themes(guest,guest.locator('#scout-reply-text'),'meeting-private',4);
     await guest.evaluate(a=>showMeetingScoutReply(a),valuation);

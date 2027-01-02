@@ -8,6 +8,7 @@ test(async({page,call,type,wait,shot})=>{
   const panes=call.locator('iframe[data-scout-view]:visible');
   const prompts=[
     ['plain','When is the review?',date=>'The review is on '+date+'.'],
+    ['emphasis','When is the next review?',date=>'The next review is on __'+date+'__.'],
     ['ordered','What are our next steps?',date=>'1. Review the plan on '+date+'.\n2. Confirm the release date.'],
     ['headline','What is the plan for the project?',date=>'## Launch plan\nReview the plan on '+date+'.']
   ];
@@ -26,7 +27,7 @@ test(async({page,call,type,wait,shot})=>{
     for(const [kind,question,reply] of prompts){
       const date='May '+day++;
       answer=reply(date);
-      await Promise.all([
+      const [speech]=await Promise.all([
         page.waitForRequest(r=>r.url().endsWith('/api/scout-voice') && r.postDataJSON()?.speak?.includes(date)),
         type(question)
       ]);
@@ -35,10 +36,14 @@ test(async({page,call,type,wait,shot})=>{
       await page.locator('#scout-voice[data-state=Listening]').waitFor();
 
       // A saved, spoken answer can still be hidden inside a workspace receipt.
-      const plain=kind==='plain';
+      const plain=kind==='plain'||kind==='emphasis';
       const result=call.locator(plain || count ? '.voice-caption' : '.voice-panel');
       await result.filter({hasText:date}).waitFor();
       assert.equal(await call.locator('.scout-rich-reply:visible').count(),plain?0:1);
+      if(kind==='emphasis'){
+        assert.equal(await result.locator('strong').innerText(),date);
+        assert.doesNotMatch(speech.postDataJSON().speak,/__/);
+      }
       if(kind==='ordered')assert.equal(await result.locator('ol li').count(),2);
       if(kind==='headline')await result.getByRole('heading',{name:'Launch plan'}).waitFor();
       assert.equal(await panes.count(),count);

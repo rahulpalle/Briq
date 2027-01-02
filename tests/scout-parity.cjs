@@ -104,7 +104,7 @@ async function main(){
     await input.fill(prompt);await input.press('Enter');
     await page.waitForFunction(()=>/^(Checked |The Oak |The other |The last |Unexpected page)/.test(document.querySelector('.voice-caption').textContent));
     const answer=await page.locator('.voice-caption').innerText();
-    if(answer.startsWith('The Oak '))assert.equal(await page.locator('#scout-voice .voice-sources a').first().getAttribute('href',{timeout:2400}),link);
+    if(answer.startsWith('The Oak '))assert.equal(await page.locator('#scout-voice .scout-worklog .st-source').first().getAttribute('href',{timeout:2400}),link);
     await page.locator('.end-voice').click();
     return answer;
   };

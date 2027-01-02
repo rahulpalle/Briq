@@ -614,6 +614,18 @@ async function translateEntry(entry) {
     }
   }catch{}
 }
+function renderMeetingScoutText(line,button,source,literal) {
+  button.dataset.source=source;
+  scoutMath.show(button,source,undefined,{literal});
+  button.setAttribute('aria-label','Scout, '+line.dataset.time+': '+(literal?source:scoutMath.speech(source)));
+  line.querySelector(':scope > .scout-work-toggle')?.remove();
+  scoutMath.work(button,line);
+}
+function rememberMeetingMessage(entry){
+  meetingChatEntries.push(entry);
+  if(meetingChatEntries.length>100)meetingChatEntries.shift();
+  publishMeetingScoutContext();
+}
 function appendMeetingEntry(entry, live=false) {
   if(window.roomScout&&entry.messageId&&meetingChatEntries.some(e=>e.messageId===entry.messageId)){
     if(entry.draft)window.roomScout.updateDraft(entry);
@@ -629,6 +641,20 @@ function appendMeetingEntry(entry, live=false) {
     const thinking=log.querySelector('.scout-thinking');
     thinking?.remove();
     const previous=log.lastElementChild;
+    // A code fence, table or equation may straddle transport entries. Only
+    // join contiguous parts of the same answer. Keep the raw events for sync.
+    if(scout && entry.answerId && previous?.dataset.answerId===entry.answerId){
+      const original=previous.querySelector(':scope > button[data-source]');
+      if(original && original.dataset.source.length===entry.offset){
+        const follow=log.scrollHeight-log.scrollTop-log.clientHeight<44;
+        renderMeetingScoutText(previous,original,original.dataset.source+entry.text,entry.literal);
+        if(thinking)log.append(thinking);
+        if(follow)log.scrollTop=log.scrollHeight;
+        rememberMeetingMessage(entry);
+        return;
+      }
+    }
+    if(scout && entry.answerId && entry.offset===0)line.dataset.answerId=entry.answerId;
     line.dataset.sender=scout?'scout':entry.id;
     line.dataset.at=String(at.getTime());
     if(previous && at.getTime()-Number(previous.dataset.at)>=meetingLogPause){
@@ -642,11 +668,13 @@ function appendMeetingEntry(entry, live=false) {
     speaker.textContent=scout?'Scout':entry.name;
     const text=document.createElement('button');
     text.type='button';
-    if(scout){
-      text.dataset.source=entry.text;
-      scoutMath.show(text,entry.text);
-    }else text.textContent=entry.text;
-    text.setAttribute('aria-label',(scout?'Scout':entry.name)+', '+time.textContent+': '+(scout?scoutMath.speech(entry.text):entry.text));
+    if(!scout){
+      if(entry.displayAsPrompt||entry.scoutPrompt||meetingScoutParts(entry.text)){
+        text.dataset.source=entry.text;
+        scoutMath.prompt(text,entry.text);
+      }else text.textContent=entry.text;
+      text.setAttribute('aria-label',entry.name+', '+time.textContent+': '+entry.text);
+    }
     // Consecutive messages share the first row's header. Keep each export timestamp intact.
     function revealTime(show){
       let first=line;
@@ -671,7 +699,7 @@ function appendMeetingEntry(entry, live=false) {
     line.append(speaker,time);
     if(scout&&entry.worklog)line.append(scoutTimeline.view(entry.worklog));
     line.append(text);
-    if(scout)scoutMath.work(text,line);
+    if(scout)renderMeetingScoutText(line,text,entry.text,entry.literal);
     if(scout&&entry.report)window.roomScout?.renderReport(line,entry.report,entry.messageId||entry.at);
     const atBottom=log.scrollHeight-log.scrollTop-log.clientHeight<44;
     if(scout&&entry.draft&&window.roomScout)window.roomScout.renderDraft(entry,live);
@@ -680,9 +708,7 @@ function appendMeetingEntry(entry, live=false) {
     if(log.childElementCount>100)log.firstElementChild.remove();
     if(atBottom)log.scrollTop=log.scrollHeight;
     byId('export-chat').hidden=false;
-    meetingChatEntries.push(entry);
-    if(meetingChatEntries.length>100)meetingChatEntries.shift();
-    publishMeetingScoutContext();
+    rememberMeetingMessage(entry);
   } else {
     if(!entry.liveOnly){
       const key=entry.transcriptId || 'draft:'+entry.id;
@@ -2118,10 +2144,10 @@ function activateMeetingScoutMention(field){
   }
   return true;
 }
-function showMeetingScoutReply(text){
+function showMeetingScoutReply(text,prompt){
   const reply=byId('scout-reply'), line=byId('scout-reply-text');
   if(!reply || !line)return;
-  scoutMath.show(line,text);
+  scoutMath.show(line,text,undefined,{prompt});
   reply.hidden=false;
 }
 function closeMeetingScoutSummon(){
@@ -2148,10 +2174,10 @@ function showMeetingScoutThinking(on){
   log.append(line);
   log.scrollTop=log.scrollHeight;
 }
-async function publishMeetingScoutChat(text,scout=false){
+async function publishMeetingScoutChat(text,scout=false,literal=false){
   const owner=session;
   if(!owner)return;
-  await request('chat',{text,scout},owner);
+  await request('chat',{text,scout,...(scout?{literal}:{displayAsPrompt:true})},owner);
 }
 async function finishMeetingScoutAsk(id,question,text){
   if(meetingScoutPending && meetingScoutPending.id!==id)return;
@@ -2162,12 +2188,12 @@ async function finishMeetingScoutAsk(id,question,text){
   const answer=String(text || '').trim() || 'Scout couldn’t answer. Try again.';
   showMeetingScoutThinking(false);
   try{
-    await publishMeetingScoutChat(answer,true);
+    await publishMeetingScoutChat(answer,true,scoutFormat.exact(question));
     if(!/^Scout couldn’t|^Could not|^Ask |^Wait |^Nothing |^Meeting questions/.test(answer))
       meetingScoutHistory=[...meetingScoutHistory,{role:'user',content:question},{role:'assistant',content:answer}].slice(-8);
   }catch(error){
     say(error.message);
-    showMeetingScoutReply(answer);
+    showMeetingScoutReply(answer,question);
   }finally{meetingScoutBusy=false;}
 }
 async function answerMeetingScoutAsk(question,id){
@@ -2400,7 +2426,8 @@ byId('notes-form').onsubmit=async event=>{
 };
 for(const [action,log] of [['chat','messages'],['transcript','transcript-lines']]){
   byId('export-'+action).onclick=()=>exportMeetingText('meeting-'+action,action==='transcript'?meetingTranscriptText(transcriptEntries):[...byId(log).children].filter(line=>!line.matches('.scout-thinking,.meeting-attachment,.ms-card')).map(line=>{
-    const [speaker,time,text]=line.children;
+    const [speaker,time,first]=line.children;
+    const text=line.querySelector(':scope > button[data-source]')||first;
     return '['+time.dateTime+'] '+speaker.textContent+': '+(text.dataset.source??text.textContent);
   }).join('\n'));
 }
