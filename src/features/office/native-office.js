@@ -700,8 +700,8 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
   let closedClean=false;
   let previous = isNew ? undefined : file;
   const readFile = () => ({ ...file, name: name.value.trim(), officeExtension: extension, officeExcerpt: excerpt, officeSheetPreview: sheetPreview });
-  let draft, composing=false, saveDraft=false, applyingDraft=false, finishOpening, settleTimer;
-  const dirty = () => Boolean(draft?.value) || cellEditing || formulaEditing || formulaRevision !== savedFormulaRevision ||
+  let draft, finishRecovery=false, composing=false, saveDraft=false, applyingDraft=false, finishOpening, settleTimer;
+  const dirty = () => Boolean(draft?.changed) || cellEditing || formulaEditing || formulaRevision !== savedFormulaRevision ||
     revision !== savedRevision || name.value.trim() !== file.name || Boolean(pending);
   function display(message) { status.textContent = message; submit.title = 'Save · ' + message; }
   function setBusy() {
@@ -799,17 +799,26 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
   let progressTimer,openingDocumentStatus;
   // Only the current, authorized mount owns this input. Never send draft text
   // through a preloader or persist it in a shared browser cache.
-  function startupInput(){
-    if(draft)return draft;
-    const field=element('textarea','','office-startup-text');
-    const destination={Doc:'at the start of the document',Sheet:'in column A on a new row',
-      Slide:'in a new text box on the current slide',Drawing:'in a new text box on the current page'}[file.type];
-    field.placeholder='Start typing '+destination+'…';
-    field.setAttribute('aria-label',field.placeholder);
+  async function startupInput(preview,openingFrame){
+    if(!draft){
+      const blob=await sourceBlob();
+      const session=await progressiveOfficePage(file,blob,extension,blank);
+      if(disposed || frame!==openingFrame || ready || !preview.isConnected ||
+          sharedEditingSessions.get(file.id)?.role==='viewer')return;
+      draft=session;
+      bindInput(session.root);
+    }
+    notice.removeAttribute('role');
+    preview.inert=false;
+    preview.classList.add('editing');
+    preview.replaceChildren(draft.root);
+    focusCanvas();
+  }
+  function bindInput(field){
     field.addEventListener('compositionstart',()=>{composing=true;});
     field.addEventListener('compositionend',()=>{composing=false;settleDraft();});
     field.addEventListener('input',()=>{
-      display(field.value?'Unsaved · Waiting for editor':'Opening…');
+      display(draft.changed?'Unsaved · Waiting for editor':'Opening…');
       settleDraft();
     });
     field.addEventListener('keydown',event=>{
@@ -820,21 +829,22 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
         settleDraft();
       }
     });
-    draft=field;
-    return field;
+
   }
   function settleDraft(){
-    if(applyingDraft || draft?.readOnly || !finishOpening || disposed)return;
+    if(finishRecovery || applyingDraft || draft?.root.inert || !finishOpening || disposed)return;
     clearTimeout(settleTimer);
     if(composing)return;
-    if(!draft?.value){finishOpening();return;}
+    if(!draft?.changed){finishOpening();return;}
     // Wait for a pause between keystrokes before moving focus across frames.
     settleTimer=setTimeout(()=>{
       if(composing || disposed || !finishOpening)return;
       if(sharedEditingSessions.get(file.id)?.role==='viewer'){recoverDraft();return;}
       applyingDraft=true;
-      draft.readOnly=true;
-      port.postMessage({kind:'startup-text',value:draft.value});
+      const changes=draft.changes();
+      draft.root.inert=true;
+      form.focus({preventScroll:true});
+      port.postMessage({kind:'startup-text',changes});
       settleTimer=setTimeout(recoverDraft,15000);
     },350);
   }
@@ -844,10 +854,11 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     clearTimeout(settleTimer);
     // A missing acknowledgement is ambiguous. Do not replay an edit twice.
     const resume=button('Continue to editor',()=>{saveDraft=false;finishOpening?.();});
-    notice.replaceChildren(element('p','Could not confirm insertion. Copy your text before continuing.'),draft,resume);
-    draft.readOnly=true;
-    draft.focus();
-    draft.select();
+    draft.root.inert=false;
+    for(const node of draft.root.querySelectorAll('[contenteditable]'))node.contentEditable='false';
+    notice.querySelector('.office-load-status')?.remove();
+    notice.append(element('p','Could not safely apply your edits. Copy the changes you need before continuing.'),resume);
+    finishRecovery=true;
   }
   function openingStatus(openingFrame,openingDocument) {
     clearInterval(progressTimer);
@@ -863,8 +874,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     preview.inert=true;
     notice.replaceChildren(preview,info);
     if(!refreshView && sharedEditingSessions.get(file.id)?.role!=='viewer'){
-      notice.prepend(startupInput());
-      queueMicrotask(focusCanvas);
+      startupInput(preview,openingFrame).catch(()=>{}); // Unsupported imports retain the native opening path.
     }
     notice.hidden=false;
     try {
@@ -873,15 +883,6 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     } catch {} // A missing thumbnail must never prevent editing.
     if (!preview.firstChild) {
       preview.append(element('strong',file.name));
-      // Some imports have no stored excerpt yet. Use the editor's existing
-      // source read and only formats that need no native conversion.
-      if (file.officeBlob && /^(docx|xlsx|pptx|ods|odt|odp)$/.test(extension)) {
-        sourceBlob().then(async blob=>{
-          if (!preview.isConnected || !blob || blob.size>2*1024*1024) return;
-          const page=await libraryPreviews.packagePage(blob,file,AbortSignal.timeout(3000),true);
-          if (preview.isConnected && page) preview.replaceChildren(page);
-        }).catch(()=>{});
-      }
     }
     function update() {
       const state=openingFrame.contentWindow?.officeLoadProgress;
@@ -893,8 +894,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
         bar.value=bytes;
         label='Loading editor · '+Math.floor(bytes*100/bar.max)+'%';
       } else bar.removeAttribute('value');
-      const text=label;
-      if (caption.textContent!==text) caption.textContent=text;
+      if (caption.textContent!==label) caption.textContent=label;
     }
     openingDocumentStatus=()=>{
       clearInterval(progressTimer);
@@ -993,7 +993,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
       startupFailed=true;
       surface.removeAttribute('aria-busy');
       notice.replaceChildren(element('p', message));
-      if(draft)notice.prepend(draft);
+      if(draft)notice.prepend(draft.root);
       notice.append(button('Retry opening',()=>{form.focus({preventScroll:true});startFrame();}));
       if (drawingSource) notice.append(button('Choose another diagram',importDiagram));
       else if (file.officeBlob) notice.append(button('Download saved file', () => downloadSavedOfficeFile(file)));
@@ -1184,7 +1184,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     clearTimeout(settleTimer);
     finishOpening=undefined;
     applyingDraft=false;
-    if(draft)draft.readOnly=false;
+    if(draft)draft.root.inert=false;
     stopFrame();startupFailed=false;
     const target=officeTarget(file,Boolean(isNew && blank && !file.officeBlob));
     const safeToReuse=!drawingSource && !csv && canPrepareOfficeFile(file) && (!isNew || target.blank);
@@ -1197,7 +1197,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     const verified=prior && candidate.opening && shared.user && shared.user===sharedEditingSessions.get(file.id)?.user &&
       prior.user===shared.user && prior.role===shared.role &&
       prior.contentVersion===shared.contentVersion && prior.file.ext===shared.file.ext && prior.file.bytes===shared.file.bytes;
-    const matching=draft?.value ? undefined : verified ? candidate : safeToReuse ? preparedOfficeEngine(target) : undefined;
+    const matching=draft?.changed ? undefined : verified ? candidate : safeToReuse ? preparedOfficeEngine(target) : undefined;
     if(candidate && !verified && candidate.opening)candidate.discard();
     const available=[...idleOfficeEngines].filter(engine=>!engine.opening ||
       (engine.snapshot && !engine.snapshot.sharedId));

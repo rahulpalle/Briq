@@ -1119,39 +1119,86 @@ Module.zetajs.then(bridge => {
       try { math?.dispose(); } finally { if (files.exists(url)) files.kill(url); }
     }
   }
-  // Apply plain text to the real model, without replacing the original package,
-  // evaluating pasted formulas, or overwriting an occupied cell.
-  function insertStartupText(value) {
-    if (!value || model.isReadonly()) throw Error('This file is read-only.');
+  // Resolve and validate the entire batch before changing the Office model.
+  function applyStartupEdits(changes){
+    if(!changes?.length || model.isReadonly())throw Error('Read only');
     const controller=model.getCurrentController(),factory=formats[extension][0];
-    if(factory==='swriter'){
-      const cursor=writerCursorAt(0);
-      cursor.setString(value.replace(/\n/g,'\r'));
-      try { controller.getViewCursor().gotoRange(cursor.getEnd(),false); } catch {}
-    }else if(factory==='scalc'){
-      const sheet=controller.getActiveSheet();
-      if(sheet.isProtected())throw Error('The sheet is protected.');
-      const cursor=sheet.createCursor();
-      cursor.gotoEndOfUsedArea(true);
-      const first=sheet.getCellByPosition(0,0);
-      const used=cursor.getRangeAddress();
-      const empty=!used.EndColumn && !used.EndRow && !first.getFormula();
-      const cell=empty ? first : sheet.getCellByPosition(0,used.EndRow+1);
-      if(cell.getFormula() || cell.getIsMerged())throw Error('Choose an empty cell.');
-      cell.setString(value);
-      try { controller.select(cell); } catch {}
-    }else{
-      const page=controller.getCurrentPage();
-      const shape=model.createInstance('com.sun.star.drawing.TextShape');
-      page.add(shape);
-      try{
-        const width=page.getPropertyValue('Width');
-        shape.setPosition(new css.awt.Point({X:Math.round(width/10),Y:1500}));
-        shape.setSize(new css.awt.Size({Width:Math.round(width*0.8),Height:1400}));
+    const normalize=value=>value.replace(/\r\n?/g,'\n');
+    const check=ok=>{if(!ok)throw Error('The imported content differs');};
+    const actions=changes.map(change=>{
+      const {original,value,page,index}=change;
+      if(factory==='scalc'){
+        const sheet=change.sheet?model.getSheets().getByName(change.sheet):controller.getActiveSheet();
+        const cell=sheet.getCellByPosition(change.col,change.row);
+        check(!sheet.isProtected() || !cell.getPropertyValue('CellProtection').IsLocked);
+        check(!cell.getIsMerged() && cell.getPropertyValue('Validation').getPropertyValue('Type')===css.sheet.ValidationType.ANY);
+        const formula=cell.getType()===css.table.CellContentType.FORMULA;
+        const numeric=cell.getType()===css.table.CellContentType.VALUE;
+        check(formula ? cell.getPropertyValue('FormulaLocal')===original :
+          normalize(cell.getString())===original || numeric && String(cell.getValue())===original);
+        return ()=>{
+          if(value.startsWith('='))cell.setPropertyValue('FormulaLocal',compatibleFormula(value));
+          else if((numeric || !original) && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && Number.isFinite(Number(value)))cell.setValue(Number(value));
+          else cell.setString(value);
+          return ()=>{controller.setActiveSheet(sheet);controller.select(cell);};
+        };
+      }
+      const writer=factory==='swriter';
+      const draw=writer?null:model.getDrawPages().getByIndex(page);
+      if(draw && index===null)return ()=>{
+        const shape=model.createInstance('com.sun.star.drawing.TextShape');
+        draw.add(shape);
+        const width=draw.getPropertyValue('Width'),height=draw.getPropertyValue('Height');
+        shape.setPosition(new css.awt.Point({X:Math.round(width*change.x),Y:Math.round(height*change.y)}));
+        shape.setSize(new css.awt.Size({Width:Math.max(500,Math.round(width*Math.min(0.55,1-change.x))),Height:1400}));
         shape.setString(value);
-      }catch(error){page.remove(shape);throw error;}
-      try { controller.select(shape); } catch {}
+        return ()=>{controller.setCurrentPage(draw);controller.select(shape);};
+      };
+      let text;
+      if(writer)text=model.getText();
+      else{
+        const matches=[];
+        for(let i=0;i<draw.getCount();i++){
+          const shape=draw.getByIndex(i);
+          if(shape.createTextCursor && normalize(shape.getString())===original)matches.push(shape);
+        }
+        check(matches.length===1);
+        text=matches[0];
+      }
+      check(normalize(text.getString())===original);
+      function range(start,length){
+        const cursor=text.createTextCursor();
+        cursor.gotoStart(false);
+        function move(n,select){
+          while(n>0){const step=Math.min(30000,n);check(cursor.goRight(step,select));n-=step;}
+        }
+        move(start,false);move(length,true);
+        return cursor;
+      }
+      return ()=>{
+        for(const edit of change.edits){
+          const cursor=range(edit.start,edit.remove.length);
+          check(normalize(cursor.getString())===edit.remove);
+          cursor.setString(edit.insert.replace(/\n/g,'\r'));
+        }
+        check(normalize(text.getString())===value);
+        if(writer)return ()=>controller.getViewCursor().gotoRange(range(change.caret ?? value.length,0),false);
+        return ()=>{controller.setCurrentPage(draw);controller.select(text);};
+      };
+    });
+    const undo=model.getUndoManager();
+    const title='Edit during opening';
+    undo.enterUndoContext(title);
+    let focus;
+    try{
+      for(const apply of actions)focus=apply();
+    }catch(error){
+      undo.leaveUndoContext();
+      if(undo.isUndoPossible() && undo.getCurrentUndoActionTitle()===title)undo.undo();
+      throw error;
     }
+    undo.leaveUndoContext();
+    try{focus();}catch{}
   }
   function insertContent(mode, value) {
     if (!['symbol','equation'].includes(mode) || typeof value !== 'string' || !value.trim() ||
@@ -2183,7 +2230,7 @@ Module.zetajs.then(bridge => {
         port.postMessage({kind:data.id?'live-view-result':'live-view',id:data.id,...liveView()});
       } else if (data.kind === 'startup-text') {
         try{
-          insertStartupText(data.value);
+          applyStartupEdits(data.changes);
           port.postMessage({kind:'startup-result',revision:++revision});
         }catch{
           port.postMessage({kind:'startup-result',error:true});
