@@ -20,7 +20,7 @@
     "test:scout:frames": "SCOUT_FRAMES=1 node tests/meeting-scout-stage.cjs",
     "test:scout:timeline": "node tests/scout-timeline.cjs && WEB_RESEARCH=1 node tests/meeting-scout-stage.cjs",
     "test:scout:parity": "node tests/scout-split.cjs && node tests/scout-parity.cjs && node tests/scout-connected-apps.cjs && node tests/scout-connected-apps.cjs --voice",
-    "test:scout:voice": "node tests/scout-control-benchmark.cjs --conversation && node tests/scout-voice.mjs && node tests/scout-voice-chat.cjs && node tests/scout-voice-conversation.cjs",
+    "test:scout:voice": "node tests/scout-control-benchmark.cjs --conversation && node tests/scout-voice.mjs && node tests/scout-voice-chat.cjs && node tests/scout-voice-answers.cjs && node tests/scout-voice-conversation.cjs",
     "test:scout:release": "npm run test:scout && npm run test:scout:agent && npm run test:scout:voice && npm run test:scout:parity && npm run benchmark:scout && npm run benchmark:scout -- --variations && npm run benchmark:scout:workflows && npm run benchmark:scout:voice && npm run benchmark:scout:autonomy && npm run benchmark:scout:exam",
     "test:scout:recovery": "node --test tests/scout-local-history.mjs tests/scout-send-recovery.mjs tests/scout-jobs.mjs tests/scout-python.mjs tests/scout-data-reads.cjs && node tests/scout-clarification.cjs && node tests/scout-realistic-media.cjs && node tests/scout-run-continuity.cjs --drop-ack",
     "test:scout:reliability": "node tests/scout-reliability.cjs",

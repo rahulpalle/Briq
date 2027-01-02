@@ -416,7 +416,13 @@ async function main(){
     const graph=charts.locator('.scout-output-inline .scout-data');
     await graph.locator('svg').first().waitFor();
     await shot('chart');
-    await graph.getByRole('button',{name:'View table'}).click();
+    // The chart iframe is scaled. Click its visible button in page coordinates
+    // so the frame's unscaled toolbar doesn't confuse the locator hit test.
+    const toggle=graph.getByRole('button',{name:'View table'});
+    await toggle.waitFor();
+    const bounds=await toggle.boundingBox();
+    assert.ok(bounds && bounds.width>0 && bounds.height>0);
+    await page.mouse.click(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
     await graph.locator('table').waitFor();
     console.log('PASS live voice chart switches to its table');
     await say('Explain the radius in simple terms');

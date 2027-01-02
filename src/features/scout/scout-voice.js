@@ -36,7 +36,7 @@ window.installScoutVoice=function(launcher,showCallPage){
     const label=hint && !compactView()?state+' · '+hint:state
     if(el('output').textContent!==label)el('output').textContent=label
     if(line!==undefined){
-      caption.textContent=line
+      caption.replaceChildren(line ?? '')
       caption.classList.remove('scout-math-reply')
       caption.hidden=!line
       caption.scrollTop=0
@@ -454,6 +454,8 @@ window.installScoutVoice=function(launcher,showCallPage){
     content.className='voice-content'
     if(!reply.presentation)c.chat.preview(content,reply,()=>setView('Miniplayer'))
     const visual=!!content.childElementCount
+    const rich=content.querySelector('.scout-rich-reply')
+    let formattedCaption
     if(visual)panel.prepend(content)
     if(!decision && (visual || reply.deliveries?.length || reply.agentDelivery || reply.changes?.length || reply.webCitations?.length)){
       const actions=document.createElement('div')
@@ -483,14 +485,19 @@ window.installScoutVoice=function(launcher,showCallPage){
             outputReady()
           }
         }
-        else panel.classList.add('voice-receipt')
+        else {
+          panel.classList.add('voice-receipt')
+          // Receipts hide their body to leave the live panes usable. Move the
+          // rendered answer into the caption unless a pane already shows it.
+          if(rich && !c.live.showing(reply))formattedCaption=content
+        }
       }
       panel.hidden=false
     }
     const spoken=scoutMath.speech(body).replace(/\x60\x60\x60[\s\S]*?\x60\x60\x60/g,'')
       .replace(/^\s*\|.*\|\s*$/gm,'').replace(/!?\[([^\]]*)\]\([^)]+\)/g,'$1')
       .replace(/^\s*(?:#{1,6}|[-*+])\s+/gm,'').replace(/\s+/g,' ').trim() || 'Your result is ready.'
-    listen(c,visual && panel.querySelector('.scout-rich-reply')?'':reply.webCitations?.length?spoken:body)
+    listen(c,rich ? formattedCaption || '' : reply.webCitations?.length ? spoken : body)
     c.last=spoken
     if(!decision && c.live?.narrate?.(reply))return
     c.live?.rememberMail(spoken)
