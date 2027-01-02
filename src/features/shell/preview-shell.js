@@ -736,17 +736,14 @@ function showCallPage(launcher,startCall){
     refresh();
     if(!dialog.open)(launcher.hidden?rail.querySelector('[data-group="More"]'):launcher).focus({preventScroll:true});
   }
-  function minimize(){
-    if(dialog.open && dialog.dataset.view==='Window')dialog.querySelector('.voice-back').click();
-  }
-  function leave(){minimize();close();}
+  function leave(){minimizeScoutWindow();close();}
   function start(event){
     dismissSidebar();
     startCall(event);
     if(dialog.open)page.hidden=true;
   }
   const calls=createCallsPage(page,{start,leave,refresh,dismissSidebar,buttonFor,signal:events.signal});
-  callPage={launcher,labelTab,...calls};
+  callPage={launcher,labelTab,leave,...calls};
   document.body.append(page);
   document.title='Calls — Briq';
   if(contextOverlaysPage())dismissSidebar();
@@ -765,6 +762,8 @@ function showCallPage(launcher,startCall){
     }
     if(event.target.closest('dialog,[popover],.scout-call-page,.preview-context') ||
        mobile.contains(event.target) || launcher.contains(event.target))return;
+    // Page navigation checks this tab's history before leaving the call view.
+    if(dialog.open && event.target.closest('.home-tab-navigation,.pane-step'))return;
     if(event.target.closest('.sidebar,.global-tab-bar,.split-pane-nav'))leave();
   },options);
   document.addEventListener('keydown',event=>{
@@ -1100,8 +1099,19 @@ function refreshArrows(){
     header.querySelectorAll('.pane-step').forEach((arrow,j)=>arrow.disabled=!controller?.canStep(j?1:-1));
   });
 }
-function stepPage(delta){
-  pageNavigation()?.step(delta);
+function minimizeScoutWindow(){
+  const dialog=$('scout-voice');
+  if(dialog?.open && dialog.dataset.view==='Window')dialog.querySelector('.voice-back').click();
+}
+function stepPage(delta,nav=pageNavigation(),focused=true){
+  if(!nav?.canStep(delta))return;
+  // Minimize only a full Window on this tab. Restored calls may no longer
+  // have a Calls page. Compact players keep their current size and position.
+  if(focused){
+    if(callPage)callPage.leave();
+    else minimizeScoutWindow();
+  }
+  nav.step(delta);
 }
 window.refreshWorkspaceArrows=refreshArrows;
 window.tabNavigationController=workspaceNavigation;
@@ -2777,7 +2787,7 @@ function displaySplit(selected){
     heading.replaceChildren();
     const nav=()=>liveBodies.get(selected[index])?.contentWindow?.tabNavigationController || (liveBodies.has(selected[index])?null:workspaceNavigation);
     for(const [label,icon,offset] of [['Back','previous',-1],['Forward','next',1]]){
-      const arrow=buttonFor(label+' in '+heading.dataset.side+' pane',icon,()=>nav()?.step(offset));
+      const arrow=buttonFor(label+' in '+heading.dataset.side+' pane',icon,()=>stepPage(offset,nav(),index===focusedPaneIndex()));
       arrow.className='pane-step';
       arrow.disabled=!nav()?.canStep(offset);
       heading.append(arrow);

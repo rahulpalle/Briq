@@ -3,6 +3,82 @@ const {chromium}=require('playwright');
 const {spawn}=require('node:child_process');
 const {join}=require('node:path');
 
+async function checkCallHistory({page,call,green,marker,choose,shot,type,pane}){
+  await page.goto(new URL('/chat/new',page.url()).href,{waitUntil:'domcontentloaded'});
+  await page.getByText('Preview fullscreen Mail').evaluate(b=>b.remove());
+  await page.evaluate(()=>{
+    document.querySelector('#scout-voice header button[style]')?.remove();
+    setWorkspacePreference('assistantContext','workspace');
+    setWorkspacePreference('assistantActions','true');
+  });
+  const arrows=page.locator('.global-tab-bar .home-tab-navigation');
+  const back=arrows.locator('[aria-label=Back]');
+  const forward=arrows.locator('[aria-label=Forward]');
+  const start=async()=>{
+    await page.click('#scout-voice-launch');
+    await page.click('#scout-call-start');
+    await page.locator('#scout-voice[open][data-view=Window][data-state=Listening]').waitFor();
+    await green();
+  };
+  const stop=async()=>{
+    await call.locator('.end-voice').click();
+    await call.waitFor({state:'hidden'});
+    await marker.waitFor({state:'detached'});
+  };
+  await start();
+  assert.ok(await back.isDisabled());
+  const box=await back.boundingBox();
+  await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+  assert.equal(await call.getAttribute('data-view'),'Window');
+  await green();
+  await shot('history-empty');
+  await stop();
+
+  const urls={Chat:page.url()};
+  for(const name of ['Calendar','Mail','Meetings']){
+    await page.locator('.preview-rail [data-group="'+name+'"]').click();
+    await page.waitForURL(u=>u.pathname.split('/')[1]===name.toLowerCase());
+    urls[name]=page.url();
+  }
+  await start();
+  await type('Show Mail, Calendar, Bots and Tasks in four screens');
+  const apps=['Mail','Calendar','Bots','Tasks'];
+  await Promise.all(apps.map(name=>pane(name).locator('body.scout-pane main').waitFor()));
+  await pane('Mail').locator('.mailbox-row').first().waitFor();
+  // Keep references to the actual documents so a reload can't pass as a retained pane.
+  const documents=await call.evaluateHandle(d=>[...d.querySelectorAll('iframe[data-scout-view]:not([hidden])')].map(f=>f.contentDocument));
+  await shot('history-before');
+  const step=async(button,name,mode)=>{
+    await button.click();
+    await page.waitForURL(urls[name]);
+    await page.locator('#scout-voice[open][data-view="'+mode+'"]').waitFor();
+    await marker.getByText(name==='Mail'?/^(Mail|All inboxes)$/:name,{exact:true}).waitFor();
+    assert.equal(await marker.getAttribute('data-calls-page'),null);
+    assert.notEqual(await marker.getAttribute('aria-label'),'Calls');
+    await green();
+    assert.equal(await documents.evaluate(docs=>docs.length===4 && docs.every(d=>d.defaultView?.frameElement?.contentDocument===d)),true);
+    assert.notEqual(await call.getAttribute('data-state'),'Call paused');
+    await page.mouse.move(800,24);
+    if(button===back)await shot('history-'+name+'-'+mode);
+  };
+  await step(back,'Mail','Miniplayer');
+  const mini=await call.boundingBox();
+  await step(back,'Calendar','Miniplayer');
+  assert.deepEqual(await call.boundingBox(),mini);
+  await step(forward,'Mail','Miniplayer');
+  await choose('Minimize');
+  const bar=await call.boundingBox();
+  await step(back,'Calendar','Minimize');
+  assert.deepEqual(await call.boundingBox(),bar);
+  await call.locator('.voice-restore').click();
+  await page.locator('#scout-voice[open][data-view=Window]').waitFor();
+  await step(back,'Chat','Miniplayer');
+  assert.ok(await back.isDisabled());
+  await stop();
+  await shot('history-ended');
+  console.log('PASS Back disabled with no history, one page per step, live tab titles, four retained panes, compact modes and hangup');
+}
+
 async function compactPlayer({page,call,choose,type,shot,pane}){
   await page.goto(new URL('/home',page.url()).href,{waitUntil:'domcontentloaded'});
   await page.getByText('Preview fullscreen Mail').waitFor();
@@ -213,7 +289,9 @@ async function test(){
     await type('Add Tasks and Bots in split screen');
     for(const name of ['Mail','Calendar','Tasks','Bots'])await frame(name).waitFor();
     await shot('full');
-    await choose('Miniplayer');
+    await call.locator('.voice-back').click();
+    await page.waitForFunction(()=>!document.fullscreenElement && document.querySelector('#scout-voice[open]')?.dataset.view==='Miniplayer');
+    await green();
     await frame('Mail').waitFor();
     assert.equal((await call.boundingBox()).width,360);
     assert.equal((await call.boundingBox()).height,228);
@@ -258,7 +336,11 @@ async function test(){
     await pane('Mail').locator('.mailbox-row').first().waitFor();
     await caption('Here’s your inbox.');
     await shot('light-window');
-    await choose('Miniplayer');
+    const originalUrl=page.url();
+    await call.locator('.voice-back').click();
+    await page.locator('#scout-voice[open][data-view=Miniplayer]').waitFor();
+    assert.equal(page.url(),originalUrl);
+    await green();
     await frame('Mail').waitFor();
     await shot('light-mini');
     await voice('Add Calendar in split screen');
@@ -277,6 +359,8 @@ async function test(){
     await call.locator('.end-voice').click();
     assert.equal(await marker.count(),0);
     await compactPlayer({page,call,choose,type,shot,pane});
+    await page.setViewportSize({width:1440,height:900});
+    await checkCallHistory({page,call,green,marker,choose,shot,type,pane});
     assert.deepEqual(writes,[]);
     assert.deepEqual(errors,[]);
     console.log('PASS spoken and typed first-turn Mail, all four modes, tab isolation, restoration, green dot, compound search and hangup');
