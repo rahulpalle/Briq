@@ -40,6 +40,9 @@ const scoutInline=(()=>{
     if(/\b(?:code snippet|code sample|sample code|regular expression|regex|sql query|write (?:the |some |a )?(?:code|function|script)|example (?:in|of) (?:python|javascript|sql))\b/.test(text))return 'code';
     if(explain || /\b(?:explain|summari[sz]e|describe|read|analy[sz]e|review)\b.*\b(?:chart|graph|table)s?\b/.test(text))return 'answer';
     if(/\b(?:chart|graph|plot|visuali[sz]e|visuali[sz]ation|trendline)s?\b/.test(text))return /\b(?:bar|column)\b/.test(text)?'bar':'chart';
+    // Negative format directions must not force a table or a trend chart.
+    if(/\b(?:no|without|avoid|never|don't|do not) (?:(?:use|include|make|show|using|including) )?(?:a |any )?(?:tables?|tabular format)\b/.test(text) ||
+       /\b(?:bullets? only|only bullets?|in prose|one sentence|plain text only)\b/.test(text) && /\b(?:compare|comparison|side[ -]by[ -]side|tables?)\b/.test(text))return 'answer';
     if(/\b(?:tables?|tabulate|tabular|side[ -]by[ -]side|comparison matrix)\b/.test(text))return 'table';
     if(/\bcompare\b/.test(text) && /\bover (?:the (?:last |next )?)?\d+ (?:years?|months?|weeks?|days?)\b/.test(text))return 'chart';
     if(/\bcheck[ -]?lists?\b/.test(text))return 'checklist';
@@ -668,6 +671,7 @@ const scoutInline=(()=>{
     const pages=new Map(citations.map(item=>[item.url.split('#')[0],item]));
     const root=element('span','','scout-data');
     const bar=element('span','','scout-data-tools'),body=element('span','','scout-data-body');
+    const amounts=scoutFormat.numericColumns(header,rows);
     const columns=header.slice(1).map((name,i)=>({name,values:rows.map(row=>number(row[i+1]))}));
     const numeric=columns.filter(c=>c.values.every(Number.isFinite));
     const canChart=numeric.length>0 && numeric.length<=8 && rows.length>1 && rows.length<=200;
@@ -737,6 +741,7 @@ const scoutInline=(()=>{
       header.forEach((label,i)=>{
         const th=element('th');
         th.scope='col';
+        if(amounts[i])th.classList.add('scout-amount');
         th.setAttribute('aria-label',label);
         order.add(new Option(label+' ↑',String(i+1)));
         order.add(new Option(label+' ↓',String(-i-1)));
@@ -749,9 +754,11 @@ const scoutInline=(()=>{
         for(const [i,th] of Array.from(head.cells).entries())th.setAttribute('aria-sort',i===column?(dir===1?'ascending':'descending'):'none');
         records.replaceChildren(...sorted.map(row=>{
           const tr=element('tr');
+          if(scoutFormat.summaryRow(row))tr.classList.add('scout-table-summary');
           for(const [i,value] of row.entries()){
             const cell=element('td');
             cell.dataset.field=header[i];
+            if(amounts[i])cell.classList.add('scout-amount');
             appendScoutText(cell,value);
             const link=pages.size&&cell.querySelector(':scope > a:only-child');
             if(link&&link.textContent===cell.textContent&&badgeLink(link,pages)&&

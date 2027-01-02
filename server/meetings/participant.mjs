@@ -504,7 +504,7 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
       s.work=null;
       if(spoken&&!s.muted)publish(room);
       if(!spoken||s.muted)return;
-      const narration=scoutMath.speech(answer);
+      const narration=scoutMath.speech(answer,{live:true});
       const text=narration.length>550?clip(narration,500)+' The rest is in the meeting chat.':narration;
       await speak(room,s,text,abort,current,version);
     }finally{if(current()){s.work=null;s.thinking=false;publish(room);nextTurn(room,s);}}
@@ -570,6 +570,13 @@ export function participantService({broadcast,deliver,shareEntry,apiKey,askModel
     if(spec.corrections?.length&&!spec.corrections.at(-1).name)spec.corrections.at(-1).name=peer.name;
     if(spec.kind==='canvas')spec.speaker??=peer.name;
     let view=projectVisual(spec,entries,recap(entries));
+    // An ordinary comparison belongs in the reply. Do not swallow it with
+    // a missing-series prompt, or use old room figures in place of quotes.
+    // Keep explicit stage requests, labeled series and visual follow-ups.
+    if(!ambient && spec.kind==='data' && !spec.inline && !spec.supplied && !spec.quarter && !spec.meeting &&
+       /\b(?:compare|comparison|versus|vs|side[ -]by[ -]side)\b/i.test(question) &&
+       !/\b(?:stage|present|everyone|screen|dashboard|chart|graph|plot|visual|trend|meeting|discussion)\b/i.test(question) &&
+       ((!view && !spec.revisionTurn) || /[$€£¥]\s*\d.*[$€£¥]\s*\d/s.test(question)))return false;
     if(!view&&!spec.quarter&&!spec.meeting&&!s.visual&&!roomIntent(question)?.host&&
       (spec.kind==='highlights'||/\b(?:trend|chart|graph|table|timeline|diagram|process|flowchart|plot)\b/i.test(question))){
       spec.title=spec.kind==='flow'?'Process flow':spec.kind==='timeline'?'Meeting timeline':spec.kind==='highlights'?'Recent discussion':'Meeting data';

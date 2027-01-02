@@ -36,9 +36,11 @@ async function main(){
     const routing=await page.evaluate(()=>[
       'Make a chart from the attached spreadsheet', 'Compare these options in a table',
       'Show a bar chart from results.xlsx', 'Create a sheet with a table', 'Update the table in the document',
-      'Add a chart to my workbook', 'Export the chart as a PDF', 'Make a line chart, no file'
+      'Add a chart to my workbook', 'Export the chart as a PDF', 'Make a line chart, no file',
+      'Compare Team vs Basic. No table.', 'Compare two laptops side by side, bullets only.',
+      'Compare in prose without using a table.', 'Compare both offers in a table and save it as a spreadsheet.'
     ].map(scoutInline.intent));
-    assert.deepEqual(routing,['chart','table','bar',null,null,null,null,'chart']);
+    assert.deepEqual(routing,['chart','table','bar',null,null,null,null,'chart','answer','answer','answer',null]);
     await send('show chart starting 1.5 m annual 10 perecnt vs 15 vs 18 vs 20 vs 22 over 25 years compounds');
     const chart=page.locator('.scout-plot-area').first();
     const tip=chart.locator('.scout-plot-tip');

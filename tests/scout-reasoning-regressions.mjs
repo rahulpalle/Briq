@@ -359,6 +359,57 @@ test('brief revisions keep the source and formatting rules, without reusing priv
   }
 });
 
+test('multi-operation word problems preserve the full explanation unless a number alone is requested',async()=>{
+  const question='A train covers 96 km in 2 hours. Its speed drops by 25%. How far will it go in the next 3 hours?';
+  const text='The train travels **108 km**.\n\n- **Speed** · 96 ÷ 2 = 48 km/h\n- **Reduced speed** · 48 × 0.75 = 36 km/h\n- **Distance** · 36 × 3 = 108 km';
+  for(const profile of ['qwen36-27b-q3','qwen35-9b-q6']){
+    const {sent,body}=await classify(question,text,[],profile);
+    assert.match(sent.messages[0].content,/compact bullets/);
+    assert.equal(body.text,text);
+    const [result,steps]=text.split('\n\n');
+    const ordered=await classify(question,steps+'\nAnswer: '+result,[],profile);
+    assert.equal(ordered.body.text,text);
+    const caveat='This depends on the timetable.\n'+steps+'\nAnswer: '+result;
+    assert.equal((await classify(question,caveat,[],profile)).body.text,caveat);
+    for(const direction of ['Use prose.','No bullets.','Use one sentence.']){
+      const short=await classify(question+' '+direction,result,[],profile);
+      assert.doesNotMatch(short.sent.messages[0].content,/Write only compact bullets/);
+      assert.equal(short.body.text,result);
+    }
+    const terse=await classify(question+' Give only the final answer.','108',[],profile);
+    assert.equal(terse.body.text,'108');
+  }
+});
+
+test('feature grids preserve the option rows and leave questions and prose requests alone',async()=>{
+  const facts='Ridge includes 90 GB and 12 projects. Field includes 40 GB and 2 projects. Ocean includes 120 GB and 6 projects.';
+  const query='Compare storage and project limits. '+facts;
+  const grid='| Plan | Storage | Projects |\n|---|---|---|\n| Ridge | 90 GB | 12 |\n| Field | 40 GB | 2 |\n| Ocean | 120 GB | 6 |';
+  for(const profile of ['qwen35-9b-q6','qwen36-27b-q3']){
+    const {sent,body}=await classify(query,grid,[],profile);
+    assert.match(sent.messages[0].content,/Start with the header row/);
+    assert.equal(body.text,grid);
+    assert.equal((await classify(query,grid+'\n|---|---|---|\n| Best | 120 GB | Most | 12 |',[],profile)).body.text,grid);
+    const more=grid+'\n|---|---|---|\n| Additional | 40 GB | 3 |';
+    assert.equal((await classify(query,more,[],profile)).body.text,more);
+    for(const suffix of [' Which has the most storage?', ' Explain the tradeoffs.', ' In one sentence.', ' No table.']){
+      const answer=await classify(query+suffix,'Ocean has the most storage.',[],profile);
+      assert.doesNotMatch(answer.sent.messages[0].content,/Start with the header row/);
+    }
+  }
+});
+
+test('cost comparisons keep the table and checked amounts on both local profiles',async()=>{
+  const prompt='Compare monthly and annual costs for 12 seats on Team at $9 per seat per month and Studio at $12 per seat per month. How much would we save per year?';
+  const reply='Team saves **$432 per year**.\n\n| Plan | Monthly | Annual |\n|---|---:|---:|\n| Team | $108 | $1,296 |\n| Studio | $144 | $1,728 |';
+  for(const profile of ['qwen36-27b-q3','qwen35-9b-q6']){
+    const {sent,body}=await classify(prompt,reply,[],profile);
+    assert.match(sent.messages[0].content,/Markdown pipe table/);
+    assert.match(sent.messages[0].content,/\$432/);
+    assert.equal(body.text,reply);
+  }
+});
+
 test('compact math respects profile, format and action boundaries',async()=>{
   const prompt='The shop packed 8 crates, 7 bottles each. How many bottles are there?';
   const query=(input,profile='qwen35-9b-q6')=>classify(input,'8 * 7 = 56\nAnswer: 56',undefined,profile);

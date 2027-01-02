@@ -1,3 +1,6 @@
+/* Keep answer equations on the same reading edge as their explanation.
+   Preserve the original display layout inside submitted questions. */
+.scout-user-bubble .scout-math.scout-equation {text-align:center;justify-content:safe center}
 /* MathJax paths use currentColor so theme changes need no re-render. */
 .scout-math-reply {
   min-width:0;
@@ -8,6 +11,9 @@
   overflow-wrap:anywhere;
 }
 .scout-math-reply :is(b,strong) {font-weight:680;letter-spacing:-.018em}
+@container (max-width: 460px) {
+  .scout-calculation-separator {display:block;font-size:0;line-height:0}
+}
 .scout-inline-stop {display:inline-flex;align-items:baseline;max-width:100%;white-space:nowrap}
 .scout-math-result {display:block;white-space:pre-line;line-height:1.8}
 .scout-math-reply .scout-paragraph-break:not([hidden]) {
@@ -42,7 +48,7 @@
 }
 .scout-math.scout-equation {
   display:block;
-  text-align:center;
+  text-align:start;
   font-size:1.16em;
   line-height:1.38;
   margin:1em auto;
@@ -52,7 +58,7 @@
 .scout-math.scout-wide {
   overflow-x:auto;
   overflow-y:hidden;
-  text-align:center;
+  text-align:start;
   vertical-align:middle;
   overscroll-behavior-inline:contain;
 }
@@ -63,7 +69,7 @@
   display:inline-flex;
   flex-wrap:wrap;
   align-items:center;
-  justify-content:safe center;
+  justify-content:flex-start;
   row-gap:.38em;
   vertical-align:middle;
   max-width:calc(100% - .65em);
@@ -90,11 +96,22 @@
   /* User bubbles and speech captions can size themselves to their content. */
   contain-intrinsic-inline-size:42em;
 }
+.scout-data table :is(th,td).scout-amount,.scout-read-cell.scout-amount {
+  text-align:end;
+  font-variant-numeric:tabular-nums;
+}
+.scout-data .scout-table-summary td,.scout-read-row.scout-table-summary .scout-read-cell {
+  font-weight:640;
+  color:var(--text,inherit);
+}
+.scout-data th.scout-amount button {text-align:end}
 .scout-table-order {display:none}
 @container scout-content (width < 540px) {
   .scout-snippet pre {white-space:pre-wrap;overflow-wrap:anywhere}
   .scout-data table th,.scout-data table th button {white-space:normal;overflow-wrap:anywhere}
   .scout-data table :is(td,th) {min-width:0;overflow-wrap:anywhere}
+  .scout-data:not(:has(th:nth-child(4))) table td {padding-inline:7px}
+  .scout-data:not(:has(th:nth-child(4))) table td:first-child {min-width:5.6em}
   .scout-data:has(th:nth-child(4)) .scout-table-order {
     display:block;position:relative;padding:5px;font-size:12px;color:var(--text-soft);cursor:pointer;
   }
@@ -182,8 +199,7 @@ button.scout-work-toggle:hover,#messages li button.scout-work-toggle:hover {colo
   .scout-solution > [role=listitem] {grid-template-columns:var(--step-width,1.14em) minmax(0,1fr);column-gap:.4em}
   .scout-solution .scout-math.scout-equation {
     font-size:1em;
-    margin-inline:calc(-.4em - var(--step-width,1.14em)) 0;
-    max-width:none;
+    margin-inline:0;
   }
 }
 @media (max-width:360px) {

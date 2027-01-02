@@ -1,5 +1,11 @@
 import {Script} from 'node:vm';
 
+// Keep the same presentation when the user moves between a chat, a call
+// and a shared meeting, or asks a follow-up about an earlier calculation.
+export const comparisonLayout='Honor the requested format first. When comparing multiple attributes, start with the **key difference** in one short sentence. Include the exact amount and period if asked how much. Do not repeat each option in prose. Then give one compact Markdown pipe table. Use a header, a --- separator row and one row per option. Keep units and dates consistent. Mark missing values as unknown. Check totals against the inputs. End after the table unless sources, caveats or more explanation are needed. For one simple difference use prose. For unrelated facts use bullets. Always provide a table when requested and possible.';
+
+export const wordProblemLayout='For word problems without a requested format or a comparison, in any subject, including screenshots and follow-ups, lead with a sentence giving the **result with units** and any assumption that changes it. When there are multiple operations, leave a blank line and use compact bullets, one per operation. Each bullet starts with a short **descriptive label** followed by · and an inline calculation with units. Explain non-obvious choices briefly. Keep the math left aligned. Skip boxes, dividers, extra headings and repeated conclusions. For a single operation keep it brief. Respect requests for just the answer or another format.';
+
 export function specialists(prompt){
   const roles=[
     [/\b(?:capital budgeting|cash[ -]?flows?|debt|margin|NPV|bond|discount rate|profit|balance sheet|accounting|depreciation|finance)\b/i,'Finance','Reconcile the sign and timing of cash flows, distinguish profit from cash, check units and rates and identify missing assumptions.'],

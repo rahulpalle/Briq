@@ -93,3 +93,18 @@ test('literal code never hides later streaming text or changes the composer payl
   assert.equal(math.compose('let \\(x^2\\) represent area'),'let x² represent area');
   assert.equal(math.formulas('y = x^2.5')[0].tex,'y = x^{2.5}');
 });
+
+test('live speech uses the comparison takeaway and read aloud retains header-value pairs',()=>{
+  const table='Plan | Monthly\n--- | ---:\nNorth | $9\nWest | $15';
+  const source='North saves **$6 a month**.\n\n'+table;
+  assert.equal(math.speech(source,{live:true}),'North saves $6 a month.');
+  for(const spoken of [math.speech(source),math.speech(table,{live:true})]){
+    assert.match(spoken,/Plan North, Monthly \$9/);
+    assert.match(spoken,/Plan West, Monthly \$15/);
+    assert.doesNotMatch(spoken,/[|]|---/);
+  }
+  assert.match(math.speech('North is cheaper.\n\n'+table+'\nSavings | $6',{live:true}),/Savings, Monthly \$6/);
+  assert.equal(math.speech(source+'\nSavings | $6',{live:true}),'North saves $6 a month.');
+  const code='~~~text\n'+table+'\n~~~';
+  assert.equal(math.speech(code),code);
+});

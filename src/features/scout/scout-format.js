@@ -109,9 +109,9 @@ const scoutFormat=(()=>{
   // Only parse known blocks. All model-supplied content is text, including
   // fenced HTML. Malformed and oversized tables stay readable as text.
   function readTable(lines,i,kind){
-    if(!lines[i].includes('|') || !/^\s*\|?\s*:?-{2,}/.test(lines[i+1] || ''))return;
+    if(!lines[i]?.includes('|') || !/^\s*\|?\s*:?-+/.test(lines[i+1] || ''))return;
     const header=split(lines[i]),rules=split(lines[i+1]);
-    if(header.length<2 || header.length>30 || header.length!==rules.length || !rules.every(v=>/^:?-{2,}:?$/.test(v)))return;
+    if(header.length<2 || header.length>30 || header.length!==rules.length || !rules.every(v=>/^:?-+:?$/.test(v)))return;
     const data=[];
     let end=i+2;
     while(end<lines.length && lines[end].includes('|')){
@@ -121,6 +121,18 @@ const scoutFormat=(()=>{
       if(data.length>300)return;
     }
     if(data.length)return {end,header,rows:data,kind};
+  }
+  // Share column alignment between interactive results and read-only
+  // transcripts. The first column generally identifies the alternative.
+  function numericColumns(header,rows){
+    const amount=/^[+−-]?[$€£¥]?[\d,]+(?:\.\d+)?(?:%|×|x|\s?(?:ms|[kmgt]?b|kg|km|hrs?|min|days?|seats?|users?))?$/i;
+    const empty=/^(?:[—–-]|n\/a|unknown|unlimited|not (?:provided|available))?$/i;
+    return header.map((_,i)=>i>0 && rows.some(row=>amount.test(row[i])) &&
+      rows.every(row=>amount.test(row[i])||empty.test(row[i])));
+  }
+  function summaryRow(row){
+    return /^(?:(?:grand )?total|(?:net |annual |monthly )?savings|difference)$/i.test(row[0]) &&
+      row.slice(1).some(value=>/\d/.test(value));
   }
   // Prefer the author's paragraph breaks. Only reflow long, otherwise
   // unbroken prose at complete sentences outside code, links and formulas.
@@ -188,6 +200,97 @@ const scoutFormat=(()=>{
     return [lead,facts.map(s=>'- '+s).join('\n'),[context,units].filter(Boolean).join(' ')].filter(Boolean).join('\n\n');
   }
 
+  // Accept only supporting rows that already have a label and a calculation.
+  // Never guess a label, recompute numbers, or move a qualification.
+  const operation=/\\(?:times|div|cdot|frac)\b|[×÷+−]|(?<=\d)\s*[-*/]\s*(?=[$€£¥]?\d)/;
+  // Only emphasize a result already present verbatim and unambiguously in
+  // the lead. Never select a number by position or infer a missing unit.
+  function resultEmphasis(lead,last){
+    if(!last.includes('=') || /[*_\\]/.test(lead))return lead;
+    const value=last.split('=').at(-1).replace(/\\\)/g,'').replace(/\\([$%])/g,'$1')
+      .replace(/\{,\}/g,',').trim().replace(/[.!]$/,'');
+    if(!/^[$€£¥]?[+−-]?\d[\d,.]*%?(?: [\p{L}/]+){0,3}$/u.test(value))return lead;
+    const i=lead.indexOf(value),end=i+value.length;
+    if(i<0 || lead.lastIndexOf(value)!==i || /[\p{L}\d.,$€£¥\-−+]$/u.test(lead.slice(0,i)) ||
+        /^[\p{L}\d%/]|^[.,]\d/u.test(lead.slice(end)))return lead;
+    return lead.slice(0,i)+'**'+value+'**'+lead.slice(end);
+  }
+  function calculationRow(row){
+    const field=row.replace(/^(?:[-+*•]|\d+[.)])\s+/,'')
+      .replace(/^\*\*([^*\n]+):\*\*/, '**$1**:')
+      .replace(/^(\*\*[^*\n]+\*\*)\s+(?=\\(?:\(|\[)|\$\$)/,'$1 · ')
+      .match(/^(?:\*\*([^*\n]{1,64})\*\*|([\p{L}][\p{L}\p{N} /'’()-]{0,63}?))\s*([·:–—]|\s[-=]\s)\s*(.+)$/u);
+    if(!field)return;
+    const value=field[4],label=(field[1]||field[2]).trim();
+    // Some word problems list given quantities alongside the operations.
+    // An algebraic definition such as x = 5 must keep its equals sign.
+    if(field[3].trim()==='=' && label.length<3)return;
+    if(!value.includes('=')){
+      if(/^[$€£¥]?\d[\d,.]*%?(?: [\p{L}/]+){0,3}$/u.test(value))return '- **'+label+'** · '+value;
+      return;
+    }
+    if(!operation.test(value))return;
+    // Compact equivalent display delimiters, keeping units outside the math.
+    const math=value.match(/^(?:\\\[(.+?)\\\]|\$\$(.+?)\$\$|\\\((.+?)\\\))([^\\$]*)$/);
+    // Keep an operand's unit upright, including compound rates like km/h.
+    const plain=!math && value.match(/^([($€£¥\d+−-][\d.,%$€£¥() ×÷+\-−*/\p{L}]*=\s*[$€£¥+−-]?[\d,.]*\d%?)(\s+[^=]*|[.!]?)$/u);
+    if(!label||(!math&&!plain))return;
+    let expression=math?(math[1]||math[2]||math[3]).trim():plain[1];
+    if(plain){
+      const unit=/(?<=\d) +(\p{L}+(?:\/\p{L}+)?)(?=\s|[)\-+×÷−=])/gu;
+      if(/\p{L}/u.test(expression.replace(unit,'')))return;
+      expression=expression.replace(unit,'\\,\\text{$1}');
+    }
+    if(!/\d/.test(expression)||!expression.includes('=')||/\\\\|\\[()[\]]|\\(?:begin|end|quad|qquad)\b/.test(expression))return;
+    return '- **'+label+'** · \\('+expression+'\\)'+(math?math[4]:plain[2]);
+  }
+  // Only split complete sentences outside inline formulas and emphasis.
+  function calculationSentences(line){
+    const masked=line.replace(/\\\(.+?\\\)|\*\*[^*]+\*\*/g,s=>'x'.repeat(s.length));
+    if(/\\|\*\*/.test(masked))return [line];
+    return Array.from(sentences.segment(masked),({index,segment})=>line.slice(index,index+segment.length).trim());
+  }
+  function calculation(text,prompt=''){
+    if(!/\d/.test(text)||/[\x60<>|]|https?:\/\/|(?<!\\)[\[\]]|^[ \t]*(?:["“#>{]|~~~)/m.test(text) ||
+       /\b(?:paragraphs?|prose|verbatim|unformatted|(?:no|avoid|without|don[’']t use|do not use) (?:any )?(?:lists?|bullets?|bulleted lists?)|exact (?:wording|format)|numbered|step[- ]by[- ]step|(?:one|single) sentence|(?:answer|number|result) only|(?:just|only) (?:the )?(?:final )?(?:answer|number|result))\b/i.test(prompt))return text;
+    const story=/\b(?:how (?:many|much|long|far|fast|old|high|heavy)|calculate|compute|what (?:percentage|fraction|percent)|word problem)\b/i.test(prompt);
+    const equation=text.includes('=')&&operation.test(text);
+    if(!equation&&!story)return text;
+    // Normalize a run of labeled calculations, including a label followed by
+    // a separate display block. Leave headings, tables and derivations intact.
+    if(equation && text.includes('\n')){
+      const rows=text.trim().replace(/\\\[[ \t]*\r?\n([^\r\n]+)\r?\n[ \t]*\\\]/g,'\\[$1\\]')
+        .replace(/\r?\n[ \t]*(?=\\\[|\$\$)/g,' ').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+      const first=calculationRow(rows[0])?0:1;
+      const work=rows.slice(first);
+      // Convert numbered rows only when the numbers are ordinary list
+      // markers. Keep authored sections, subquestions and references intact.
+      if(work.length>=2 && !/^\d+[.)]\s/.test(rows[0]) &&
+         (!work.some(row=>/^\d+[.)]\s/.test(row)) || work.every((row,i)=>row.startsWith((i+1)+'. ')))){
+        const steps=work.map(calculationRow);
+        if(steps.every(Boolean) && steps.some(step=>step.includes('=')))return (first?resultEmphasis(rows[0],steps.at(-1))+'\n\n':'')+steps.join('\n');
+      }
+    }
+    if(!sentences || /[\[\]]|\$\$|^[ \t]*(?:[-+*•]|\d+[.)])\s/m.test(text))return text;
+    // A short check may follow the answer in the same paragraph. Keep
+    // one-operation answers and ordinary descriptive prose unchanged.
+    const paragraphs=text.trim().split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    let lead=paragraphs.shift();
+    if(!paragraphs.length){
+      const parts=calculationSentences(lead);
+      lead=parts.shift();
+      paragraphs.push(parts.join(' '));
+    }
+    if(!lead || !/\d/.test(lead) || (!story && !/\*\*[^*]*\d[^*]*\*\*/.test(lead)) ||
+       lead.includes('=') || /\b(?:means|squared|cubed)\b/i.test(paragraphs[0]))return text;
+    const steps=paragraphs.flatMap(calculationSentences);
+    if(steps.length<2 || steps.some(s=>!/\d/.test(s)||!/[.。!]$/.test(s)))return text;
+    const arithmetic=steps.some(s=>s.includes('=')&&operation.test(s));
+    if(!arithmetic && !(story && steps.every(s=>/\d[^\d]+\d/.test(s))))return text;
+    const labeled=steps.map(calculationRow);
+    return lead+'\n\n'+(labeled.every(Boolean)?labeled:steps.map(s=>'- '+s)).join('\n');
+  }
+
   // Only abbreviate a short arithmetic check that repeats the exact result.
   // Explanations, other units, assumptions and multi-part answers stay open.
   function repeatedCalculation(text,prompt){
@@ -239,11 +342,14 @@ const scoutFormat=(()=>{
         // No nested controls in captions, user bubbles or transcript buttons.
         const wrap=span('scout-read-table'),grid=span('scout-read-grid');
         grid.setAttribute('role','table');
+        const numeric=numericColumns(table.header,table.rows);
         for(const [index,cells] of [table.header,...table.rows].entries()){
           const tr=span('scout-read-row');tr.setAttribute('role','row');
+          if(index && summaryRow(cells))tr.classList.add('scout-table-summary');
           for(const cell of cells){
             const td=span('scout-read-cell');
             td.setAttribute('role',index?'cell':'columnheader');
+            if(numeric[tr.childElementCount])td.classList.add('scout-amount');
             if(index)td.dataset.field=table.header[tr.childElementCount];
             render(td,cell);
             tr.append(td);
@@ -354,6 +460,6 @@ const scoutFormat=(()=>{
     }
     return true;
   }
-  return {prose,lookup,repeatedCalculation,blocks,steps,inline,withoutEmphasis,fenced,readTable,literal,exact};
+  return {prose,lookup,calculation,repeatedCalculation,blocks,steps,inline,withoutEmphasis,fenced,readTable,numericColumns,summaryRow,literal,exact};
 })();
 if(typeof module!=='undefined')module.exports=scoutFormat;

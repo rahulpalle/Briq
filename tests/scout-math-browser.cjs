@@ -6,6 +6,31 @@ const {tmpdir}=require('node:os');
 const {join}=require('node:path');
 const {randomUUID}=require('node:crypto');
 const {chromium}=require('playwright');
+const compareQuestion='Compare monthly fees and storage. North costs $9 for 50 GB. West costs $15 for 100 GB.';
+const comparison='North costs **$6 less per month**.\n\n| Option | Storage | Monthly cost |\n|-|-:|-:|\n| North | 50 GB | $9 |\n| West | 100 GB | $15 |';
+async function checkComparison(reply){
+  const cells=reply.locator('tbody td,[role=cell]');
+  await cells.nth(5).waitFor({timeout:9500});
+  assert.deepEqual(await cells.allTextContents(),['North','50 GB','$9','West','100 GB','$15']);
+  assert.ok(await cells.nth(2).evaluate(el=>['end','right'].includes(getComputedStyle(el).textAlign)));
+  assert.ok(await cells.nth(0).evaluate(el=>['start','left'].includes(getComputedStyle(el).textAlign)));
+  assert.ok(await reply.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+}
+const trainQuestion='A train covers 96 km in 2 hours. Its speed drops by 25%. How far will it go in the next 3 hours?';
+const train='The train covers **108 km**.\n\n'+
+  '**Initial speed**\n\\[96 \\div 2 = 48\\] km/h\n'+
+  'Reduced speed: 48 × 0.75 = 36 km/h\n'+
+  'Distance — 36 × 3 = 108 km';
+async function checkTrain(reply){
+  const rows=reply.locator('ul li, .scout-read-item');
+  await rows.nth(2).locator('.scout-math svg').first().waitFor({timeout:9000});
+  assert.equal(await rows.count(),3);
+  assert.deepEqual(await rows.locator('strong').allTextContents(),['Initial speed','Reduced speed','Distance']);
+  assert.equal(await rows.locator('.scout-equation').count(),0);
+  assert.equal(await rows.locator('.scout-math').count(),3);
+  assert.match(await reply.innerText(),/108 km/);
+  assert.ok(await rows.evaluateAll(ns=>ns.every(n=>n.scrollWidth<=n.clientWidth+1)));
+}
 const road='Crew A can pave a road in 12 days, and Crew B can pave the same road in 18 days. Both crews start working together, but Crew A leaves after 4 days. How many additional days does Crew B need to finish the remaining work alone?';
 const circle='A circle in the first quadrant is tangent to both the x-axis and the y-axis. It also passes through the point (9, 2). What are the two possible radii of the circle?';
 const days='Crew B needs **8 additional days** to finish the road.\n\nIn 4 days, the crews pave \\(4/12+4/18=5/9\\) of the road. That leaves \\(4/9\\) for Crew B.\n\nDivide the work left by Crew B’s daily rate of \\(1/18\\) of the road.\n\\[\n\\frac{4}{9}\\div\\frac{1}{18}=8\\,\\text{days}\n\\]';
@@ -80,6 +105,9 @@ async function themes(page,locator,name,count){
         labels:math.map(m=>m.ariaLabel),display:el.querySelectorAll('.scout-equation svg').length};
     });
     assert.deepEqual(results.missing,[]);
+    assert.ok(await locator.locator('.scout-equation').evaluateAll(rows=>rows.every(row=>
+      getComputedStyle(row).textAlign==='start' && getComputedStyle(row).justifyContent!=='center')),
+      name+' display math should align with the explanation');
     assert.ok(results.widths.every(ratio=>ratio>.97 && ratio<1.03),name+' SVG sizing '+results.widths.join(', '));
     assert.ok(results.overflow<3,name+' overflows '+results.overflow);
     assert.ok(results.display>0);
@@ -98,7 +126,7 @@ async function themes(page,locator,name,count){
   const server=createLocalMeeting({apiKey:'fixture',models:['fixture'],
     queryModel:async()=>Response.json({output:[{type:'message',content:[{type:'output_text',text:response}]}]}),
     meetingNetworkConfig:{meetingParticipant:{voice:async text=>{meetingVoice.push(text);return null;}},
-      askShared:async({question})=>question.includes('trials')?longAnswer:
+      askShared:async({question})=>question.includes('monthly fees')?comparison:question.includes('train covers')?train:question.includes('trials')?longAnswer:
         question.includes('plain text')?'**literal** x^2':radii},
     meetingArchiveDirectory:dir,collabDirectory:join(dir,'collab')});
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -195,6 +223,12 @@ async function themes(page,locator,name,count){
       return result;
     });
     assert.deepEqual(edges,['x^2',1,true,false,true,true]);
+    response=train;
+    assert.equal(await p.evaluate(async q=>{await sendAssistantMessage(q);return assistantConversation().content.at(-1).text;},trainQuestion),train);
+    await checkTrain(last);
+    response=comparison;
+    assert.equal(await p.evaluate(async q=>{await sendAssistantMessage(q);return assistantConversation().content.at(-1).text;},compareQuestion),comparison);
+    await checkComparison(last);
     response=valuation;
     assert.equal(await p.evaluate(async()=>{
       await sendAssistantMessage('Explain the acquisition valuation in steps.');
@@ -248,7 +282,7 @@ async function themes(page,locator,name,count){
       for(const large of [false,true]){
         await p.evaluate(on=>document.documentElement.classList.toggle('large-chat',on),large);
         const sizes=await body.evaluateAll(nodes=>[...new Set(nodes.map(el=>getComputedStyle(el).fontSize))]);
-        assert.deepEqual(sizes,[large?'18px':'13px']);
+        assert.deepEqual(sizes,[large?'18px':'12px']);
       }
       await p.evaluate(()=>document.documentElement.classList.remove('large-chat'));
     }
@@ -268,6 +302,11 @@ async function themes(page,locator,name,count){
     await explanation;
     assert.match(spoken.join(' '),/4 over 9 divided by 1 over 18/);
     assert.doesNotMatch(spoken.join(' '),/[\\^{}*]/);
+    response=train;
+    await p.fill('#scout-voice input',trainQuestion);
+    await p.click('#scout-voice form button');
+    await checkTrain(p.locator('#scout-voice .voice-panel'));
+    await p.locator('#scout-voice[data-state=Listening]').waitFor();
     response=valuation;
     await p.fill('#scout-voice input','Explain the acquisition valuation in steps.');
     await p.click('#scout-voice form button');
@@ -277,6 +316,18 @@ async function themes(page,locator,name,count){
     await p.fill('#scout-voice input','Explain the trials one at a time with their equations and inputs.');
     await p.click('#scout-voice form button');
     await checkLongAnswer(p,p.locator('#scout-voice .voice-panel'));
+    await p.locator('#scout-voice[data-state=Listening]').waitFor();
+    response=comparison;
+    await p.fill('#scout-voice input',compareQuestion);
+    await p.click('#scout-voice form button');
+    // An implicit comparison opens a live visual. Check what is actually
+    // visible in the call, not the hidden receipt that links back to Chat.
+    const view=p.frameLocator('#scout-voice iframe[data-scout-view]:visible');
+    await checkComparison(view.locator('.scout-output-inline'));
+    await p.locator('#scout-voice[data-state=Listening]').waitFor();
+    assert.match(spoken.at(-1),/North costs \$6 less per month/);
+    assert.doesNotMatch(spoken.at(-1),/[|*]/);
+    assert.doesNotMatch(await p.locator('#scout-voice .voice-caption').innerText(),/[|*]/);
     await p.close();
     console.log('PASS Voice call visual result and speech request');
     const key=randomUUID(),secret=randomUUID();
@@ -327,6 +378,22 @@ async function themes(page,locator,name,count){
       assert.equal(await literal.locator('*').count(),0);
     }
     console.log('PASS long shared answer, own and consecutive bold text, and exact output for both participants');
+    await host.fill('#message','@Scout '+trainQuestion);
+    await host.press('#message','Enter');
+    for(const r of [host,guest]){
+      const reply=r.locator('#messages li.scout-reply > button[data-source]').filter({hasText:'The train covers'});
+      await checkTrain(reply);
+      assert.equal(await reply.getAttribute('data-source'),train);
+    }
+    console.log('PASS word problem calculations align in Chat, Voice and both meeting clients');
+    await host.fill('#message','@Scout '+compareQuestion);
+    await host.press('#message','Enter');
+    for(const r of [host,guest]){
+      const table=r.locator('#messages li.scout-reply > button[data-source]').filter({hasText:'North costs'});
+      await checkComparison(table);
+      assert.equal(await table.getAttribute('data-source'),comparison);
+    }
+    console.log('PASS shared comparison columns and amount alignment in Chat, Voice, host and guest');
     await guest.evaluate(a=>showMeetingScoutReply(a),days);
     await themes(guest,guest.locator('#scout-reply-text'),'meeting-private',4);
     await guest.evaluate(a=>showMeetingScoutReply(a),valuation);

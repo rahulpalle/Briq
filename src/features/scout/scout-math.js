@@ -203,9 +203,39 @@ const scoutMath=(()=>{
       if(!event.clipboardData?.files.length)insert(event,event.clipboardData?.getData('text/plain'),true);
     });
   }
-  function speech(text){
+  // Narrate the takeaway on a live call. Preserve the data for an
+  // explicit read-aloud request, accessibility labels and table-only replies.
+  function spokenTables(text,live){
+    const rows=text.split(/\r?\n/),sections=[];
+    let hasTable=false;
+    for(let i=0;i<rows.length;){
+      const code=format.fenced(rows,i);
+      if(code){
+        sections.push(rows.slice(i,code.end+1).join('\n'));
+        i=code.end+1;
+        continue;
+      }
+      const table=format.readTable(rows,i);
+      if(!table){sections.push(rows[i++]);continue;}
+      hasTable=true;
+      sections.push(table);
+      i=table.end;
+    }
+    if(!hasTable)return text;
+    const summary=live && sections.filter(s=>typeof s==='string' && s.trim() && !/^\s*(?:#|\x60{3}|~~~|\*\*.+\*\*\s*$)/.test(s)).join(' ');
+    return sections.map(part=>{
+      if(typeof part==='string')return part;
+      // A brief introduction can omit the actual answer. Speak a result
+      // row when its amounts were only given in the table.
+      const rows=summary?part.rows.filter(row=>format.summaryRow(row) &&
+        row.slice(1).some(value=>/\d/.test(value) && !summary.includes(value))):part.rows;
+      return rows.map(row=>row.map((cell,i)=>i===0 && format.summaryRow(row)?cell:part.header[i]+' '+cell).join(', ')+'.').join('\n');
+    }).join('\n').trim();
+  }
+  function speech(text,{live=false}={}){
     if(format.literal(text))return text;
     text=answerText(text);
+    if(text.includes('|'))text=spokenTables(text,live);
     let out='',pos=0;
     for(const m of formulas(text,false,Infinity)){
       out+=text.slice(pos,m.start)+readable(m.tex,true);
@@ -419,7 +449,18 @@ const scoutMath=(()=>{
       if(part.parentElement?.closest('pre,code,a'))continue;
       const pieces=part.data.split(new RegExp(marker+'(\\d+);|(?:\\r?\\n[ \\t]*){2,}'));
       if(pieces.length===1)continue;
+      // On narrow screens the separator after a calculation label becomes
+      // a line break, keeping the equation and its units on the same row.
+      const labeled=pieces.length===3 && pieces[0].trim()==='·' &&
+        part.previousSibling?.nodeName==='STRONG' && host.matches?.('li,.scout-item-body') &&
+        items[pieces[1]]?.tex.includes('=');
       part.replaceWith(...pieces.map((v,i)=>{
+        if(i===0 && labeled){
+          const dot=document.createElement('span');
+          dot.className='scout-calculation-separator';
+          dot.textContent=v;
+          return dot;
+        }
         if(!(i%2))return v;
         if(v!==undefined){
           const m=items[+v];
@@ -470,7 +511,7 @@ const scoutMath=(()=>{
     const render=(el,value)=>{
       if(!append(el,value,simple))simple(el,value);
     };
-    if(/^[ \t]*(?:#{1,6}\s|\x60{3}|~{3}|>\s|[-*+•]\s|\d+[.)]\s)/m.test(text)||/\|.+\r?\n\s*\|?\s*:?-{2,}/.test(text)){
+    if(/^[ \t]*(?:#{1,6}\s|\x60{3}|~{3}|>\s|[-*+•]\s|\d+[.)]\s)/m.test(text)||/\|.+\r?\n\s*\|?\s*:?-+/.test(text)){
       format.blocks(host,lines(text),render,value=>value);
     }else render(host,text);
   }
@@ -481,7 +522,8 @@ const scoutMath=(()=>{
     if(options.literal||format.literal(text)||options.prompt&&format.exact(options.prompt)||
       options.streaming&&rawData(text))host.textContent=text;
     else {
-      formatted(host,answerLines(options.streaming?preview(text):text),write,true);
+      const visible=options.streaming?preview(text):text;
+      formatted(host,answerLines(format.calculation(visible,options.prompt)),write,true);
       if(!options.streaming && host.classList.contains('scout-math-reply'))resultLead(host);
     }
   }

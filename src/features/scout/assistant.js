@@ -886,11 +886,12 @@ function syncAssistantConversation() {
       const panels=role==='assistant' && message.visualPlan && scoutVisuals.restore(message.visualPlan);
       const transcript=panels&&!literal?scoutVisuals.transcript(text,panels):text;
       const lookup=role==='assistant' && citations.length && !preserve && !panels && !scoutInline.rich(text,message.inlineKind);
-      const body=lookup?scoutFormat.lookup(text):transcript;
+      const body=lookup?scoutFormat.lookup(text):
+        role==='assistant'&&!preserve&&!panels&&!citations.length?scoutFormat.calculation(transcript,prompt):transcript;
       const rich=role==='assistant' && !literal && scoutInline.rich(body,message.inlineKind);
       const paragraph=element(rich?'div':'p','',rich?'scout-rich-reply':'');
       if(role==='assistant' && citations.length)paragraph.classList.add('scout-sourced-reply');
-      if(body!==transcript)paragraph.classList.add('scout-lookup-reply');
+      if(lookup&&body!==transcript)paragraph.classList.add('scout-lookup-reply');
       paragraph.dir='auto';
       if(literal)paragraph.textContent=raw;
       else if(rich)scoutInline.append(paragraph,body,message.inlineKind,[],{
@@ -3763,7 +3764,9 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     const source=literal?raw:scoutInline.callText({...reply,text:raw},{
       showNamed:true,keepList:/\b(?:links?|sources?|references?|bibliography|citations?)\b/i.test(question?.text)
     });
-    const body=!literal&&citations.length&&!scoutInline.rich(source,reply.inlineKind)?scoutFormat.lookup(source):source;
+    const body=literal||reply.inlineKind==='draft'?source:
+      citations.length?(scoutInline.rich(source,reply.inlineKind)?source:scoutFormat.lookup(source)):
+      scoutFormat.calculation(source,question?.text);
     if(reply.generatedMedia && Array.isArray(reply.attachmentNames))
       scoutAttachmentViews.cards(host,id,reply,reply.attachmentNames);
     const detailed=reply.inlineKind!=='draft' && !/^\s*\x60{3}draft\b/im.test(body) &&

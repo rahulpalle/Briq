@@ -23,6 +23,78 @@ function fixture(replies){
   return {handler,send,calls};
 }
 const js=s=>'\x60\x60\x60js\n'+s+'\n\x60\x60\x60';
+test('fixed unit comparisons check annual totals and recalculate from user inputs on count changes',async()=>{
+  const question='Compare monthly and yearly costs for 12 seats on Team at $9 per seat per month and Studio at $12 per seat per month. How much would we save per year?';
+  const table='| Plan | Monthly | Annual |\n| --- | ---: | ---: |\n| Team | $108 | $1,296 |\n| Studio | $144 | $1,728 |';
+  const plan=planChecks(question);
+  assert.match(plan.hint,/\$432 annually/);
+  assert.equal((await verifyAnswer('Save $432 per year.\n\n'+table,plan)).error,undefined);
+  assert.match((await verifyAnswer(table.replace('1,728','1,440'),plan)).error,/twelve monthly payments/);
+  assert.match((await verifyAnswer('You save **$144 per year**.',plan)).error,/savings disagree/);
+  assert.match((await verifyAnswer(table+'\n| Savings | $12 | $144 |',plan)).error,/table savings disagree/);
+  assert.equal((await verifyAnswer(table+'\n| Savings | $36 | $432 |',plan)).error,undefined);
+  const history=[{role:'user',content:question},{role:'assistant',content:'Save $144 per year.'}];
+  const next=planChecks('Recalculate both plans for 20 seats instead. Keep the same columns.',undefined,history);
+  assert.match(next.hint,/\$720 annually/);
+  assert.match((await verifyAnswer('You save $600 per year.',next)).error,/savings disagree/);
+  assert.equal((await verifyAnswer('You save $720 per year.',next)).error,undefined);
+  for(const q of [question+' Include a 20% discount.',question.replace('$12','€12'),question.replace('$9 per seat','$9 per user'),question+' Tax applies.', 'Use 20 licenses instead.'])
+    assert.equal(planChecks(q,undefined,history).costs,undefined);
+});
+
+test('comparison takeaways must agree with unambiguous numeric columns',async()=>{
+  const plan=planChecks('Compare storage for three options.');
+  const grid='\n\n| Provider | Storage |\n|---|---|\n| Atlas | 50 GB |\n| Beacon | 200 GB |\n| Cedar | 500 GB |';
+  const high='Beacon provides the most storage, while Cedar offers the highest project capacity.';
+  assert.match((await verifyAnswer(high+grid,plan)).error,/ranking.*maximum.*500/);
+  assert.match((await verifyAnswer('Atlas has the least storage (50 GB) while Beacon offers the most storage (200 GB).'+grid,plan)).error,/ranking/);
+  assert.match((await verifyAnswer('**Cedar** has the least storage.'+grid,plan)).error,/ranking/);
+  for(const reply of ['Cedar offers the most storage.'+grid,'Atlas has the least storage.'+grid,high+grid.replace('200 GB','500 GB'),
+    high+grid.replace('200 GB','2 TB'),high+grid.replace('500 GB','Unknown'),'Beacon has the most storage in the starter tier.'+grid]){
+    assert.equal((await verifyAnswer(reply,plan)).error,undefined);
+  }
+});
+
+test('a supplied remaining balance needs a time reference before adjusting the rate',()=>{
+  const prompt='Yesterday 400 orders shipped. Today 630 remain before a 20% increase. How many per hour over 6 hours?';
+  assert.match(planChecks(prompt).hint,/already reflected/);
+  assert.match(planChecks(prompt).hint,/adjusted remaining count/);
+  const cluster='Throughput dropped by 20%. Finish the backlog (600 items before a 15% surge) in 4 hours. How much above the current rate?';
+  assert.match(planChecks(cluster).hint,/omit all past periods/);
+  assert.match(planChecks(cluster.replace('before','after')).hint,/AFTER a change, use the count as given/);
+  const problem='A team processes 800 items per day, reducing throughput by 25%. A 20% increase in backlog arrives. Finish the backlog (3,000 items before the increase) in 5 days. How many items per day above the current rate?';
+  const early=planChecks(problem).quantity;
+  assert.match(early,/800 × 0.75 = 600/);
+  assert.match(early,/3,600 ÷ 5 = 720/);
+  assert.match(early,/120 extra items per day/);
+  const late=planChecks(problem.replace('before','after')).quantity;
+  assert.match(late,/no extra capacity/);
+  assert.doesNotMatch(late,/3,600/);
+  const both=planChecks(problem.replace(' before the increase','')).quantity;
+  assert.match(both,/120 extra items per day/);
+  assert.match(both,/no extra capacity/);
+  for(const other of ['0 days','5 hours','5 weeks','7 days']){
+    assert.equal(planChecks(problem.replace('5 days',other)).quantity,undefined);
+  }
+  for(const other of [problem+' Explain why.',problem.replace('items per day','parts per day'),problem+' Only output JSON.',problem.replace('25%','2.5%')])
+    assert.equal(planChecks(other).quantity,undefined);
+  assert.doesNotMatch(planChecks('Show the remaining notes.').hint,/already reflected/);
+});
+
+test('workload calculations preserve units, exclude historical work and expose both readings across surfaces',async()=>{
+  const question='A cluster processes 1,200 jobs per hour. A node goes offline, cutting total throughput by 25%. It runs for 3 hours. A 15% surge in incoming backlog arrives. Finish the remaining 5,400 jobs in 6 hours. How many jobs per hour above the reduced rate must the cluster average during those final 6 hours?';
+  const answer=planChecks(question).quantity;
+  assert.match(answer,/135 extra jobs per hour.*no extra capacity/);
+  assert.match(answer,/6,210 ÷ 6 = 1,035/);
+  assert.match(answer,/5,400 ÷ 6 = 900/);
+  assert.equal(planChecks(question.replace('3 hours','17 hours')).quantity,answer);
+  assert.equal(planChecks(question.replace('6 hours?','8 hours?')).quantity,undefined);
+  const {handler,send}=fixture(['Recheck the totals.','Recheck the totals.','Recheck the totals.']);
+  for(const voice of [false,true])assert.equal((await send(question,voice)).value.text,answer);
+  const meeting=sharedMeetingAnswer(handler,[model],{apiKey:'fixture'});
+  assert.equal(await meeting({question,entries:[],history:[],signal:AbortSignal.timeout(6000),feedbackScope:{}}),answer);
+});
+
 test('routing respects family, busy models and native reasoning',()=>{
   const ids=['gpt-mini','gpt-codex','gpt-pro','claude-opus'];
   const route=q=>{

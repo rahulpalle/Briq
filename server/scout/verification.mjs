@@ -1,4 +1,4 @@
-import {quantityCheck,requestedFormat,traceScript} from './quantity-checks.mjs';
+import {quantityCheck,requestedFormat,traceScript,recurringCosts,comparisonIssue} from './quantity-checks.mjs';
 import {reviewIssue} from './scout-checks.mjs';
 import {contract,checkProject} from './project-check.cjs';
 import utilities from '../../src/features/scout/scout-utilities.js';
@@ -225,11 +225,23 @@ export function planChecks(prompt,context,history=[]){
   if(/\b(?:uncommitted|encumbered|obligated|outstanding commitments?)\b/i.test(prompt)){
     reasoning.push('Reconcile a ledger. Start from the authorized budget after revisions. For uncommitted funds subtract every paid expense and each separate outstanding commitment, even if unpaid. Do not double-count payments against the same obligation.');
   }
-  const hint=[...reasoning,json&&guidance.json,spec&&/\b(?:js|javascript)\b/i.test(prompt)&&guidance.tests,
+  if(/\b(?:backlog|remain(?:s|ing)?|left over|still pending|on hand|balance)\b/i.test(prompt) &&
+     /\d/.test(prompt) && /\b(?:per|rate|hours?|minutes?|days?|before|after|earlier)\b/i.test(prompt)){
+    reasoning.push('Use any stated remaining quantity as a snapshot at its stated time. Earlier activity is already reflected in it. Apply only later changes.');
+    if(/\b(?:per (?:hour|minute|day|week)|throughput|rate)\b/i.test(prompt) &&
+       /\b(?:finish|clear|complete|process|ship(?:ped)?|deliver)\b/i.test(prompt)){
+      reasoning.push('When a remaining workload is given, omit all past periods of work. Required rate = adjusted remaining count / remaining time. If the count is AFTER a change, use the count as given. Compare with the current rate.');
+    }
+  }
+  const costs=!json&&!spec&&!sources.length?recurringCosts(prompt,history):undefined;
+  if(!costs && !json && !spec && /\b(?:compare|comparison|versus|vs)\b/i.test(prompt) && /\d/.test(prompt)){
+    reasoning.push('For a side-by-side feature comparison with no requested conclusion, use just the table. Skip unsolicited rankings and duplicate lists. When asked for a conclusion, check the relevant column across all rows and include the exact value. Respect the requested format.');
+  }
+  const hint=[costs?.hint,...reasoning,json&&guidance.json,spec&&/\b(?:js|javascript)\b/i.test(prompt)&&guidance.tests,
     report?.conflict&&'Supplied sources include conflicting same-date figures. Disclose the discrepancy and cite both sources. Do not pick a number without evidence.',
     task==='research'&&'Compare independent sources when available, separate publication and event dates, flag disagreements and state what is unconfirmed.'].filter(Boolean).join(' ');
   const compareAmounts=!/\b(?:suppose|estimate|projected|hypothetical|scenario|forecast|assume|sample|example|simulate|what if|adjusted|increase|decrease|change to|replace)\b/i.test(prompt);
-  return {expected,json,spec,sources,report,hint,quantity,reasoning,compareAmounts};
+  return {expected,json,spec,sources,report,hint,quantity,reasoning,compareAmounts,costs};
 }
 
 export async function checkedResult(prompt,plan,activity,signal){
@@ -268,7 +280,7 @@ export async function verifyAnswer(text,plan,{activity=()=>{},signal}={}){
   }
   const facts=new Set();
   const cite=sources.length&&text.includes('[Source:');
-  const issue=reviewIssue(text,cite?JSON.stringify({sources}):undefined,facts);
+  const issue=plan.costs?.issue(text)||comparisonIssue(text)||reviewIssue(text,cite?JSON.stringify({sources}):undefined,facts);
   if(issue){
     const kind=issue.includes('syntax')?'syntax':/source|quot/i.test(issue)?'source':'arithmetic';
     start('Reviewing the answer');

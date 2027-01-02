@@ -1,6 +1,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {prose,lookup,repeatedCalculation}=require('../src/features/scout/scout-format.js');
+const {prose,lookup,calculation,repeatedCalculation}=require('../src/features/scout/scout-format.js');
 const math=require('../src/features/scout/scout-math.js');
 
 
@@ -17,6 +17,68 @@ test('short sourced answers separate parallel figures while retaining dates and 
   assert.equal(lookup(rates),'A team of 20 pays **$800 a year**.\n\n- The fee is $40 per seat.\n- Renewals cost $45 per seat.\n\nExcluding taxes, that is $900 next year.');
   for(const src of [text.replace('had','did not have'),rates+' [Guide](https://example.com)',JSON.stringify({rates}),'> '+rates,
     'It costs $12. Tax is $1.',rates+' \\(x^2\\)',rates+'\n\n- Note: terms vary.'])assert.equal(lookup(src),src);
+});
+
+test('short word problems keep the result, assumptions, units and each original calculation intact',()=>{
+  const lead='The increase is **135 jobs per hour**, assuming 5,400 jobs before the surge.';
+  const steps=['Throughput falls to 900 jobs per hour.', 'The 15% surge raises the total to 6,210 jobs.',
+    'That takes \\(1{,}035 - 900 = 135\\) extra jobs per hour.'];
+  const answer=lead+'\n\n'+steps.join(' ');
+  const list=lead+'\n\n- '+steps.join('\n- ');
+  assert.equal(calculation(answer),list);
+  assert.equal(calculation(list),list);
+  const money='The cost is **$10.50**.\n\nThe order weighs 2.5 kg. Add 0.5 kg. That costs \\(3 \\times \\$3.50 = \\$10.50\\).';
+  assert.equal(calculation(money),money.replace('\n\n','\n\n- ').replaceAll('kg. ','kg.\n- '));
+  for(const prompt of ['No bullet points','Explain in a paragraph','Use prose','Do not use bullets.'])
+    assert.equal(calculation(answer,prompt),answer);
+  for(const source of [answer.replace(' = 135',''),answer.replace('15%','fifteen percent').replace('6,210','many'),
+    answer+'\n\nAn alternative interpretation gives zero.',answer.replace('900','[900](https://example.org)'),
+    answer.replace('900','\x60900\x60'),'> '+answer,answer.replace('900','900\n'),money.replace('**$10.50**','$10.50')])
+    assert.equal(calculation(source),source);
+});
+
+test('word problems normalize supplied labels, units and equivalent display math across replies',()=>{
+  const lead='The order needs **18 units**.';
+  const expected=lead+'\n\n- **Stock** · \\(3 × 8 = 24\\) units\n- **Remaining** · \\(24 − 6 = 18\\) units';
+  for(const body of ['Stock: 3 × 8 = 24 units\nRemaining: 24 − 6 = 18 units',
+      '**Stock:** 3 × 8 = 24 units\n**Remaining**: 24 − 6 = 18 units',
+      'Stock — 3 × 8 = 24 units\nRemaining — 24 − 6 = 18 units',
+      '1. Stock: 3 × 8 = 24 units\n2. Remaining: 24 − 6 = 18 units',
+      '**Stock**\n\\[\n3 × 8 = 24\n\\] units\n**Remaining**\n$$24 − 6 = 18$$ units',
+      '- **Stock** · \\(3 × 8 = 24\\) units\n- **Remaining** · \\(24 − 6 = 18\\) units']){
+    const answer=lead+'\n\n'+body;
+    assert.equal(calculation(answer,'How many units are left?'),expected);
+    assert.equal(calculation(answer,'What if the order changes?'),expected);
+    for(const prompt of ['Use a numbered list','Explain step-by-step','Just the answer','No bullets','One sentence.'])
+      assert.equal(calculation(answer,prompt),answer);
+  }
+  const units='The train travels 108 km in 3 hours.\n\n- **Speed** · 96 km ÷ 2 h = 48 km/h\n- **Distance** · 36 km/h × 3 h = 108 km';
+  const unitsView=calculation(units);
+  assert.ok(unitsView.startsWith('The train travels **108 km** in 3 hours.'));
+  assert.ok(unitsView.includes('36\\,\\text{km/h} × 3\\,\\text{h} = 108\\) km'));
+  assert.equal(calculation(unitsView),unitsView);
+  for(const phrase of ['108.2 km','2108 km','108 km or 108 km','108 km/h instead','-108 km']){
+    const displayed=calculation(units.replace('108 km in 3 hours',phrase));
+    assert.equal(displayed.split('\n')[0],'The train travels '+phrase+'.');
+  }
+  const decimals='Revenue: 5 × $22.50 = $112.50\nDiscount: $112.50 × 10% = $11.25';
+  assert.equal(calculation(decimals),'- **Revenue** · \\(5 × $22.50 = $112.50\\)\n- **Discount** · \\($112.50 × 10% = $11.25\\)');
+  const batch='The output is 45 items.\n\n- Starting quantity = 18 items\n- Additional items = 27 items\n- Total = 18 + 27 = 45 items';
+  assert.equal(calculation(batch),'The output is **45 items**.\n\n- **Starting quantity** · 18 items\n- **Additional items** · 27 items\n- **Total** · \\(18 + 27 = 45\\) items');
+  const sale='You pay $126.00.\n\n- **Sale** · $160 - $40.00 = $120.00\n- **Total** · $120.00 + $6.00 = $126.00';
+  assert.ok(calculation(sale).startsWith('You pay **$126.00**.'));
+  assert.equal(math.formulas(calculation(sale)).length,2);
+  const dense='Total: 3 × 8 = 24 units. Remaining: 24 − 6 = 18 units.';
+  assert.equal(calculation(lead+' '+dense),lead+'\n\n- **Total** · \\(3 × 8 = 24\\) units.\n- **Remaining** · \\(24 − 6 = 18\\) units.');
+  const plain='At 3 bins of 8 you have 24 units. Removing 6 leaves 18 units.';
+  assert.equal(calculation(lead+' '+plain,'How many units?'),lead+'\n\n- '+plain.replace('. ','.\n- '));
+  assert.equal(calculation(lead+' '+plain,'Summarize this.'),lead+' '+plain);
+  const long=lead+'\n\n'+Array.from({length:64},(_,i)=>'Batch '+i+': 24 − 6 = 18 units').join('\n');
+  assert.equal(calculation(long).match(/^- /gm).length,64);
+  for(const input of [lead+'\n\n- Main cost: $12\n- Tax: $3', '3. '+decimals,
+    '1. Budget: 3 × 8 = 24 units\n3. Cost: 24 − 6 = 18 units',lead+'\n\n'+decimals+'\nAssuming no changes.',
+    'ID: 2026-12-27\nPO: 12345', 'a = 5\nb = 8', 'Name | Cost\n---|---\n'+decimals])
+    assert.equal(calculation(input),input);
 });
 
 test('only a repeated arithmetic result can start closed and the user can always request steps',()=>{
@@ -88,6 +150,20 @@ test('fences, partial input and long tables have consistent boundaries',()=>{
   assert.deepEqual(readTable(rows,0).rows[299],['x|y','299']);
   assert.equal(readTable([...rows,'z | 301'],0),undefined);
   assert.equal(readTable(['x | y','---','a | b'],0),undefined);
+});
+
+test('compact comparison rows, numeric alignment and unknowns survive the shared parser',()=>{
+  const {readTable,numericColumns}=require('../src/features/scout/scout-format.js');
+  const lines=['| Plan | Storage | Cost | Owner |','|-|:-:|-:|-|','| Team | 120 GB | $1,296 | Mira |','| Pro | 400 GB | Unknown | Devin |'];
+  const {rows,header}=readTable(lines,0);
+  assert.deepEqual(rows,[['Team','120 GB','$1,296','Mira'],['Pro','400 GB','Unknown','Devin']]);
+  assert.deepEqual(numericColumns(header,rows),[false,true,true,false]);
+  assert.deepEqual(numericColumns(['Provider','Projects'],[['A','12'],['B','Unlimited']]),[false,true]);
+  const {summaryRow}=require('../src/features/scout/scout-format.js');
+  assert.ok(summaryRow(['Savings','$36','$432']));
+  assert.ok(!summaryRow(['Savings','Unavailable']));
+  assert.equal(readTable(['A | B','- | text','1 | 2'],0),undefined);
+  assert.equal(readTable(['foo | bar'],1),undefined);
 });
 
 test('very long incomplete markup renders unchanged',()=>{

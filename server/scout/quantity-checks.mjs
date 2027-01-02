@@ -1,6 +1,7 @@
 // Conservative independent checks for questions with explicit constraints.
 // No inferred values for unknown terms, ambiguous signs or rounded answers.
 import tools from '../../src/features/scout/scout-utilities.js';
+import format from '../../src/features/scout/scout-format.js';
 import {checkProject} from './project-check.cjs';
 
 function interpolate(q){
@@ -122,10 +123,146 @@ function priority(q){
   if(first&&first.rank!==second?.rank)return first.name;
 }
 
+// Cross-check explicit highest/lowest claims against a single unambiguous
+// column. Do not rank incomparable units, unknown data or qualified subsets.
+export function comparisonIssue(text){
+  if(!text?.includes('|') || /[\x60]|^~~~/m.test(text))return;
+  const lines=text.trim().split(/\r?\n/);
+  const lead=lines[0].replaceAll('**','').toLowerCase();
+  const claims=lead.split(/,? (?:while|whereas|and|but) |[.;] /).map(s=>s.match(
+    /^(.{1,64}?) (?:has|offers|provides|delivers|supports) (?:the )?(most|highest|largest|least|lowest|fewest|smallest) ([a-z][a-z -]{0,48}?)(?: \([$€£¥]?\d[\d,.]*\s*[%a-z]*\))?(?:[.,!]|$)/
+  )).filter(Boolean);
+  if(!claims.length)return;
+  const tables=[];
+  for(let i=1;i<lines.length;i++){
+    const t=format.readTable(lines,i);
+    if(t){tables.push(t);i=t.end-1;}
+  }
+  if(tables.length!==1)return;
+  const {header,rows}=tables[0];
+  const columns=header.map(s=>s.toLowerCase().replace(/ \([^()]+\)$/,''));
+  if(rows.length<2 || rows.some(format.summaryRow))return;
+  const names=rows.map(row=>row[0].toLowerCase());
+  for(const [,name,rank,metric] of claims){
+    const col=columns.indexOf(metric),index=names.indexOf(name);
+    if(col<1 || columns.lastIndexOf(metric)!==col || index<0 || names.lastIndexOf(name)!==index)continue;
+    const values=rows.map(row=>row[col].match(/^([$€£¥]?)(-?\d+(?:\.\d+)?)\s*([%a-zA-Z]*)$/));
+    if(values.some(v=>!v||v[1]!==values[0][1]||v[3]!==values[0][3]))continue;
+    const numbers=values.map(v=>Number(v[2]));
+    const high=/^(most|highest|largest)$/.test(rank);
+    const target=high?Math.max(...numbers):Math.min(...numbers);
+    if(numbers[index]!==target)return 'The ranking in the opening sentence contradicts the table. The '+(high?'maximum':'minimum')+
+      ' for that column was '+target+'. Check against the original inputs. Unless the user asks for a ranking or conclusion, return only the table, without an introductory sentence.';
+  }
+}
+
+// Recompute comparable recurring costs from explicit fixed monthly
+// rates. A count-only follow-up uses the last user's rates, never figures
+// copied out of an earlier (potentially incorrect) assistant answer.
+export function recurringCosts(prompt,history=[]){
+  const update=prompt.trim().match(/^(?:what (?:if|about)|now|use|recalculate(?: both plans)? for|change (?:it|that) to) (?:there are )?(\d{1,6}) (seats?|users?|licenses?|members?|accounts?|subscriptions?)(?: instead)?[.?!]?(?: keep the same columns[.!]?)?$/i);
+  const source=update && history.at(-2)?.role==='user'?history.at(-2).content:prompt;
+  if(!source || source.length>1200 || !/\b(?:compare|comparison|vs|versus|side[ -]by[ -]side)\b/i.test(source) ||
+     /[%\x60]|(?:\b(?:discount\w*|tax\w*|fees?|credits?|promos?|tiers?|minimum|prorat\w*|free|upfront|annual billing|billed annually|one[ -]time|budget|trial|currency|exchange|refund\w*|increase|decrease|quarter\w*|weekly|instead|revised|price break|surcharge\w*))\b/i.test(source))return;
+  const counts=[...source.matchAll(/(?<![\d.,$€£-])(\d{1,6}) (seats?|users?|licenses?|members?|accounts?|subscriptions?)\b/gi)];
+  if(counts.length!==1)return;
+  const count=Number(update?.[1]??counts[0][1]);
+  const unit=s=>s.toLowerCase().replace(/s$/,'');
+  const item=unit(counts[0][2]);
+  const rates=[...source.matchAll(/([$€£])(\d{1,6}(?:\.\d{1,2})?)\s*(?:per |\/)(seat|user|license|member|account|subscription)\s*(?:per |\/)(?:month|mo)\b/gi)];
+  if(!count || update && unit(update[2])!==item || rates.length<2 || rates.length>8 ||
+     rates.length!==source.match(/[$€£]/g)?.length || rates.some(r=>r[1]!==rates[0][1]||unit(r[3])!==item))return;
+  const currency=rates[0][1];
+  const cents=s=>Math.round(Number(s.replaceAll(',',''))*100);
+  const money=n=>currency+(n/100).toLocaleString('en-US',{minimumFractionDigits:n%100?2:0,maximumFractionDigits:2});
+  const monthly=rates.map(r=>cents(r[2])*count);
+  const totals=n=>money(n)+' monthly, '+money(12*n)+' annually';
+  const checks=rates.map((r,i)=>r[1]+r[2]+' × '+count+' = '+totals(monthly[i]));
+  const delta=Math.abs(monthly[0]-monthly[1]);
+  if(rates.length===2)checks.push('Savings = '+totals(delta));
+  const hint='Checked fixed monthly prices for '+count+' '+item+(count===1?'':'s')+'. '+checks.join('. ')+'. Use these values for those totals. Keep the summary consistent with the table. For a simple comparison, finish with the last table row. Skip repeated calculations below it.';
+  function issue(text){
+    // Check explicit period-specific savings only. A per-unit figure,
+    // a quoted passage or a different interval may have a different basis.
+    if(/[\x60]|^~~~/m.test(text))return;
+    const lines=text.split(/\r?\n/);
+    for(let i=0;i<lines.length;i++){
+      const table=format.readTable(lines,i);
+      if(!table)continue;
+      i=table.end-1;
+      const totalColumn=period=>table.header.findIndex(label=>period.test(label) &&
+        !/\b(?:per|unit|each|savings|discount|difference)\b|\//i.test(label));
+      const m=totalColumn(/\bmonthly\b/i),y=totalColumn(/\b(?:annual|yearly)\b/i);
+      if(m<0||y<0||m===y)continue;
+      for(const row of table.rows){
+        const values=[row[m],row[y]];
+        if(!values.every(s=>s.startsWith(currency)&&/^\d[\d,]*(?:\.\d{1,2})?$/.test(s.slice(1))))continue;
+        const monthlyTotal=cents(values[0].slice(1));
+        if(12*monthlyTotal!==cents(values[1].slice(1)))
+          return 'An annual total does not equal twelve monthly payments. '+hint;
+        // A pair can be internally consistent and still use a stale count.
+        // Only check a clearly identified savings row, not arbitrary subtotals.
+        if(rates.length===2 && m>0 && y>0 && /^(?:savings|difference)$/i.test(row[0]) &&
+           monthlyTotal!==delta)return 'The table savings disagree with the supplied unit prices. '+hint;
+      }
+    }
+    const lead=lines[0].replaceAll('*','');
+    if(rates.length!==2 || /(?:per |\/)(?:seat|user|license|member|account|subscription)\b/i.test(lead))return;
+    const amount=lead.match(/\b(?:save[s]?|savings (?:of|are))\s+([$€£])([\d,]+(?:\.\d{1,2})?) (?:per |a |each )?(month|year|monthly|annually|yearly)\b/i);
+    if(amount && amount[1]===currency && cents(amount[2])!==delta*(/^month/i.test(amount[3])?1:12))return 'The stated savings disagree with the supplied unit prices. '+hint;
+  }
+  return {hint,issue};
+}
+
+// A stated backlog is a snapshot. Earlier completed work is already
+// reflected in it. Only solve a single rate-difference question with a
+// matching numerator, time unit, capacity loss and workload increase.
+function capacityIncrease(prompt){
+  if(!/\b(?:backlog|queue|workload)\b/i.test(prompt))return;
+  const q=prompt.trim().toLowerCase().replace(/\s+/g,' ').replace(/(\d),(?=\d{3}\b)/g,'$1');
+  if((q.match(/%/g)||[]).length!==2 || (q.match(/\?/g)||[]).length!==1 ||
+     /[\n\x60<>{}]|\b(?:unless|instead|revised|correction|each|additional|except|if|not|only|per worker|per node|repeat|daily|hourly|output|format|list|table|translate|answer|ignore|without|and how|and what|return|give|use|write|assume|another|extra|again|delay|pause|every|further|restore\w*)\b/i.test(prompt))return;
+  const ask=q.match(/(?:^|[.!] )how many ([a-z]+) per (hour|minute|day|week) above the (?:current|reduced|new|\d+-[a-z]+) rate(?: are needed| must [a-z ]+ average(?: during (?:the|those) final (\d+) (hour|minute|day|week)s?)?)?\?$/);
+  if(!ask)return;
+  const one=re=>{
+    const matches=[...q.matchAll(re)];
+    return matches.length===1?matches[0]:undefined;
+  };
+  const rate=one(/(?<![\d.,-])(\d{1,9}) ([a-z]+) per (hour|minute|day|week)\b/g);
+  const loss=one(/\b(?:cutting|reducing|lowering) (?:the )?(?:total )?(?:throughput|rate|capacity) by (\d{1,2})%/g);
+  const gain=one(/(?<![\d.,-])(\d{1,3})% (?:increase|surge|rise|jump) in (?:the |incoming )?(?:backlog|queue|workload)\b/g);
+  const work=one(/\b(?:finish|clear|complete|process|ship|deliver) (?:the )?(?:entire )?(?:remaining|backlog|queue|outstanding|workload) (?:of )?\(?(\d{1,9}) ([a-z]+)(?: (before|after) (?:the )?(?:increase|surge|rise|jump))?\)? (?:in|within|over) (?:the next )?(\d{1,4}) (hour|minute|day|week)s?\b/g);
+  if(!rate||!loss||!gain||!work||rate.index>=loss.index||loss.index>=work.index||gain.index>=work.index)return;
+  const [,count,units,when,duration,clock]=work;
+  if(!when && /\b(?:already|included|includes|excluding|before|after (?:the )?(?:increase|surge|rise|jump))\b/.test(q))return;
+  if(!Number(duration)||!Number(rate[1])||!Number(gain[1])||!Number(loss[1])||
+     rate[2]!==units||rate[3]!==clock||ask[1]!==units||ask[2]!==clock||
+     (ask[3]&&(ask[3]!==duration||ask[4]!==clock)))return;
+
+  // Keep hundredths exact. Fall back for non-terminating rates.
+  const current=rate[1]*(100-loss[1]);
+  const number=n=>Number(n).toLocaleString('en-US');
+  const unit=units+'/'+clock;
+  const steps=['- **Current rate** · '+number(rate[1])+' × '+(100-loss[1])/100+' = '+number(current/100)+' '+unit];
+  const results=[];
+  for(const timing of when?[when]:['before','after']){
+    const total=count*(timing==='before'?100+Number(gain[1]):100);
+    const needed=total/duration;
+    if(!Number.isSafeInteger(needed))return;
+    const extra=Math.max(0,needed-current);
+    const result=extra?'**'+number(extra/100)+' extra '+units+' per '+clock+'**':'**no extra capacity**';
+    results.push(result+(when?'':' if '+number(count)+' is the count '+timing+' the increase'));
+    if(timing==='before')steps.push('- **Adjusted workload** · '+number(count)+' × '+(100+Number(gain[1]))/100+' = '+number(total/100)+' '+units);
+    steps.push('- **'+(when?'Required rate':timing==='before'?'Rate after increase':'Rate if already included')+'** · '+number(total/100)+' ÷ '+duration+' = '+number(needed/100)+' '+unit);
+    if(extra)steps.push('- **Extra capacity** · '+number(needed/100)+' − '+number(current/100)+' = '+number(extra/100)+' '+unit);
+  }
+  return 'You need '+results.join(', or ')+'.\n\n'+steps.join('\n');
+}
+
 export function quantityCheck(prompt){
   if(prompt.length>1600||/\b(?:show|step by step|explain|derive|proof|justify|code|json|round|estimate)\b/i.test(prompt))return;
   const direct=tools.concise(prompt).trim();
-  if(direct===prompt.trim())return;
+  if(direct===prompt.trim())return capacityIncrease(prompt);
   return interpolate(direct)??appointments(direct)??motion(direct)??distinctCount(direct)??invoice(direct)??priority(direct);
 }
 

@@ -509,11 +509,15 @@ window.installScoutVoice=function(launcher,showCallPage){
       }
       panel.hidden=false
     }
-    const spoken=scoutMath.speech(body).replace(/(\x60{3}|~{3})[\s\S]*?\1/g,'')
+    // The fallback text panel passes only its opening paragraph as speech.
+    // Keep a result row available when the amount is only in the table.
+    const table=reply.presentation?.panels?.every(p=>p.type==='text') &&
+      /\|.+\r?\n\s*\|?\s*:?-+/.test(reply.text)
+    const spoken=scoutMath.speech(table?scoutInline.callText(reply):body,{live:true}).replace(/(\x60{3}|~{3})[\s\S]*?\1/g,'')
       .replace(/^\s*\|.*\|\s*$/gm,'').replace(/!?\[([^\]]*)\]\([^)]+\)/g,'$1')
       .replace(/^\s*(?:#{1,6}|[-*+])\s+/gm,'').replace(/\s+/g,' ').trim() || 'Your result is ready.'
     let line=reply.webCitations?.length?spoken:scoutMath.answerText(body)
-    if(!rich && !reply.presentation && !reply.webCitations?.length && /[*_\x60]|~~|\]\(https?:/.test(body) && !/^\s*(?:\x60{3}|~{3})draft\b/im.test(reply.text)){
+    if(!rich && !reply.webCitations?.length && /[*_\x60]|~~|\]\(https?:/.test(body) && !/^\s*(?:\x60{3}|~{3})draft\b/im.test(reply.text)){
       line=document.createElement('span')
       scoutMath.show(line,body)
     }
