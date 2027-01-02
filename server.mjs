@@ -80,7 +80,7 @@ export function createWorkspaceHandler({
     return agentKey=Buffer.from(readFileSync(file,'utf8').trim(),'hex');
   };
   const history=!workspaceOrigin && persistScoutJobs && localJobHistory(collabDirectory,loadKey);
-  const collabApi=createCollabApi(createFsCollabStore(collabDirectory),{local:true,cookie:'synchronous-local-chat',secure:false,scout:assistant,agentScheduler,agentProviders,agentKey:loadKey,agentFetch});
+  const collabApi=createCollabApi(createFsCollabStore(collabDirectory),{local:true,mailSession:calendars.hasSession,cookie:'synchronous-local-chat',secure:false,scout:assistant,agentScheduler,agentProviders,agentKey:loadKey,agentFetch});
   const collab=collabApi.handler;
   attachAgentSources(assistant,(req,ids,zone)=>collabApi.agentSchedules.sources(req.workspaceAccount || 'local',ids,zone,req));
   const meetings = createMeetingService({askShared:sharedMeetingAnswer(assistant,models,{apiKey,anthropicKey,geminiKey})||localMeetingAnswer(reason),

@@ -93,7 +93,7 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
     const prefix = 'SYNCHRONOUS_' + (key === 'onenote' ? 'microsoft' : connectedApps[key]?.[0] || key).toUpperCase();
     return [key,{client_id:env[prefix + '_CLIENT_ID'],client_secret:env[prefix + '_CLIENT_SECRET']}];
   }));
-  return async function handle(req,res,pathname) {
+  async function handle(req,res,pathname) {
     const clock = Date.now();
     for (const [id,item] of sessions) if (item.expires < clock) sessions.delete(id);
     const cookie = req.headers.cookie?.match(/(?:^|;\s*)sync_cal=([A-Za-z0-9_-]+)/)?.[1];
@@ -424,5 +424,14 @@ export function createCalendarProviders({env = process.env, upstream = fetch, wo
         return json(errors[status] ? status : 502,{error:errors[status] || 'Your calendar provider could not complete this request.'});
       }
     } catch {return json(502,{error:'The calendar provider could not be reached.'});}
+  }
+  // Only expose session validity to the local Mail icon handler.
+  handle.hasSession=async (req,res)=>{
+    if(workspaceOrigin)return false;
+    if(browserSession)return Boolean((await browserSession(req,res,false))?.localSession);
+    const id=req.headers.cookie?.match(/(?:^|;\s*)sync_cal=([A-Za-z0-9_-]+)/)?.[1];
+    const session=sessions.get(id);
+    return Boolean(session && session.expires>Date.now() && session.user===req.workspaceAccount);
   };
+  return handle;
 }
