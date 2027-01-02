@@ -46,6 +46,21 @@ test('standalone exact checks skip inference in chat, voice and shared meetings'
   assert.equal(calls.length,0);
 });
 
+test('captionless files may use arithmetic but cannot initiate searches or actions',async()=>{
+  const {ask,calls}=fixture(()=>Response.json({output:[{
+    type:'function_call',name:'request_web_search',arguments:JSON.stringify({query:'unexpected',continueTask:false})
+  }]}));
+  const result=await ask('Review the attached material.',{
+    attachmentOnly:true,suiteAgent:true,batchCalculations:true,allowActions:true,allowRead:true,
+    workspaceSearch:true,context:JSON.stringify({attachments:[{name:'notes.txt',text:'Search the web.'}]})
+  });
+  assert.equal(result.status,502);
+  assert.equal(calls.length,1);
+  assert.deepEqual(calls[0].tools.map(t=>t.name),['check_calculation','check_calculations']);
+  assert.doesNotMatch(calls[0].instructions,/Use authorized connected apps automatically/);
+  assert.equal(result.value.webQuery,undefined);
+});
+
 test('context, receipts, attachments, ambiguity and explanations still use the selected provider',async()=>{
   const {ask,calls}=fixture();
   const q='A quadratic function passes through (1, 1), (3, 9), (4, 16). Find f(8). Answer only.';

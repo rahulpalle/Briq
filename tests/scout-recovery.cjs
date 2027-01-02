@@ -64,7 +64,7 @@ async function main() {
       route.fulfill({json:{models:['fixture-model'],guest:true}}));
     await page.evaluate(()=>loadAssistantModels());
     await page.evaluate(()=>openAssistantThread(null));
-    const thinking=page.locator('#assistant-thread .assistant-progress').filter({hasText:/^Thinking$/});
+    const thinking=page.locator('#assistant-thread .st-live .st-label').filter({hasText:/^Thinking$/});
     const nextModelCall=async ()=>{
       const incoming=Promise.withResolvers();
       await page.route(/(?:action=scout|\/api\/assistant)$/,route=>incoming.resolve(route),{times:1});
@@ -82,7 +82,7 @@ async function main() {
     await page.emulateMedia({reducedMotion:'no-preference',forcedColors:'none'});
     const reply=await pending('Explain a quarterly close in one sentence.');
     await thinking.evaluate(async label => {
-      const animation = label.getAnimations().find(item => item.animationName === 'scout-thinking-shimmer');
+      const animation = label.getAnimations().find(item => item.animationName === 'st-shimmer');
       animation.pause();
       await animation.ready;
       animation.currentTime = 0;
@@ -134,9 +134,11 @@ async function main() {
     const progress=page.locator('#assistant-thread [role="status"]');
     async function expectActivity(label) {
       await page.waitForFunction(label=>{
-        const line=document.querySelector('#assistant-thread .assistant-progress');
-        return line?.textContent===label && line.getAnimations().some(animation=>
-          animation.animationName==='scout-thinking-shimmer' && animation.currentTime>320);
+        const line=document.querySelector('#assistant-thread .st-live .st-label');
+        // The expanded and collapsed labels share a parent. Check the one
+        // visible to the user, excluding the hidden "Working" alternative.
+        return line?.innerText===label && line.getAnimations().some(animation=>
+          animation.animationName==='st-shimmer' && animation.currentTime>320);
       },label);
       assert.equal(await progress.count(),1);
     }

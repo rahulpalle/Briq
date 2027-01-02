@@ -255,6 +255,7 @@ function currentAssistantPage(item,includeText=true,automatic=false) {
 
 function refreshAssistantContext() {
   if ($('assistant-panel').inert) return;
+  updateAssistantSend();
   const list = $('assistant-workspace');
   const projects = files.filter(isScoutWorkspace)
     .sort((a,b)=>a.name.localeCompare(b.name));
@@ -954,6 +955,7 @@ function syncAssistantConversation() {
         scoutChangeCard(entry,message,thread.id);
       if(role==='assistant' && message.scoutJob && message.proposal)scoutProposalButton(entry,message);
       if(detail.length) bubble.append(element('small',detail.join(' · '),'assistant-message-source'));
+      else if(role==='user' && names.length && !body.trim())bubble.remove();
       const controls=scoutMessageActions(thread.id,message,transcript,role);
       if(role==='assistant' && paragraph.classList.contains('scout-math-reply'))
         scoutMath.work(paragraph,controls,scoutFormat.repeatedCalculation(body,prompt));
@@ -972,12 +974,16 @@ function syncAssistantConversation() {
   updateAssistantSend();
 }
 
+function scoutHasInput(text,attachments=assistantAttachments){
+  return !!(text.trim() || attachments.size || assistantUploadQueues.has(attachments));
+}
+
 function updateAssistantSend(){
   const request=assistantRequests.get(assistantThreadId);
-  const text=$('assistant-prompt').value.trim();
-  const stopping=!!request && !text;
+  const ready=scoutHasInput($('assistant-prompt').value);
+  const stopping=!!request && !ready;
   $('assistant-send').hidden=stopping;
-  $('assistant-send').disabled=!text && (stopping || assistantSubmitting.has(assistantThreadId) || assistantUploadQueues.has(assistantAttachments));
+  $('assistant-send').disabled=!ready;
   $('assistant-stop').hidden=!stopping;
   $('assistant-stop').disabled=!!request?.committing;
   // Only one turn can commit or write a receipt at a time in this chat.
@@ -1150,6 +1156,7 @@ function renderAssistantProgress(history,request) {
       history.append(line);
     }
     if(line.scoutSource!==text)scoutMath.show(line,text,undefined,{streaming:true,prompt:request.prompt});
+    if(request.firstPreviewAt===undefined && line.textContent.trim())request.firstPreviewAt=performance.now();
     line.scoutSource=text;
   }else{
     if(!line?.classList.contains('scout-chat-work')){
@@ -2041,7 +2048,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   const automatic=!selection && scope?.mode==='workspace' && !request.thread.agentRun;
   // Both read capabilities only. Check scope again before using either result.
   const [appSources,dataConnections]=await Promise.all([
-    scoutDiscoverApps(sources,request,automatic),
+    request.attachmentOnly?new Map():scoutDiscoverApps(sources,request,automatic),
     automatic&&!chatAgent(request.thread.id)?scoutReadSources(request,scoutRequestedData(request.prompt,sources)):[]
   ]);
   scoutCheckReading(request);
@@ -2160,8 +2167,8 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       [...(request.webCitations || []),...(assistantConversation(request.thread.id)?.content || []).slice(-20)
         .flatMap(message=>Array.isArray(message.webCitations)?message.webCitations:[]).reverse()]
         .map(cite=>cite?.url).filter(url=>typeof url==='string' && url.length<1000).slice(0,20):[];
-    const readWeb=customAgent || (!webQuery && !selection && !digest && !briefing &&
-      (dataConnections.length || pages.length || history.some(m=>m.role==='user' && /https?:\/\/|\bwww\.|(?<![@.\w-])(?:[\w-]+\.)+[a-z]{2,24}(?:\/|\b)/i.test(m.content))));
+    const readWeb=!request.attachmentOnly && (customAgent || (!webQuery && !selection && !digest && !briefing &&
+      (dataConnections.length || pages.length || history.some(m=>m.role==='user' && /https?:\/\/|\bwww\.|(?<![@.\w-])(?:[\w-]+\.)+[a-z]{2,24}(?:\/|\b)/i.test(m.content)))));
     const timeout=setTimeout(()=>request.abort(new DOMException('The model request timed out.','TimeoutError')),webQuery ? 55000 : reasoningEffort || readWeb ? 95000 : 45000);
     const thinking=activity || plan?.remaining.length ? null : setTimeout(()=>setAssistantProgress(request,'Thinking'),220);
     try {
@@ -2173,6 +2180,9 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         {model,messages:[{role:'user',content:webQuery}],context:''} :
         {model,reasoningEffort,artifactType,inlineKind:request.inlineKind,steerCount:steerCount || undefined,suiteAgent:!selection,pageRead:!selection && !!scope?.pageSnapshot,accountRead:automatic,businessRead:!selection && scope?.mode==='workspace',workspaceSearch:!selection && Boolean(visible.length||included.size),allowActions,allowRead,allowFileEdit:!selection && fileTargets.size>0,selectionKind:selection?.kind,messages:[...history],context:JSON.stringify(context),connectedApps:[...appSources.keys()],
           ...(readWeb?{agentTools:{apps:(customAgent?(Array.isArray(customAgent.apps)?customAgent.apps:[]):dataConnections).map(app=>app?.id).filter(Boolean),pages}}:{}),images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean)})};
+      if(request.attachmentOnly)Object.assign(payload,{
+        attachmentOnly:true,allowActions:false,allowRead:false,allowFileEdit:false,workspaceSearch:false
+      });
       if(payload.suiteAgent){
         if(finishCalculations)payload.finishCalculations=true;
         else payload.batchCalculations=true;
@@ -2247,6 +2257,11 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
           .replace(/^Preparing /,'Prepared '));
       }
       if(result?.runUsage){
+        const {handlerMs,providerMs}=result.runUsage;
+        if(Number.isSafeInteger(handlerMs) && handlerMs>=0 && Number.isSafeInteger(providerMs) && providerMs>=0){
+          request.handlerMs=(request.handlerMs || 0)+handlerMs;
+          request.providerMs=(request.providerMs || 0)+providerMs;
+        }
         const totals=request.agentUsage ??= {requests:0,measured:0,tokens:0,input:0,cached:0,output:0};
         for(const key of Object.keys(totals)){
           const count=result.runUsage[key];
@@ -2307,7 +2322,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       request.signal.throwIfAborted();
       steerCount++;
       briefing=false;
-      question=entry.prompt;
+      question=entry.prompt || 'Use the new attachment as reference material for the current question.';
       request.prompt+='\n'+question;
       history.push({role:'user',content:question});
       if(history.length>80)history.shift();
@@ -2330,9 +2345,12 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         request.run.steering=false;
         request.run.evidence=false;
       }
-      request.inlineKind=selection?null:request.submission?.voice?.live?scoutInline.callIntent(question,request.submission.voice.live):scoutInline.intent(question);
-      allowActions=assistantActionsEnabled() && !request.inlineKind;
-      artifactType=request.inlineKind?null:assistantArtifactType(question);
+      if(entry.prompt){
+        request.attachmentOnly=false;
+        request.inlineKind=selection?null:request.submission?.voice?.live?scoutInline.callIntent(question,request.submission.voice.live):scoutInline.intent(question);
+        allowActions=assistantActionsEnabled() && !request.inlineKind;
+        artifactType=request.inlineKind?null:assistantArtifactType(question);
+      }
       scoutEndCheckpoint(request);
       request.autoApprove=request.autoApprove && entry.autoApprove && scoutAutoApproval();
     }
@@ -2933,6 +2951,7 @@ function queueScoutTurn(prompt,voiceEntry){
   const id=assistantThreadId;
   const queue=assistantQueues.get(id) || [];
   const entry=voiceEntry || captureScoutTurn(prompt);
+  entry.queuedAt=performance.now();
   queue.push(entry);
   assistantQueues.set(id,queue);
   saveScoutQueue(id);
@@ -3124,7 +3143,8 @@ function renderAssistantQueue(){
     };
     const text=button('',edit,'scout-queued-text');
     if(queue.length>1 && !pending?.directions.has(entry))bindScoutQueueDrag(text,id,entry);
-    text.setAttribute('aria-label','Edit queued message: '+entry.prompt);
+    const caption=entry.prompt || [...entry.attachments.values()].map(source=>source.name).join(', ') || 'Attachment';
+    text.setAttribute('aria-label','Edit queued message: '+caption);
     text.append(outlineIcon('scoutQueued'));
     for(const source of [...entry.attachments.values()].slice(0,2)){
       if(source.image){
@@ -3137,7 +3157,7 @@ function renderAssistantQueue(){
         text.append(icon);
       }
     }
-    const label=element('span',entry.prompt);
+    const label=element('span',caption);
     label.dir='auto';
     text.append(label);
     const steering=pending?.directions.has(entry);
@@ -3210,7 +3230,8 @@ function scoutAvailableHistory(message){
 
 function submitScoutPrompt(){
   const input=$('assistant-prompt'),text=input.value.trim();
-  if(!text || text.length>scoutPromptLimit)return sendAssistantMessage(input.value);
+  if(!scoutHasInput(text))return;
+  if(text.length>scoutPromptLimit)return sendAssistantMessage(input.value);
   const submitting=assistantSubmitting.has(assistantThreadId);
   const active=assistantRequests.get(assistantThreadId);
   const control=scoutReviewCommand(text);
@@ -3594,21 +3615,46 @@ function createScoutVoiceSession(signal,onReply,onPreview){
   return {send,status,decide,queueAction,show,preview,listen,mailAccess,visualHistory};
 }
 
+// Local User Timing entries only. The duration covers dispatch through final
+// UI sync, including upload waits. No identifiers, file names or chat content.
+function measureScoutTurn(request){
+  const start=request.submission.dispatchAt;
+  if(!Number.isFinite(start))return;
+  try{
+    const name='scout.turn';
+    if(performance.getEntriesByName(name,'measure').length>=200)performance.clearMeasures(name);
+    const {queuedAt,voice,attachments}=request.submission;
+    performance.measure(name,{start,detail:{
+      mode:voice?'voice':'chat',attachments:attachments.size,
+      outcome:request.outcome || (request.signal.aborted?'stopped':request.background?'background':'completed'),
+      queueMs:Number.isFinite(queuedAt)?Math.round(start-queuedAt):null,
+      firstPreviewMs:request.firstPreviewAt===undefined?null:Math.round(request.firstPreviewAt-start),
+      providerMs:request.providerMs??null,handlerMs:request.handlerMs??null,
+      providerCalls:request.agentUsage?.requests??null
+    }});
+  }catch{ /* Performance APIs can be unavailable. Never block the queue. */ }
+}
+
 async function sendAssistantMessage(value,queued=null) {
   $('assistant-model-menu').open=false;
   const thread=assistantThreadId;
-  if(!value.trim())return;
+  const selection=queued?.attachments ?? assistantAttachments;
+  if(!scoutHasInput(value,selection) && !queued?.upload){
+    if(queued?.inputError)$('assistant-status').textContent=queued.inputError;
+    return;
+  }
   if(value.trim().length>scoutPromptLimit){
     $('assistant-status').textContent=scoutPromptLimitNotice;
     return;
   }
   const pending=assistantRequests.get(thread) || assistantSubmitting.get(thread);
   if(pending){
-    if(!queued && $('assistant-prompt').value.trim()===value.trim() && (pending.saved || pending.prompt!==value.trim()))
+    if(!queued && $('assistant-prompt').value.trim()===value.trim() && (pending.saved || pending.prompt!==value.trim() || !value.trim()))
       queueScoutTurn(value.trim());
     return;
   }
   const submission=queued || captureScoutTurn(value.trim());
+  submission.dispatchAt=performance.now();
   const {mode:readingMode,editor,upload}=submission;
   submission.directions=new Set();
   assistantSubmitting.set(thread,submission);
@@ -3622,11 +3668,15 @@ async function sendAssistantMessage(value,queued=null) {
       if(submission.voice)submission.attachments=new Map(submission.attachments);
       if(!assistantOpenTabs.has(thread))return;
     }
+    if(!value.trim() && !submission.attachments.size){
+      if(assistantThreadId===thread)$('assistant-status').textContent=inputError || 'Choose a readable attachment and try again.';
+      return;
+    }
     // Another window can connect a model after this drawer loaded. Resolve Auto
     // before saving the turn and keep the submission if only the drawer closed.
     const discover=(workspaceHasServer || workspaceStaticPreview) &&
       $('settings-model').value===':auto' && resolvedAssistantModel()==='local';
-    if(value.trim() && (pendingAssistantModels || discover)){
+    if(pendingAssistantModels || discover){
       await (pendingAssistantModels || loadAssistantModels());
     }
     // A different chat owns the composer after a tab switch. Keep this send
@@ -3648,7 +3698,7 @@ async function sendAssistantMessage(value,queued=null) {
   }finally{
     if(assistantSubmitting.get(thread)===submission)assistantSubmitting.delete(thread);
     // Restore an unsaved submission without overwriting a newer draft.
-    if(!submission.voice && !submission.saved && assistantOpenTabs.has(thread)){
+    if(!submission.voice && !submission.saved && (submission.prompt || submission.attachments.size) && assistantOpenTabs.has(thread)){
       const here=assistantThreadId===thread;
       const draft=here?{prompt:$('assistant-prompt').value,attachments:assistantAttachments}:assistantDrafts.get(thread);
       if(!queued && draft?.prompt.trim()===submission.prompt && !draft.attachments.size && !assistantUploadQueues.has(draft.attachments)){
@@ -3671,7 +3721,10 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   const priorMessages=conversation?.content.filter(scoutAvailableHistory) || [];
   const resume=isScoutResumePrompt(submittedPrompt)&&scoutResumePoint(priorMessages);
   const unfinished=resume?.original || (isScoutResumePrompt(submittedPrompt) ? unfinishedScoutMessage(priorMessages) : null);
-  const fullPrompt=unfinished?.text || submittedPrompt;
+  // Keep the saved message captionless. Only inference needs a text turn.
+  const attachmentOnly=(!submittedPrompt && submission.attachments.size>0) ||
+    Boolean(unfinished && !unfinished.text && unfinished.sources?.length);
+  const fullPrompt=attachmentOnly?'Review the attached material.':unfinished?.text || submittedPrompt;
   // Large pasted scripts can contain commands as data. Skip immediate command
   // shortcuts and deliver the complete turn as a user instruction to inference.
   const longInput=fullPrompt.length>4000;
@@ -3683,8 +3736,8 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   }
   let contextEditor = scoutCurrentEditor();
   const readingMode = assistantReadingMode();
-  const useSelection=readingMode==='selection';
-  let scope = assistantScope();
+  const useSelection=!attachmentOnly && readingMode==='selection';
+  let scope = attachmentOnly ? null : assistantScope();
   if(scope?.mode==='workspace' && submission.voice?.live){
     const page=submission.voice.live.context();
     if(page){
@@ -3763,7 +3816,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       else if(model==='local')inputError='Reattach '+source.name+' to use its full dataset again.';
     }
   }
-  const inlineKind=!useSelection && !resume && !guided ?
+  const inlineKind=attachmentOnly?'answer':!useSelection && !resume && !guided ?
     (submission.voice?.live?scoutInline.callIntent(prompt,submission.voice.live):scoutInline.intent(prompt)):null;
   let artifactType = inlineKind?null:assistantArtifactType(prompt);
   const sampleFinancialDashboard = !inlineKind && model==='local' && !useSelection && !attached.length &&
@@ -3776,7 +3829,8 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   const parent=scope?.parent ?? project?.id ?? scope?.item?.parent ?? null;
   const draftParent = assistantDraftParents.get(assistantThreadId);
   const agentRun = assistantAgentRuns.get(assistantThreadId);
-  const thread = assistantConversation() || {...create('Chat',agentRun?.title || prompt.replace(/\s+/g,' ').slice(0,80)),id:assistantThreadId,assistantChat:true,
+  const title=attachmentOnly ? attached[0]?.name || 'Attachment' : prompt;
+  const thread = assistantConversation() || {...create('Chat',agentRun?.title || title.replace(/\s+/g,' ').slice(0,80)),id:assistantThreadId,assistantChat:true,
     ...(agentRun?{agentRun:'manual'}:{}),
     parent:files.some(file=>file.id===draftParent && isContainer(file) && !file.trash) ? draftParent : null};
   const id = thread.id;
@@ -3787,7 +3841,8 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   request.submission=submission;
   request.directions=submission.directions;
   request.prompt=submittedPrompt;
-  request.autoApprove=submission.autoApprove && scoutAutoApproval();
+  request.attachmentOnly=attachmentOnly;
+  request.autoApprove=!attachmentOnly && submission.autoApprove && scoutAutoApproval();
   request.model=model;
   request.fallbackModel=fallbackModel;
   request.reasoningEffort=reasoningEffort;
@@ -4366,6 +4421,8 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     else if(!sampleFinancialDashboard && (artifactType || model!=='local' || attached.length || scope?.item)){
       sources=await assistantSources(prompt,scope,attached,request);
     }
+    if(attachmentOnly && !sources.some(source=>source.image || source.text?.trim()))
+      throw Error('I couldn’t read any content. Attach a clearer copy or type your question.');
     request.signal.throwIfAborted();
     let reply, draft, artifact, actions=localActions;
     const localDisplay=submission.voice?.live?.visual && standalone && inlineKind==='answer';
@@ -4473,7 +4530,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       const reads=sources.filter(source=>source.key || source.file?.id===scope?.item?.id && !attached.length);
       const table=scoutInline.isData(inlineKind) && (chartSource || reads.length===1) && scoutInline.fromSource(chartSource || reads[0]);
       try{
-        reply=table || localAssistantReply(prompt,scope,reads.map(s=>[s.name,s.text]));
+        reply=table || localAssistantReply(attachmentOnly?'Summarize the attached material.':prompt,scope,reads.map(s=>[s.name,s.text]));
       }catch(error){
         if(error.code!=='SCOUT_MODEL_REQUIRED')throw error;
         const plain=!attached.length && !guided && !useSelection;
@@ -4561,7 +4618,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
         const timedOut=request.signal.reason?.name==='TimeoutError';
         $('assistant-status').textContent=inChat?'':timedOut?'Scout timed out before replying.':'Stopped.';
         if(timedOut && !assistantQueues.has(id) && !$('assistant-prompt').value.trim() && !assistantAttachments.size && !assistantUploadQueues.has(assistantAttachments)){
-          $('assistant-prompt').value=prompt;
+          $('assistant-prompt').value=submittedPrompt;
           for(const source of attached)assistantAttachments.set(source.key,source);
           refreshAssistantContext();
         }
@@ -4571,14 +4628,14 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     if (assistantThreadId === id) {
       $('assistant-status').textContent = inChat || request.cancelled ? '' : error.name === 'TimeoutError' ? 'The model request timed out.' : message;
       if(request.saved && !assistantQueues.has(id) && !request.cancelled && !$('assistant-prompt').value.trim() && !assistantAttachments.size && !assistantUploadQueues.has(assistantAttachments)){
-        if(request.awaitingReply)$('assistant-prompt').value ||= prompt;
+        if(request.awaitingReply)$('assistant-prompt').value ||= submittedPrompt;
         for (const source of attached) assistantAttachments.set(source.key,source);
       }
       refreshAssistantContext();
     } else if(request.saved && !request.cancelled && assistantOpenTabs.has(id) && !(timeoutRecorded && assistantQueues.has(id))){
       const draft=assistantDrafts.get(id);
       if(!draft?.prompt.trim() && !draft?.attachments.size && !assistantUploadQueues.has(draft?.attachments))
-        assistantDrafts.set(id,{prompt,attachments:new Map(attached.map(s=>[s.key,s]))});
+        assistantDrafts.set(id,{prompt:submittedPrompt,attachments:new Map(attached.map(s=>[s.key,s]))});
     }
   } finally {
     const saving=assistantRequests.get(id)===request && workspaceStorage.flushFiles?.();
@@ -4595,6 +4652,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     }
     scoutRequestFinished(request);
     syncAssistantConversation();
+    measureScoutTurn(request);
     // A final write can complete without another model call. Keep selected
     // follow-ups first, in click order, with the receipt in chat history.
     // A saved timeout ends this turn. Stop, partial writes and sync failures pause the queue.

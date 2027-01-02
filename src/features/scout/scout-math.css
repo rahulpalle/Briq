@@ -8,6 +8,12 @@
   overflow-wrap:anywhere;
 }
 .scout-math-reply :is(b,strong) {font-weight:680;letter-spacing:-.018em}
+.scout-inline-stop {display:inline-flex;align-items:baseline;max-width:100%;white-space:nowrap}
+.scout-math-result {display:block;white-space:pre-line;line-height:1.8}
+.scout-math-result:has(+ .scout-paragraph-break:not([hidden])) {
+  padding-block-end:.76em;
+  border-block-end:1px solid color-mix(in srgb,currentColor 13%,transparent);
+}
 .scout-math-reply .scout-paragraph-break:not([hidden]) {
   display:block; height:.6em; line-height:0; white-space:normal;
 }
@@ -68,6 +74,7 @@
 }
 .scout-math.scout-wrap svg {flex:none;max-width:none}
 .scout-math.scout-equation.scout-wrap {display:flex;max-width:100%;padding-block:.12em}
+.scout-inline-stop > .scout-math:not(.scout-equation) {min-width:0;max-width:none}
 /* Static tables in user prompts, streaming captions and meeting transcripts. */
 .scout-read-table {display:block;max-width:100%;overflow-x:auto;margin:.65em 0;white-space:normal}
 .scout-read-grid {display:table;min-width:100%;border-collapse:collapse;font-size:inherit}

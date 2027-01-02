@@ -286,7 +286,12 @@ const scoutMath=(()=>{
         const item=pending.pop();
         if(item.span.isConnected)batch.push(item);
       }
-      const results=await Promise.all(batch.map(item=>drawing(item.m)));
+      const results=await Promise.all(batch.map(({span,m})=>{
+        // Use full-size digits for a standalone fraction in the result line.
+        if(!m.block && /^\\frac\{-?\d+\}\{\d+\}$/.test(m.tex) && span.closest('.scout-math-result'))
+          return drawing({...m,tex:m.tex.replace('\\frac','\\dfrac')});
+        return drawing(m);
+      }));
       // Read each scroll position once before changing any DOM in this batch.
       const logs=new Set(batch.map(item=>item.span.closest('#assistant-thread,#messages,.voice-panel')));
       const follow=[...logs].filter(log=>log && log.scrollHeight-log.clientHeight-log.scrollTop<12);
@@ -398,6 +403,16 @@ const scoutMath=(()=>{
               return group;
             }
           }
+          // A browser can break between an inline SVG and the punctuation
+          // that follows it. Keep both together without changing copy text.
+          const stop=!m.block && pieces[i+1]?.match(/^[.,;:!?](?=\s|$)/);
+          if(stop){
+            const group=document.createElement('span');
+            group.className='scout-inline-stop';
+            group.append(node(m),stop[0]);
+            pieces[i+1]=pieces[i+1].slice(1);
+            return group;
+          }
           return node(m);
         }
         const gap=document.createElement('span');
@@ -436,7 +451,10 @@ const scoutMath=(()=>{
     host.dir='auto';
     if(options.literal||format.literal(text)||options.prompt&&format.exact(options.prompt)||
       options.streaming&&rawData(text))host.textContent=text;
-    else formatted(host,lines(options.streaming?preview(text):text),write,true);
+    else {
+      formatted(host,lines(options.streaming?preview(text):text),write,true);
+      if(!options.streaming && host.classList.contains('scout-math-reply'))resultLead(host);
+    }
   }
   function preview(text){
     // Keep a half-streamed expression off screen until the closing delimiter
@@ -457,9 +475,33 @@ const scoutMath=(()=>{
     }
     return pending<0?text:text.slice(0,pending)+'…';
   }
-  function work(host,controls,compact=false){
+  function resultLead(host){
     const gap=host.querySelector(':scope > .scout-paragraph-break:has(+ .scout-solution)') || host.querySelector('.scout-paragraph-break');
     if(!gap || gap.parentElement!==host || !gap.previousSibling)return;
+    // A short opening result belongs to the answer even when work is hidden.
+    // Leave lists, standalone display math, headings and long introductions alone.
+    if(host.querySelector(':scope > .scout-math-result') || !host.querySelector('.scout-equation'))return gap;
+    const nodes=[];
+    for(let n=host.firstChild;n!==gap;n=n.nextSibling)nodes.push(n);
+    if(nodes.some(n=>n.nodeType===1 && !n.matches('.scout-math:not(.scout-equation),.scout-inline-stop,b,strong,em,i,br')) ||
+       nodes.reduce((sum,n)=>sum+n.textContent.length,0)>320 ||
+       !nodes.some(n=>n.nodeType===1 && n.matches('b,strong,.scout-math,.scout-inline-stop')))return gap;
+    const lead=document.createElement('span');
+    lead.className='scout-math-result';
+    lead.append(...nodes);
+    const first=lead.firstChild;
+    if(first.nodeType===3 && /^(?:The )?[\p{L} ]{2,32} (?:is|are)\s+$/u.test(first.data) &&
+       !lead.querySelector('b,strong') && first.nextSibling?.matches?.('.scout-math,.scout-inline-stop')){
+      const label=document.createElement('strong');
+      label.textContent=first.data.trimEnd();
+      first.replaceWith(label,first.data.slice(label.textContent.length));
+    }
+    gap.before(lead);
+    return gap;
+  }
+  function work(host,controls,compact=false){
+    const gap=resultLead(host);
+    if(!gap)return;
     const detail=document.createElement('span');
     const button=document.createElement('button');
     button.type='button';
