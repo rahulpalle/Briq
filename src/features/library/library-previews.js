@@ -583,7 +583,7 @@ const libraryPreviews = (() => {
     if (!file.officeBlob) return localPage(file,false);
     return (revisions.get('space-slide:'+file.officeBlob) || revisions.get(file.officeBlob))?.cloneNode(true) || excerpt(file);
   }
-  return {openingPreview,card,reset,footer,recordOpen,openedTime,refreshPeople,chatPreviewMessages,sheetPreviewValues,load,packagePage};
+  return {openingPreview,relatedPath,picture,openDrawing,card,reset,footer,recordOpen,openedTime,refreshPeople,chatPreviewMessages,sheetPreviewValues,load,packagePage};
 })();
 
 
