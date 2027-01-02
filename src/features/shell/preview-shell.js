@@ -83,13 +83,41 @@ function registerShortcut(id,label,icon,trigger,open){
   sidebarApps.push({id,label,icon,trigger,entry});
 }
 // The rail and More menu share the same Calls page and live-call restore handler.
+let restoreCallsTab,endScoutVoice;
 if(window===top && (window.scoutVoiceEnabled || window.synchronousStaticPreview) && window.installScoutVoice){
   const launcher=buttonFor('Call','callScout',null);
-  window.installScoutVoice(launcher,showCallPage);
+  const {startCall,end}=window.installScoutVoice(launcher,showCallPage);
+  endScoutVoice=end;
+  restoreCallsTab=(tab,section)=>showCallPage(launcher,startCall,section,liveBodies.get(tab) || tab);
+  window.leaveCallsForHistory=source=>{
+    if(source===(activeTabFrame()?.contentWindow || window))callPage?.leaveForHistory();
+  };
+  window.restoreCallsPage=(source,section)=>{
+    if(source===(activeTabFrame()?.contentWindow || window))showCallPage(launcher,startCall,section);
+  };
+  // New → Call opens in a frame whose initial URL can match the original
+  // Chat tab. Resolve adjacent Calls entries before switching to that tab.
+  window.stepCallsFrame=event=>{
+    if(!activeTabFrame())return false;
+    const nav=pageNavigation(),log=nav?.savedTrail();
+    if(!log)return false;
+    const delta=[-1,1].find(d=>{
+      const page=log.pages[log.at+d];
+      return page?.url===location.href && !page.settings && (page.callsSection!=null || callPage);
+    });
+    if(!delta || !nav.canStep(delta))return false;
+    event.callsHandled=true;
+    stepPage(delta,nav);
+    return true;
+  };
   registerShortcut('ScoutCall','Calls','callScout',launcher,launcher.onclick);
 }
 function registerApp(id,label,icon,run){
-  const open=()=>{briqPreferences.acknowledgeActivity(id);run();};
+  const open=()=>{
+    callPage?.leaveForPage();
+    briqPreferences.acknowledgeActivity(id);
+    run();
+  };
   const trigger=buttonFor(label,icon,open);
   // The people glyph spans x=5…21 in its 24-unit frame. Center it in the rail only.
   if(icon==='people')trigger.firstElementChild.setAttribute('viewBox','1 0 24 24');
@@ -267,6 +295,7 @@ const closeFlyout=installRailFlyout(rail,{
     const tools=Object.hasOwn(morePageIcons,group);
     const ui=sectionControls(group,content,actions,run=>{
       close(true);
+      callPage?.leaveForPage();
       if(tools){
         if(rail.dataset.page!==group || rail.hasAttribute('data-launcher'))showRoute(group);
         if(!contextOverlaysPage())openContextSidebar();
@@ -706,17 +735,17 @@ function syncCallPages(){
   callPage?.attach();
   renderContext(syncRailSelection());
 }
-function showCallPage(launcher,startCall){
-  if(callPage){callPage.home();return;}
-  if($('settings-dialog').open)window.hideSettingsPage?.(true);
+function showCallPage(launcher,startCall,restoredSection,reloadOwner){
+  if(!reloadOwner && callPage){callPage.home();return;}
+  if(!reloadOwner && $('settings-dialog').open)window.hideSettingsPage?.(true);
   const events=new AbortController();
   const closed=document.body.classList.contains('context-closed');
   const dialog=$('scout-voice');
-  const previousTitle=document.title;
+  let previousTitle;
   const page=element('section','','scout-call-page');
   page.ariaLabel='Calls';
   page.tabIndex=-1;
-  let owner=window.activeMeetingWorkspaceTab();
+  let owner=reloadOwner || window.activeMeetingWorkspaceTab();
   const owns=button=>!!button && window.meetingTabButton(owner)===button;
   // Chat replies rebuild the tab button. Mark its replacement, never the
   // underlying saved file, and remove the temporary label when leaving.
@@ -744,6 +773,7 @@ function showCallPage(launcher,startCall){
   let collapsed=false;
   function attach(){
     document.body.append(page);
+    previousTitle=document.title;
     document.title='Calls — Briq';
     if(contextOverlaysPage())dismissSidebar();
     else if(collapsed)document.body.classList.add('context-closed');
@@ -777,14 +807,37 @@ function showCallPage(launcher,startCall){
     startCall(event);
     if(dialog.open)page.hidden=true;
   }
-  const calls=createCallsPage(page,{start,leave,refresh,dismissSidebar,buttonFor,signal:events.signal});
-  const entry={launcher,labelTab,leave,close,attach,detach,owns,...calls,
+  const calls=createCallsPage(page,{start,leave,buttonFor,signal:events.signal,
+    refresh:()=>{if(page.isConnected)refresh();},
+    dismissSidebar:()=>{if(page.isConnected)dismissSidebar();}
+  });
+  function leaveForPage(){
+    const nav=pageNavigation();
+    if(nav)nav.rememberCalls(calls.section);
+    else {
+      // The destination also waits for this frame to finish loading.
+      const frame=activeTabFrame();
+      frame?.addEventListener('load',()=>frame.contentWindow?.tabNavigationController?.rememberCalls(calls.section),{once:true});
+    }
+    leave();
+    // Even selecting the app mounted underneath Calls is a real navigation.
+    nav?.changed();
+  }
+  const entry={launcher,labelTab,leaveForPage,close,attach,detach,owns,home:calls.home,navigation:calls.navigation,
+    get section(){return calls.section;},
+    leaveForHistory(){
+      if(restoredSection!==undefined)pageNavigation()?.rememberCalls(calls.section,true);
+      leave();
+    },
     replace(before,after){if(before && owner===before)owner=after;}
   };
   callPages.add(entry);
-  callPage=entry;
-  attach();
-  calls.home();
+  // During reload, build all tabs first. Only the selected one should take focus.
+  if(!reloadOwner){
+    callPage=entry;
+    attach();
+  }
+  calls.restore(restoredSection);
   const options={capture:true,signal:events.signal};
   const observer=new MutationObserver(()=>{
     if(callPage!==entry || !page.hidden)return;
@@ -799,8 +852,8 @@ function showCallPage(launcher,startCall){
     }
     if(event.target.closest('dialog,[popover],.scout-call-page,.preview-context') ||
        mobile.contains(event.target) || launcher.contains(event.target))return;
-    // Top tabs select a workspace. Only navigation within this tab leaves Calls.
-    if(event.target.closest('.sidebar'))leave();
+    // App shortcuts record Calls when a destination is chosen, including under More.
+    if(event.target.closest('.sidebar') && !event.target.closest('[data-group]'))leave();
   },options);
   document.addEventListener('keydown',event=>{
     if(callPage===entry && event.key==='Escape' && !dialog.open && !event.target.closest('dialog,[popover]') &&
@@ -808,7 +861,6 @@ function showCallPage(launcher,startCall){
       event.preventDefault();event.stopPropagation();close();
     }
   },options);
-  window.addEventListener('popstate',leave,options);
   document.addEventListener('workspace-page-navigated',()=>{
     if(owns(nativeWorkspaceTab()) && !activeTabFrame())leave();
   },options);
@@ -1146,7 +1198,7 @@ function stepPage(delta,nav=pageNavigation(),focused=true){
   // Minimize only a full Window on this tab. Restored calls may no longer
   // have a Calls page. Compact players keep their current size and position.
   if(focused){
-    if(callPage)callPage.leave();
+    if(callPage)callPage.leaveForHistory();
     else minimizeScoutWindow();
   }
   nav.step(delta);
@@ -2550,7 +2602,7 @@ if(window.parent===window){
     return true;
   };
   window.addEventListener('popstate',event=>{
-    if(event.settingsHandled)return;
+    if(event.settingsHandled || event.callsHandled)return;
     const frame=activeTabFrame();
     if(!frame)return;
     const target=location.pathname+location.search+location.hash;
@@ -3346,7 +3398,9 @@ if(window.parent===window){
     const params=state?.params ?? frame?.briqRestore?.params ?? (pageTabs.get(slotOf(tab))?.params || (tab.parentElement.dataset.fileTab?'file='+encodeURIComponent(tab.parentElement.dataset.fileTab):chat?'chat='+encodeURIComponent(chat):'splitSearch='));
     const trail=frame ? frame.contentWindow?.tabNavigationController?.savedTrail() ?? frame.briqRestore?.trail
       : workspaceNavigation.savedTrail(slotOf(tab));
-    return {trail,savedPageId:tab.dataset.savedPageId,alias:tab.dataset.pageAlias,aliasTitle:tab.dataset.aliasTitle,pinned:tab.hasAttribute('data-page-pinned'),id:tab.id,placeholder:tab===emptyChat,fileTab:tab.parentElement.dataset.fileTab,
+    // The empty section is Brief. An absent section means a normal app tab.
+    const callsSection=[...callPages].find(entry=>entry.owns(tab))?.section;
+    return {trail,callsSection,savedPageId:tab.dataset.savedPageId,alias:tab.dataset.pageAlias,aliasTitle:tab.dataset.aliasTitle,pinned:tab.hasAttribute('data-page-pinned'),id:tab.id,placeholder:tab===emptyChat,fileTab:tab.parentElement.dataset.fileTab,
       native,railGroup:frame?.contentDocument?.querySelector('.preview-rail')?.dataset.section || frame?.briqRestore?.railGroup,order:Number(tab.parentElement.style.order),title:tab.title,type:tab.querySelector('.workspace-tab-icon')?.dataset.type,glyph:tab.querySelector('.workspace-tab-icon')?.dataset.glyph,
       params,draftId:frame?.dataset.draftId,fileId:new URLSearchParams(params).get('file') ||
         (new URLSearchParams(params).has('new')?frame?.briqEditorSession?.file.id:null),state};
@@ -3374,6 +3428,9 @@ if(window.parent===window){
       }
     }catch{}
   });
+  // Closing the voice dialog also removes its Calls page. Save the tab layout
+  // first, then release audio. Reload only restores the page, never a session.
+  if(endScoutVoice)window.addEventListener('pagehide',endScoutVoice);
   const entry=performance.getEntriesByType('navigation')[0];
   const launchUrl=new URL(entry?.name || location.href);
   const settingsLaunch=workspaceRoute.paramsFromLocation(launchUrl).has('settings');
@@ -3391,6 +3448,7 @@ if(window.parent===window){
     renderAssistantTabs();
   }
   if(layout && !emptyLayout){
+    const callsToRestore=new Map();
     if(view==='Notes')requestAnimationFrame(()=>restoreNotePreviews(layout.nativeNotePreviews));
     if(view==='Calendar')requestAnimationFrame(()=>restoreCalendarScroll(layout.nativeCalendarScroll));
     if(Number.isFinite(layout.nativeScroll))requestAnimationFrame(()=>workspaceNavigation.restoreScroll(layout.nativeScroll));
@@ -3414,6 +3472,7 @@ if(window.parent===window){
       }
       const file=files.find(item=>item.id===record.fileId);
       const tab=existing || createLauncherTab(true,file?{file,isNew:false,options:{}}:null,record);
+      if(typeof record.callsSection==='string')callsToRestore.set(tab,record.callsSection);
       if(record.savedPageId)tab.dataset.savedPageId=record.savedPageId;
       if(record.alias){tab.dataset.pageAlias=record.alias;tab.dataset.aliasTitle=record.aliasTitle;}
       tab.toggleAttribute('data-page-pinned',!!record.pinned);
@@ -3460,6 +3519,10 @@ if(window.parent===window){
         if(params.has('splitSearch'))window.restoreTabSearch(params);
       }
       updateTabNavigation();
+    }
+    if(restoreCallsTab && callsToRestore.size){
+      for(const [tab,section] of callsToRestore)restoreCallsTab(tab,section);
+      syncCallPages();
     }
   }else if(!emptyLayout && launchParams.has('splitSearch')){
     firstTabGroup.hidden=true;

@@ -238,5 +238,120 @@ const {chromium}=require('playwright');
     assert.equal(page.url(),original);
     assert.deepEqual(errors,[]);
     console.log('PASS explicit call and hangup');
+
+    await layout(1280,800,'light');
+    await page.goto(url+'/chat/new',{waitUntil:'domcontentloaded'});
+    const step=name=>bar.locator('.home-tab-navigation [aria-label="'+name+'"]').click();
+    const app=async group=>{
+      const button=page.locator('.preview-rail [data-group="'+group+'"]');
+      if(await button.isVisible())await button.click();
+      else {
+        await more.click();
+        await flyout.getByRole('button',{name:group==='Agents'?'Bots':group,exact:true}).click();
+      }
+      await page.locator('.scout-call-page').waitFor({state:'detached'});
+    };
+    const expectCalls=async section=>{
+      if(section==='Brief')await idleHome();
+      else await page.locator('.scout-call-page').getByRole('heading',{name:section,exact:true}).waitFor();
+      assert.equal(await page.title(),'Calls — Briq');
+      assert.equal(await item(section).getAttribute('aria-current'),'page');
+      assert.equal(await first.getAttribute('aria-label'),'Calls');
+      assert.equal(await page.evaluate(()=>window.micRequests),0);
+    };
+    await shortcut.click();
+    await expectCalls('Brief');
+    for(const group of ['Agents','Calendar','Tasks','Mail','Messages','Meetings','Space','Browse','Home']){
+      await app(group);
+      await step('Back');
+      await expectCalls('Brief');
+      console.log('PASS Calls →',group,'→ Back');
+    }
+    await item('Recents').click();
+    await app('Agents');
+    await page.goBack();
+    await expectCalls('Recents');
+    await page.goForward();
+    assert.equal(await page.title(),'Bots — Briq');
+    await step('Back');
+    await expectCalls('Recents');
+    await item('Pinned').click();
+    await step('Forward');
+    await step('Back');
+    await expectCalls('Pinned');
+    console.log('PASS browser and workspace history preserve the selected Calls section');
+
+    await item('Brief').click();
+    await start.click({modifiers:['Shift']});
+    await page.locator('#scout-voice[open][data-view="Window"]').waitFor();
+    await app('Agents');
+    await step('Back');
+    await expectCalls('Brief');
+    assert.equal(await call.getAttribute('data-view'),'Miniplayer');
+    assert.equal(await owner.count(),1);
+    await start.click();
+    await page.locator('#scout-voice[open][data-view="Window"]').waitFor();
+    await call.locator('.end-voice').click();
+    assert.equal(await page.evaluate(()=>window.micRequests),0);
+    console.log('PASS returning to Calls keeps the live player and restores the same session');
+
+    await page.locator('#new').click();
+    await page.locator('.creation-categories').getByRole('button',{name:'Call',exact:true}).click();
+    await page.locator('.creation-primary').click();
+    await page.locator('#creation-options').getByRole('button',{name:'Call',exact:true}).click();
+    await idleHome();
+    await item('Recents').click();
+    await app('Agents');
+    await page.waitForURL('**/agents');
+    await page.goBack();
+    await expectCalls('Recents');
+    await page.goForward();
+    assert.equal(await page.title(),'Bots — Briq');
+    await step('Back');
+    await expectCalls('Recents');
+    console.log('PASS New → Call → Recents → Bots → Back');
+
+    const reloadCalls=async section=>{
+      await page.reload({waitUntil:'domcontentloaded'});
+      await expectCalls(section);
+      assert.equal(await page.locator('#scout-voice[open]').count(),0);
+      assert.equal(await bar.locator('[data-live-scout-tab]').count(),0);
+    };
+    await reloadCalls('Recents');
+    await step('Forward');
+    await page.waitForURL('**/agents');
+    await page.reload({waitUntil:'domcontentloaded'});
+    await sidebar.getByRole('heading',{name:'Bots',exact:true}).waitFor();
+    assert.equal(await bar.locator('[data-calls-page]').count(),0);
+    await step('Back');
+    await expectCalls('Recents');
+    await item('Brief').click();
+    await reloadCalls('Brief');
+    console.log('PASS reloading a new Calls tab keeps Brief, Recents and history without reopening the mic');
+
+    // Reload with two Calls tabs. Each must keep its own section, including
+    // when both tabs share /chat/new and the selected one has a voice session.
+    const other=bar.locator('[data-workspace-selected]:not([data-calls-page])');
+    await bar.locator('[role=tab]:not([data-calls-page])').click();
+    await other.waitFor();
+    await shortcut.click();
+    await item('Pinned').click();
+    await reloadCalls('Pinned');
+    assert.equal(await bar.locator('[data-calls-page]').count(),2);
+    await bar.locator('[data-calls-page]:not([data-workspace-selected])').click();
+    await expectCalls('Brief');
+    await start.click({modifiers:['Shift']});
+    await page.locator('#scout-voice[open][data-view="Window"]').waitFor();
+    await reloadCalls('Brief');
+    assert.equal(await bar.locator('[data-calls-page]').count(),2);
+    await bar.locator('[data-calls-page]:not([data-workspace-selected])').click();
+    await expectCalls('Pinned');
+    await page.keyboard.press('Escape');
+    await page.reload({waitUntil:'domcontentloaded'});
+    await sidebar.getByRole('heading',{name:'Chat',exact:true}).waitFor();
+    assert.equal(await bar.locator('[data-calls-page]').count(),1);
+    assert.equal(await page.locator('.scout-call-page').count(),0);
+    console.log('PASS reload keeps independent Calls tabs and respects dismissal and hangup');
+    assert.deepEqual(errors,[]);
   }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

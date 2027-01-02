@@ -156,5 +156,12 @@ function createCallsPage(page,{start,leave,refresh,dismissSidebar,buttonFor,sign
   window.addEventListener('storage',e=>{
     if(e.key===recordsKey || e.key==='synchronous.files')draw();
   },{signal});
-  return {home,navigation};
+  return {
+    home,navigation,
+    get section(){return section;},
+    restore(label){
+      if(groups.some(([name])=>name===label))show(label);
+      else home();
+    }
+  };
 }

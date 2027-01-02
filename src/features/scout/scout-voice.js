@@ -847,5 +847,5 @@ window.installScoutVoice=function(launcher,showCallPage){
   // existing call handler. Reopening a live call never starts a second one.
   const startCall=launcher.onclick
   launcher.onclick=event=>active ? startCall(event) : showCallPage(launcher,startCall)
-  window.addEventListener('pagehide',end)
+  return {startCall,end}
 }

@@ -312,13 +312,25 @@ const workspaceNavigation = (() => {
     const detail=position();
     if(detail.key===page.detail?.key)Object.assign(page,snapshot(),{detail});
   }
+  // Calls shares the mounted route. Mark the page we are leaving, not a new
+  // history step when the user opens Calls or starts a voice session.
+  function rememberCalls(section,stepping=false){
+    const log=trail(),page=log.pages[log.at];
+    if(!page || restoring || page.settings)return;
+    rememberTab();
+    page.callsSection=section;
+    // During browser Back/Forward, history.state already belongs to the destination.
+    if(stepping)return;
+    entry={...entry,callsSection:section};
+    history.replaceState({...history.state,[key]:entry},'');
+  }
   function recordPage(replace=false){
     if(!entry || restoring || !window.workspaceHistorySlot)return;
     const log=trail(), current=log.pages[log.at];
     const params=currentParams();
     const page={...entry,...snapshot(),detail:position(),url:address(params),draftId:params.has('new')?activeEditor?.routeFile?.id:null};
     if(current?.settings && window.parent.settingsVisibleFor?.(window))return;
-    if(current && !current.settings && (replace || (page.url===current.url && page.detail.key===current.detail?.key)))log.pages[log.at]=page;
+    if(current && !current.settings && (replace || (current.callsSection==null && page.url===current.url && page.detail.key===current.detail?.key)))log.pages[log.at]=page;
     else appendPage(log,page);
     window.parent.refreshWorkspaceArrows?.();
   }
@@ -394,7 +406,7 @@ const workspaceNavigation = (() => {
     // A frame and its parent share Chrome's session history. Only the
     // parent should push the destination when navigating out of Settings.
     // A transient call surface must not add entries to the outer tab's history.
-    const push = !window.frameElement?.hasAttribute('data-scout-view') && !replace && !savedDraft && (url!==entry.url || !!history.state?.settingsPage) &&
+    const push = !window.frameElement?.hasAttribute('data-scout-view') && !replace && !savedDraft && (url!==entry.url || entry.callsSection!=null || !!history.state?.settingsPage) &&
       !(window!==top && currentSettings());
     const tabOwnsLocation = window.parent===window && document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
     entry = {...snapshot(),searchReturn:!push && url===entry.url?entry.searchReturn:null,url:tabOwnsLocation?location.href:url,from:push ? entry.url : entry.from,index:entry.index + Number(push)};
@@ -578,6 +590,7 @@ const workspaceNavigation = (() => {
       window.dispatchEvent(new CustomEvent('workspace-route-restored'));
       const savedState={...state};
       delete savedState.detail;
+      delete savedState.callsSection;
       entry = {...savedState,index:onStep?previous.index:state?.index ?? (initial?0:previous.index+1),url:onStep?url.href:target};
       restoring=false;
       // Browser mounts in preview-shell after navigation initializes. Keep
@@ -592,6 +605,12 @@ const workspaceNavigation = (() => {
         if(isFullPageScout())restoreScroll(state.detail?.threadTop,$('assistant-thread'));
       }
       if(!missing && state?.searchReturn) workspaceSearch.restore(state.searchReturn);
+      if(typeof state?.callsSection==='string' && !initial){
+        window.parent.restoreCallsPage?.(window,state.callsSection);
+        // commit() refreshes the mounted route. Keep the overlay in the
+        // browser entry for another Back after a browser Forward.
+        history.replaceState({...history.state,[key]:{...entry,callsSection:state.callsSection}},'');
+      }
     }
     if (sameEditor || closeEditor(apply,stay)) apply();
   }
@@ -634,7 +653,15 @@ const workspaceNavigation = (() => {
     else restore(state,true);
     restoreMeetingExitNotice();
     window.addEventListener('popstate',event=>{
-      if(!window.restoreSettingsPage?.(event))restore(event.state?.[key]);
+      window.parent.leaveCallsForHistory?.(window);
+      if(window.restoreSettingsPage?.(event) || window.stepCallsFrame?.(event))return;
+      const state=event.state?.[key],log=trail();
+      // Keep the two history cursors together when Chrome traverses a Calls entry.
+      if(state?.callsSection!=null || log.pages[log.at]?.callsSection!=null){
+        const next=log.at+Math.sign(state?.index-entry.index);
+        if(log.pages[next]?.url===location.href)log.at=next;
+      }
+      restore(state);
     });
     window.addEventListener('pagehide',remember);
     const rememberScroll=()=>{
@@ -644,5 +671,5 @@ const workspaceNavigation = (() => {
     document.querySelector('main').addEventListener('scroll',rememberScroll,{passive:true});
     document.addEventListener('click',remember,true);
   }
-  return {initialize,savedTrail,restoreTrail,rememberTab,get restoringPosition(){return restoringPosition},initialSettings,recordPage,currentSettings,recordSettings,leaveSettings,step,canStep,layoutKey,reloadLayout,currentParams,setSearchReturn,remember,changed,backToList,scroller,restoreScroll};
+  return {initialize,savedTrail,restoreTrail,rememberTab,rememberCalls,get restoringPosition(){return restoringPosition},initialSettings,recordPage,currentSettings,recordSettings,leaveSettings,step,canStep,layoutKey,reloadLayout,currentParams,setSearchReturn,remember,changed,backToList,scroller,restoreScroll};
 })();
