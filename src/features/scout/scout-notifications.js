@@ -10,6 +10,10 @@ function scoutRequestFinished(request){
   agentTools.runsChanged();
   const thread=assistantConversation(request.thread.id);
   if(!thread || !request.promptId || request.background)return;
+  if(!request.outcome && !request.cancelled && !request.submission?.voice &&
+      thread.content.some(m=>m.role==='assistant' && m.replyTo===request.promptId)){
+    scoutChatStatus.delivered(thread.id);
+  }
   if(request.outcome || !request.changedEvents?.size)return;
   const start=thread.content.findIndex(m=>m.id===request.promptId);
   if(start<0)return;
@@ -45,6 +49,92 @@ function scoutChatVisible(id=assistantThreadId){
     (document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])') && !document.body.classList.contains('tab-body-split'))))return false;
   return true;
 }
+function scoutChatWindows(){
+  const host=scoutHost();
+  const frames=host.document.querySelectorAll('iframe.live-tab-body,#scout-chat-drawer');
+  return [host,...Array.from(frames,frame=>frame.contentDocument?.defaultView).filter(Boolean)];
+}
+
+// Only unread thread IDs persist. Derive working state from the live panes and
+// saved background jobs so closing a tab cannot leave a foreground spinner.
+const scoutChatStatus=(()=>{
+  const key='briq.unreadScoutChats';
+  function read(){
+    try{
+      const ids=JSON.parse(workspaceStorage.getItem(key) || '[]');
+      if(Array.isArray(ids))return new Set(ids);
+    }catch{}
+    return new Set();
+  }
+  let unread=read(),working=new Set();
+  function paint(row){
+    const id=row.dataset.scoutThread;
+    const state=working.has(id)?'working':unread.has(id)?'unread':'';
+    if((row.dataset.chatStatus || '')===state)return;
+    if(state){
+      row.dataset.chatStatus=state;
+      row.firstElementChild.setAttribute('aria-description',state==='working'?'Working':'Unread reply');
+    }else{
+      delete row.dataset.chatStatus;
+      row.firstElementChild.removeAttribute('aria-description');
+    }
+  }
+  function refreshRows(){
+    document.querySelectorAll('.scout-history-row[data-scout-thread]').forEach(paint);
+  }
+  function mark(id,value){
+    if(unread.has(id)===value)return;
+    // Another pane may have received a reply before its storage event arrives.
+    unread=read();
+    if(value)unread.add(id);
+    else unread.delete(id);
+    try{workspaceStorage.setItem(key,JSON.stringify([...unread]));}catch{}
+    refreshRows();
+  }
+  function checkVisible(){
+    if(!document.hidden && unread.has(assistantThreadId) && scoutChatVisible())mark(assistantThreadId,false);
+  }
+  function refreshWork(){
+    const jobs=[...scoutPending(),...scoutChatWindows().flatMap(pane=>pane.liveScoutRequests?.() || [])];
+    working=new Set(jobs.filter(job=>!job.live && job.origin!=='voice' && job.origin!=='automation').map(job=>job.thread));
+    refreshRows();
+  }
+  addEventListener('workspace-tool-updated',event=>{
+    if(event.detail==='scout-runs')refreshWork();
+  });
+  addEventListener('storage',event=>{
+    if(event.key===scoutPendingKey)refreshWork();
+    if(event.key===key){
+      unread=read();
+      checkVisible();
+      refreshRows();
+    }
+  });
+  addEventListener('pageshow',refreshWork);
+  addEventListener('focus',checkVisible);
+  document.addEventListener('visibilitychange',checkVisible);
+  document.addEventListener('workspace-tab-rendered',checkVisible);
+  document.getElementById('assistant-tabs').addEventListener('scout-tabs-changed',checkVisible);
+  new IntersectionObserver(checkVisible).observe(document.getElementById('assistant-thread'));
+  return {
+    panesChanged(){
+      refreshWork();
+      if(document.hidden || !unread.size)return;
+      // Switching back to an already mounted tab doesn't re-render its chat.
+      const panes=scoutChatWindows();
+      for(const id of unread)if(panes.some(pane=>pane.scoutChatVisible?.(id)))mark(id,false);
+    },
+    attach(row,id){
+      row.dataset.scoutThread=id;
+      paint(row);
+    },
+    delivered(id){
+      const visible=!document.hidden && scoutChatWindows().some(pane=>pane.scoutChatVisible?.(id));
+      mark(id,!visible);
+    }
+  };
+})();
+
 function scoutFocusReceipt(thread,message){
   if(assistantThreadId!==thread || !assistantConversation(thread))return;
   if($('assistant-panel').inert)toggleAssistant(true);
@@ -110,12 +200,9 @@ function createScoutInbox(storageKey,channel,notify,extraUnread=()=>0){
     catch{fallback=latest;}
     refresh();
   }
-  function owners(){
-    return [window,...Array.from(document.querySelectorAll('iframe.live-tab-body,#scout-chat-drawer'),frame=>frame.contentDocument?.defaultView)].filter(Boolean);
-  }
   function watching(id){
     return !document.hidden && document.hasFocus() &&
-      owners().some(owner=>owner.scoutChatVisible?.(id));
+      scoutChatWindows().some(owner=>owner.scoutChatVisible?.(id));
   }
   const visibleRows=()=>channel()==='Off'?[]:read().filter(row=>assistantConversation(row.thread));
   const unreadCount=()=>visibleRows().filter(row=>!row.seen).length;

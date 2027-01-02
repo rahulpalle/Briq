@@ -214,6 +214,7 @@ function scoutPollWork(){
           if(!writeAssistantMessage(latest,'assistant',text,{links,edits,scoutJob:item.id,replyTo:item.promptId,finalAnswer:true,proposal,...(result.resumable?{resumeJob:item.id}:{}),
             ...scoutJobMetrics(result),...(result.steps?.length?{agentSteps:result.steps}:{}),
             ...(result.state==='cancelled'?{agentStopped:true}:result.state!=='done'?{agentFailed:true}:{})}))throw Error('Could not deliver the task.');
+          if(result.state==='done' && item.origin==='text')scoutChatStatus.delivered(latest.id);
           syncAssistantConversation();
           if(latest.agentRun==='scheduled' || latest.agentRun==='event')agentTools.delivered(latest.id,result.state==='done');
           else if(!scoutChatVisible(latest.id)||document.hidden){

@@ -2306,6 +2306,7 @@ function createLauncherTab(background=false, editorSession=null, restored=null){
       liveBodies.delete(tab);
       window.scoutInbox?.refresh();
       if(!group.hasAttribute("data-in-split") && (primaryBody===tab || secondaryBody===tab))showBodies(primaryBody===tab ? secondaryBody : primaryBody);
+      else scoutChatStatus.panesChanged();
     }
     group.remove();
     finish();
@@ -2534,6 +2535,7 @@ function showBodies(primary, secondary = null) {
   updateTabNavigation();
   renderContext(syncRailSelection());
   refreshScoutPane();
+  scoutChatStatus.panesChanged();
   if(primary)syncParentTabLocation();
   // Wait for the selected native slot, but restore its Settings page
   // before the underlying app can commit a new history entry.

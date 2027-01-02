@@ -435,6 +435,7 @@ function closeFileMenu() {
 function historyItemRow(file,link){
   const row=element('div','','scout-history-row');
   row.append(link,actionTrigger(file));
+  if(file.assistantChat)scoutChatStatus.attach(row,file.id);
   return row;
 }
 function actionTrigger(file) {
