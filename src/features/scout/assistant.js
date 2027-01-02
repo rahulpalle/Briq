@@ -1870,16 +1870,25 @@ async function scoutMailPage(app,term,page,request,unreadOnly=false,bulk=false){
     const reason=error.status===401 || error.status===403?'needs authorization':error.status===429?'rate limited':'could not finish reading';
     issues.add((box.email || cloudApps[app])+' — '+reason);
   };
-  // One list request per inbox per page at most. Keep the remaining IDs for the next page.
-  for(const box of state.boxes){
-    if(box.rows.length||box.done)continue;
+  // Fetch independent lists two at a time. Apply cursors, deduplication and
+  // errors in mailbox order, even if the second inbox responds first.
+  const pending=state.boxes.filter(box=>!box.rows.length&&!box.done);
+  const lists=await scoutUtilities.parallelReads(pending,async box=>{
     scoutCheckReading(request);
     const params=new URLSearchParams({q:term});
     if(unreadOnly)params.set('unread','1');
     if(box.connectionId)params.set('connection',box.connectionId);
     if(box.cursor)params.set('cursor',box.cursor);
     try{
-      const {items,next}=await accountRequest(app,'list?'+params,undefined,AbortSignal.any([request.signal,AbortSignal.timeout(40000)]));
+      const data=await accountRequest(app,'list?'+params,undefined,AbortSignal.any([request.signal,AbortSignal.timeout(40000)]));
+      return {box,data};
+    }catch(error){scoutCheckReading(request);return {box,error};}
+  },request.signal);
+  scoutCheckReading(request);
+  for(const {box,data,error} of lists){
+    try{
+      if(error)throw error;
+      const {items,next}=data;
       if(!Array.isArray(items) || next && typeof next!=='string')throw Error('Incomplete mailbox page.');
       for(const item of items){
         if(!item?.id){issues.add('A message had no ID.');continue;}
@@ -2030,9 +2039,12 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   };
   let hasReviewMaterial=false,confirmedCondition;
   const automatic=!selection && scope?.mode==='workspace' && !request.thread.agentRun;
-  const appSources=await scoutDiscoverApps(sources,request,automatic);
-  const dataConnections=automatic&&!chatAgent(request.thread.id)
-    ?await scoutReadSources(request,scoutRequestedData(request.prompt,sources)):[];
+  // Both read capabilities only. Check scope again before using either result.
+  const [appSources,dataConnections]=await Promise.all([
+    scoutDiscoverApps(sources,request,automatic),
+    automatic&&!chatAgent(request.thread.id)?scoutReadSources(request,scoutRequestedData(request.prompt,sources)):[]
+  ]);
+  scoutCheckReading(request);
   const callSources=new Set();
   const searches=new Map(),mailReviews=[];
   let briefing=false;
@@ -2096,8 +2108,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     steps.push({action,result:result.length>12000?result.slice(0,12000)+' [truncated]':result});
     while(steps.length>1 && JSON.stringify(steps).length>27000)steps.shift();
   };
-  async function query(allowRead,webQuery,signal=request.signal,digest){
-    const usedSources=[];
+  function workspaceContext(usedSources){
     const context={page:scope && {name:(scope.pageLabel || scope.label).slice(0,300),...(scope.pageSnapshot?{availableCharacters:scope.pageSnapshot.length}:{}),text:scoutKnowledge.excerpt(scope.text||'',question,14000)},files:[...included.values()],
       ...(request.chatCharts?.length?{lastReplyCharts:request.chatCharts.slice(0,8).map(({id,name})=>({id,name}))}:{}),
       ...(lastReplyIds.length && lastReplyIds.length<=8 && lastReplyIds.every(id=>included.has(id))?{lastReplyFileIds:lastReplyIds}:{}),
@@ -2131,6 +2142,13 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       if(item.text)context.attachments.push(item);
       if(item.text || source.image)usedSources.push(source);
     }
+    return context;
+  }
+  async function query(allowRead,webQuery,signal=request.signal,digest){
+    // Public searches and inbox summaries never receive the workspace.
+    // Don't rescan large attachments for each of these requests.
+    const usedSources=[];
+    const context=webQuery||digest||briefing?null:workspaceContext(usedSources);
     // Tool follow-ups reuse the prepared attachments. Only announce the
     // initial read. New attachments are reported by assistantSources.
     const activity=(digest?'Summarizing email batches':briefing?'Preparing your inbox briefing':webQuery?'Searching the web':clockZones?'Checking the time':'') ||
@@ -2149,13 +2167,16 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     try {
       const payload=digest || briefing?{
         model,timeZone,mailDigest:Boolean(digest),mailBrief:briefing,messages:[{role:'user',content:question}],
-        context:JSON.stringify(digest || {mailReviews,localDate:context.localDate,savedInstructions})
+        context:JSON.stringify(digest || {mailReviews,localDate:calendarTime(new Date(),true),savedInstructions})
       }:
         {timeZone,clockFollowup:true,clockZones,webQuery,webResearch:webResearch || undefined,...(webQuery ?
         {model,messages:[{role:'user',content:webQuery}],context:''} :
         {model,reasoningEffort,artifactType,inlineKind:request.inlineKind,steerCount:steerCount || undefined,suiteAgent:!selection,pageRead:!selection && !!scope?.pageSnapshot,accountRead:automatic,businessRead:!selection && scope?.mode==='workspace',workspaceSearch:!selection && Boolean(visible.length||included.size),allowActions,allowRead,allowFileEdit:!selection && fileTargets.size>0,selectionKind:selection?.kind,messages:[...history],context:JSON.stringify(context),connectedApps:[...appSources.keys()],
           ...(readWeb?{agentTools:{apps:(customAgent?(Array.isArray(customAgent.apps)?customAgent.apps:[]):dataConnections).map(app=>app?.id).filter(Boolean),pages}}:{}),images:[reviewImage,...sources.map(source=>source.image)].filter(Boolean)})};
-      if(finishCalculations && payload.suiteAgent)payload.finishCalculations=true;
+      if(payload.suiteAgent){
+        if(finishCalculations)payload.finishCalculations=true;
+        else payload.batchCalculations=true;
+      }
       if(request.submission?.voice)payload.voiceCall=true;
       // Web search receives only its public query and a fixed format hint,
       // never the private conversation or workspace context.
@@ -2171,15 +2192,20 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
          !(payload.callFormat==='visual' && (scoutVisuals.publicResearch(question) || /\b(?:live|current|today|latest|real[ -]?time|search the web|online|sources?|citations?|returns?|historical)\b/i.test(question))) &&
          (briefing || !allowActions &&
           !artifactType && (!request.inlineKind || request.inlineKind==='answer')))payload.previewText=true;
-      let bytes=new Blob([JSON.stringify(payload)]).size;
+      if(allowActions&&!payload.voiceCall&&!request.run&&!readWeb&&!artifactType&&!selection&&
+         !digest&&!briefing&&!webQuery&&!webResearch&&!steps.length&&!sources.length&&!request.inlineKind)
+        payload.previewFinalText=true;
+      payload.runMetrics=true;
+      payload.liveActivity=!request.run;
+      let body=JSON.stringify(payload);
+      let bytes=new Blob([body]).size;
+      const originalCount=payload.messages.length;
       while(bytes>512000 && payload.messages.length>1+(payload.steerCount || 0)){
         bytes-=new Blob([JSON.stringify(payload.messages.shift())]).size+1;
       }
       if(bytes>512000)throw Error('The current request and its sources are too large. Split the request or remove an attachment.');
       // Retry only the model inference, never a tool, file write, or whole turn.
-      payload.runMetrics=true;
-      payload.liveActivity=!request.run;
-      let body=JSON.stringify(payload);
+      if(payload.messages.length!==originalCount)body=JSON.stringify(payload);
       let response;
       for(let attempt=0;attempt<2;attempt++){
         scoutCheckReading(request);
@@ -2524,21 +2550,22 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       }else if(name==='move_deal'&&allowActions){
         scoutEndCheckpoint(request);
         recordStep('Completed CRM stage change',await scoutMoveDeal(args,request));
-      }else if(name==='check_calculation'){
-        // This tool is pure. A repeated check should not cancel a multi-part
-        // answer or cause a second side effect in any other tool.
-        const key=JSON.stringify([args.operation,args.values]);
-        if(calculations.has(key)){
-          if(finishCalculations)return {text:'I couldn’t verify every part of this question. Please retry the unfinished calculation.'};
-          finishCalculations=true;
-          recordStep('Reuse this verified calculation and finish every part of the answer',calculations.get(key));
-        }else{
-          setAssistantProgress(request,'Checking the calculation');
-          const calculation=scoutKnowledge.calculate(args);
-          calculations.set(key,calculation);
-          scoutTimeline.finish(request,'Checked the calculation');
-          recordStep('Calculated from supplied numbers',calculation);
-        }
+      }else if(name==='check_calculation'||name==='check_calculations'){
+        // Only pure arithmetic shares a cache. Keep dependent steps and all
+        // actions sequential, including after a steer.
+        const checks=name==='check_calculation'?[args]:args.checks;
+        if(!Array.isArray(checks)||!checks.length||checks.length>4)throw Error('Invalid calculation list.');
+        const keys=checks.map(c=>JSON.stringify([c.operation,c.values]));
+        const repeated=keys.every(key=>calculations.has(key));
+        if(repeated&&finishCalculations)return {text:'I couldn’t verify every part of this question. Please retry the unfinished calculation.'};
+        if(!repeated)setAssistantProgress(request,'Checking the calculation');
+        const results=checks.map((check,i)=>{
+          if(!calculations.has(keys[i]))calculations.set(keys[i],scoutKnowledge.calculate(check));
+          return calculations.get(keys[i]);
+        });
+        if(repeated)finishCalculations=true;
+        else scoutTimeline.finish(request,'Checked the calculation');
+        for(const result of results)recordStep(repeated?'Reuse this verified calculation and finish every part of the answer':'Calculated from supplied numbers',result);
       }else if(name==='work_plan'){
         if(!Array.isArray(args.remaining) || args.remaining.length>20 || !args.remaining.every(v=>typeof v==='string' && v.length<200) || typeof args.check!=='string')
           throw Error('Invalid work plan.');

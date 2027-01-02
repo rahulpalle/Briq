@@ -10,7 +10,7 @@ async function main(){
   if(proof)await mkdir(proof,{recursive:true});
   const errors=[],requests=[];
   let text,actions,continueTask=false,firstReply;
-  const finishStream=Promise.withResolvers();
+  let finishStream;
   const server=createServer(createWorkspaceHandler({apiKey:'fixture',models:['fixture'],queryModel:async(url,options)=>{
     requests.push(JSON.parse(options.body));
     if(text==='stream'){
@@ -18,7 +18,12 @@ async function main(){
       const body=new ReadableStream({async start(controller){
         const send=event=>controller.enqueue(new TextEncoder().encode('data: '+JSON.stringify(event)+'\r\n\r\n'));
         send({type:'response.function_call_arguments.delta',delta:'private arguments'});
-        send({type:'response.output_text.delta',delta:'First line'});
+        if(requests.at(-1).tools.some(tool=>tool.name==='run_workspace_actions')){
+          send({type:'response.output_item.added',item:{id:'progress',type:'message',role:'assistant',phase:'commentary'}});
+          send({type:'response.output_text.delta',item_id:'progress',delta:'intermediate work'});
+          send({type:'response.output_item.added',item:{id:'answer',type:'message',role:'assistant',phase:'final_answer'}});
+        }
+        send({type:'response.output_text.delta',item_id:'answer',delta:'First line'});
         await finishStream.promise;
         send({type:'response.completed',response:{status:'completed',output:[{content:[{type:'output_text',text:'First line and the ending.'}]}]}});
         controller.close();
@@ -101,15 +106,19 @@ async function main(){
       assert.ok(!request.tools.some(t=>['run_workspace_actions','compose_workspace_file','connected_action','edit_workspace_file'].includes(t.name)));
     };
     text='stream';
-    const streaming=send('Summarize the topic');
-    try{
-      await page.locator('.scout-live-answer').waitFor();
-      assert.equal(await page.locator('.scout-live-answer').innerText(),'First line');
-      assert.equal(await page.evaluate(()=>assistantConversation().content.at(-1).role),'user');
-    }finally{finishStream.resolve();}
-    await streaming;
-    assert.match(await reply.innerText(),/First line and the ending/);
-    assert.equal(await page.locator('.scout-live-answer').count(),0);
+    for(const [question,actions] of [['Summarize the topic',false],['What causes rainbows?',true]]){
+      finishStream=Promise.withResolvers();
+      const streaming=send(question);
+      try{
+        await page.locator('.scout-live-answer').waitFor();
+        assert.equal(requests.at(-1).tools.some(tool=>tool.name==='run_workspace_actions'),actions);
+        assert.equal(await page.locator('.scout-live-answer').innerText(),'First line');
+        assert.equal(await page.evaluate(()=>assistantConversation().content.at(-1).role),'user');
+      }finally{finishStream.resolve();}
+      await streaming;
+      assert.match(await reply.innerText(),/First line and the ending/);
+      assert.equal(await page.locator('.scout-live-answer').count(),0);
+    }
     await ask('Write the revised outline','## Revised outline\n1. Audience\n2. Launch timeline');
     await ask('Create a pilot brief','## Pilot brief\nEvaluate the new onboarding flow.');
     await ask('Write a short report on retention','## Retention\nRepeat visits increased.\n\n1. Compare weekly cohorts\n2. Check cancellations');

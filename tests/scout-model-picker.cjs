@@ -160,9 +160,11 @@ async function main(){
       await send(index,'What is a spreadsheet?',high?'high':'low');
     }
     await select(0);
-    await send(1,'Hello','low');
-    await send(1,'Compare these options','medium');
-    await send(1,'Review thoroughly','high');
+    // Auto stays on the strongest allowed model and effort, even on short
+    // follow-ups. Speed improvements must preserve the selected reasoning.
+    await send(1,'Hello','xhigh');
+    await send(1,'Compare these options','xhigh');
+    await send(1,'Review thoroughly','xhigh');
     // A switch while a tool is running should only affect the next message.
     await select(1);
     await slider.press('End');
@@ -188,7 +190,7 @@ async function main(){
     await page.keyboard.press('ArrowDown');
     assert.ok(await options.nth(2).evaluate(el=>el===document.activeElement));
     await page.keyboard.press('Escape');
-    await send(2,'Quick question','low');
+    await send(5,'Quick question','high');
     await page.setViewportSize({width:390,height:640});
     await open();
     await choice.click();

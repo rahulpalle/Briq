@@ -89,6 +89,21 @@ export function modelReasoningLevels(model) {
   return [];
 }
 
+// The app normally offers workspace actions even on a plain question.
+// Only precompute an isolated, explicitly answer-only problem. In particular,
+// a receipt from a previous tool round is part of the task, not a new turn.
+function standaloneCheck(question,context){
+  if(/\b(?:files?|attachments?|workspace|search|browse|online|web|sources?|cite|verify|explain|show|steps?|proof|justify|also|send|post|share|create|schedule|delete|archive|move|open|edit|update|cancel|approve|forward|invite|publish|upload|export|book|rename|save|call|email|message|draft|append|notify|write|use my|our|other|then)\b/i.test(question))return false;
+  if(!context)return true;
+  try{
+    const data=JSON.parse(context);
+    return data&&typeof data==='object'&&!Array.isArray(data)&&
+      !data.steps?.length&&!data.completed?.length&&!data.attachments?.length&&
+      !data.plan&&!data.selection&&!data.savedInstructions&&!data.memories?.length&&
+      !data.mailReviews?.length&&!data.agentSources&&!data.sources?.length;
+  }catch{return false;}
+}
+
 function scoutConversationInput(messages,context,steerCount=0){
   const input=[];
   let unanswered=[];
@@ -131,9 +146,10 @@ function claudeScoutRequest({model,instructions,input,tools,max_output_tokens,re
 
 // Responses uses SSE. Forward only visible text, never reasoning, tool input
 // or progress payloads. The final event still passes through normal validation.
-async function readScoutProvider(result,preview,onWebItem){
+async function readScoutProvider(result,preview,onWebItem,finalOnly=false){
   if(!result.headers?.get('content-type')?.includes('text/event-stream'))return result.json();
   const decoder=new TextDecoder();
+  const phases=new Map();
   let buffer='';
   for await(const chunk of result.body){
     buffer+=decoder.decode(chunk,{stream:true});
@@ -143,8 +159,17 @@ async function readScoutProvider(result,preview,onWebItem){
       buffer=buffer.slice(end+1);
       if(!line.startsWith('data:'))continue;
       const event=JSON.parse(line.slice(5));
+      if(event.type==='response.output_item.added'&&event.item?.id){
+        const item=event.item;
+        phases.set(item.id,item.type==='message'&&item.role==='assistant'?item.phase:'hidden');
+      }
       if(event.type==='response.output_item.done')onWebItem?.(event.item);
-      if(event.type==='response.output_text.delta' && typeof event.delta==='string')preview(event.delta);
+      if(event.type==='response.output_text.delta' && typeof event.delta==='string'){
+        const phase=phases.get(event.item_id);
+        // Tool-enabled turns must have an explicit final answer. A missing
+        // phase, commentary or tool argument must never become a preview.
+        if(phase==='final_answer'||(!finalOnly&&phase==null))preview(event.delta);
+      }
       if(['response.completed','response.incomplete','response.failed'].includes(event.type)){
         if(!event.response || event.type!=='response.completed')return {...event.response,status:'incomplete'};
         return event.response;
@@ -442,8 +467,14 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
         tool('inspect_suite','Read a date range (local YYYY-MM-DD, exclusive end within 31 days) or a meeting transcript by Briq event ID. For messages, find rooms using query for the recipient name or member, or list all with an empty query. Start at offset 0, follow next if present. Read recent messages by exact room ID. Never guess between ambiguous recipients. Use empty strings and 0 for unused fields.',{
           source:{type:'string',enum:['calendar','google','microsoft','meeting_materials','messages']},start:str,end:str,id:str,query:str,offset:{type:'integer',minimum:0}});
         tool('review_page','Visually inspect one saved page of an in-scope Doc, Sheet, Slide, Drawing, PDF or a saved chart (number each visual in page order). An image and page count follow. Pages start at 1.',{fileId:str,page:{type:'integer'}});
-        if(payload.finishCalculations!==true)tool('check_calculation','Verify numerical work using values from cited evidence, in the same units. For change_percent use [baseline,new]. For a forecast use [initial,periodic inflow,periodic outflow,period growth percent,number of periods (1-120)]. Growth applies before each net flow. Run separate cases to compare assumptions.',{
-          operation:{type:'string',enum:['sum','average','change_percent','forecast']},values:{type:'array',items:{type:'number'}}});
+        if(payload.finishCalculations!==true){
+          const calculation={operation:{type:'string',enum:['sum','average','change_percent','forecast']},values:{type:'array',items:{type:'number'}}};
+          const batch=payload.batchCalculations===true;
+          tool('check_calculation','Verify numerical work using values from cited evidence, in the same units. For change_percent use [baseline,new]. For a forecast use [initial,periodic inflow,periodic outflow,period growth percent,number of periods (1-120)]. Growth applies before each net flow. '+
+            (batch?'Use check_calculations for independent cases together.':'Run separate cases to compare assumptions.'),calculation);
+          if(batch)tool('check_calculations','Check 2 to 4 independent calculations in one call using the same inputs as check_calculation. Results follow input order. Reuse checked results. Wait for dependencies before requesting further checks.',{
+            checks:{type:'array',minItems:2,maxItems:4,items:{type:'object',properties:calculation,required:Object.keys(calculation),additionalProperties:false}}});
+        }
         if(allowActions&&payload.businessRead===true)tool('move_deal','Change a specific CRM deal stage only if explicitly requested. First inspect_business deals and use an unambiguous returned id.',{id:str,stage:{type:'string',enum:['Lead','Qualified','Proposal','Won','Lost']}});
         tool('work_plan','Show a live plan for a multi-stage assignment. Use a brief specific title, 3 to 6 plain-language steps and a concrete check. Choose review to wait for Run plan before starting, start for ordinary multi-step work, update for subsequent calls. On update, remove only verified completed steps from the front and keep pending wording stable.',{
           title:str,mode:{type:'string',enum:['start','review','update']},remaining:{type:'array',items:str},check:str});
@@ -517,12 +548,18 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
       // A page lookup may lead to another tool before the final answer.
       // Carry only URLs resolved by the reader across that round trip.
       const telemetry=payload.runMetrics===true?agentMeter():null;
+      // Numeric timings travel with this response only. No prompt, source,
+      // account details or timings are added to the durable usage ledger.
+      const started=performance.now();
+      let providerMs=0;
       // The call can attribute its answer to a successful connector read.
       // Keep raw tool results and connection identifiers on the server.
       const callSources=new Set();
       const success=data=>{
         if(callSources.size)data={...data,callSources:[...callSources]};
-        return reply(200,telemetry?{...data,runUsage:telemetry.meter}:data);
+        if(!telemetry)return reply(200,data);
+        const runUsage={...telemetry.meter,providerMs:Math.round(providerMs),handlerMs:Math.round(performance.now()-started)};
+        return reply(200,{...data,runUsage});
       };
       const respond=data=>success(pageCitations.size?{...data,webCitations:
         [...pageCitations].map(([url,title])=>({url,title,...(data.text?{after:data.text.length}:{})}))}:data);
@@ -659,11 +696,14 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
         const plan=checkable?planChecks(question,payload.context):null;
         const learning=feedback(request.sharedMeeting?request.feedbackScope:request.workspaceAccount||(!secure?'local':null),payload.model,question);
         if(plan&&(plan.hint||learning.hint))parameters.instructions+=' '+[plan.hint,learning.hint].filter(Boolean).join(' ');
-        // A call opened from a blank page has a named, empty context.
-        // Stream its lead while retaining checks for any actual source text.
-        const waitForSources=callFormat===callFormats.visual?plan?.sources.some(s=>s.text.trim()):plan?.sources.length;
-        const stream=plan?.quantity===undefined&&!/\bjavascript\b/i.test(question)&&!plan?.json&&!plan?.spec&&!plan?.expected&&!waitForSources&&payload.previewText===true && !claude && !gemini && !webQuery && !agentLoop &&
-          !customAgent && !request.scoutDraft && !allowActions && !digest && !reviseMessage &&
+        // A blank page can still have a name. Retain checks whenever there
+        // is actual source text, even for a provider-marked final answer.
+        const finalOnly=allowActions&&payload.previewFinalText===true&&checkable&&!images.length&&
+          !research&&!clockZones.length&&!payload.voiceCall&&!payload.sharedReply&&!inlineKind;
+        const waitForSources=finalOnly||callFormat===callFormats.visual?plan?.sources.some(s=>s.text.trim()):plan?.sources.length;
+        const stream=plan?.quantity===undefined&&!/\bjavascript\b/i.test(question)&&!plan?.json&&!plan?.spec&&!plan?.expected&&!waitForSources&&
+          (finalOnly||!allowActions&&payload.previewText===true) && !claude && !gemini && !webQuery && !agentLoop &&
+          !customAgent && !request.scoutDraft && !digest && !reviseMessage &&
           typeof response.writeHead==='function' && typeof response.write==='function';
         let streaming=false;
         // Opt in per request. A provider can report actual public search calls
@@ -681,7 +721,11 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
           }
           response.write(JSON.stringify(event)+'\n');
         };
-        const preview=delta=>{if(stream&&delta)emit({delta});};
+        const preview=delta=>{
+          if(!stream||!delta)return;
+          if(telemetry)telemetry.meter.firstPreviewMs??=Math.round(performance.now()-started);
+          emit({delta});
+        };
         const activity=(kind,detail)=>{
           if(roomProgress)roomProgress({kind,...detail});
           else if(live)emit({activity:{kind,...detail}});
@@ -726,8 +770,28 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
         }
         let raw,data,call,text,correcting=false,lookups=0,searches=0;
         const turns=(agentLoop || customAgent) && !webQuery?toolTurns({provider:gemini?'gemini':claude?'claude':'openai',parameters,latest,declared:parameters.tools?.slice()}):null;
+        // These are the exact results that would replace a plain provider reply
+        // below. Never short-circuit a tool run, user direction or cited answer.
+        const standalone=plan&&!plan.json&&!turns&&!images.length&&payload.messages.length===1&&
+          !plan.sources.some(row=>row.text.trim());
+        const direct=standalone&&(!allowActions||agent)&&!research&&!clockZones.length&&!callFormat&&
+          !payload.optionalViews&&!payload.steerCount&&!payload.finishCalculations&&
+          (!inlineKind||inlineKind==='answer')&&!plan.spec&&
+          (plan.quantity!==undefined||/\bjavascript\b/i.test(question))&&
+          standaloneCheck(question,payload.context);
+        if(direct){
+          const checked=await checkedResult(question,plan,verification,signal);
+          if(checked!==undefined){
+            const report=await verifyAnswer(checked,plan,{activity:verification,signal});
+            signal.throwIfAborted();
+            if(!report.error&&!report.unavailable)return respond({text:checked});
+          }
+          signal.throwIfAborted();
+        }
         const lookupUntil=AbortSignal.timeout(65000);
+        let usageWrites=Promise.resolve();
         for(;;){
+          const inferenceStart=performance.now();
           const result=gemini ? await queryModel('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
             method:'POST',headers:{'x-goog-api-key':geminiKey,'Content-Type':'application/json'},
             body:JSON.stringify(turns?turns.body():geminiScoutRequest(webQuery && payload.voiceCall===true?{...parameters,instructions:providerBody.instructions}:parameters,webQuery)),signal
@@ -741,6 +805,7 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
           if(result.status===400 && turns?.pending){
             // Keep the lookup usable if a model refuses native tool turns.
             await result.body?.cancel?.();
+            providerMs+=performance.now()-inferenceStart;
             turns.fallback();
             providerBody=turns.body();
             continue;
@@ -763,7 +828,8 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
             }
             return reply(502, {error: 'The provider rejected the request. Check the model and API credentials.'});
           }
-          raw=await readScoutProvider(result,preview,webItem);
+          raw=await readScoutProvider(result,preview,webItem,finalOnly);
+          providerMs+=performance.now()-inferenceStart;
           data=gemini ? geminiScoutResponse(raw) : claude ? claudeScoutResponse(raw) : raw;
           const tokens = value=>Number.isSafeInteger(value) && value>=0 ? value : 0;
           const row = {day:new Date().toISOString().slice(0,10),model,requests:1,measured:Number(!!data.usage),
@@ -780,8 +846,14 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
           request.scoutMeasureUsage?.(row);
           telemetry?.measureUsage(row);
           if(request.scoutAccountUsage){
-            try{await request.scoutAccountUsage.record(row,toolCalls);}
-            catch(error){console.error('Scout account usage could not be recorded.',error.status || 'storage error');}
+            // Counters for this reply are already updated. Keep durable writes
+            // ordered and registered with the host, off the next tool's path.
+            // Access and quota checks still run before the provider request.
+            usageWrites=usageWrites.then(()=>request.scoutAccountUsage.record(row,toolCalls))
+              .catch(error=>{console.error('Scout account usage could not be recorded.',error?.status || 'storage error');});
+            if(typeof request.scoutWaitUntil==='function'){
+              try{request.scoutWaitUntil(usageWrites);}catch{await usageWrites;}
+            }else await usageWrites;
           }else if (assistantUsage) await assistantUsage.record(request.workspaceAccount,row,toolCalls);
           else {
             const key = account+' '+row.day+' '+row.model;
@@ -950,14 +1022,13 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
             continue;
           }
           if(!call){
-            text=(data.output ?? []).flatMap(item=>item.content ?? [])
+            text=(data.output ?? []).flatMap(item=>item.phase==='commentary'?[]:item.content ?? [])
               .filter(item=>item.type==='output_text' && typeof item.text==='string').map(item=>item.text).join('\n').trim();
             // A plain answer can be checked again. Never replay an action,
             // an agent workflow, a provider failure or a truncated tool call.
             if(plan?.json)text=jsonValue(text);
             else if(plan&&!turns){
-              const standalone=!images.length&&!plan.sources.some(row=>row.text.trim())&&payload.messages.length===1;
-              const checked=standalone?await checkedResult(question,plan,verification,signal):undefined;
+              const checked=standalone&&!direct?await checkedResult(question,plan,verification,signal):undefined;
               text=checked??requestedFormat(question,text);
             }
             const report=plan&&await verifyAnswer(text,plan,{activity:verification,signal});
@@ -1026,6 +1097,17 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
             (allPages && page) || ((unreadOnly || allPages) && !['gmail','outlook'].includes(lookup.app)))
             return rejectTool('Invalid connected search.','Use next for a single page, or allPages on page zero for mail only.');
           return respond({appSearch:{app:lookup.app,query:lookup.query,...(page?{page}:{}),...(unreadOnly?{unreadOnly}:{}),...(allPages?{allPages}:{})}});
+        }
+        if(call?.name==='check_calculations'){
+          try{
+            const {checks}=JSON.parse(call.arguments);
+            if(parameters.tools?.some(t=>t.name===call.name)&&call.arguments.length<=4000&&
+              Array.isArray(checks)&&checks.length>=2&&checks.length<=4&&checks.every(c=>
+                ['sum','average','change_percent','forecast'].includes(c?.operation)&&Array.isArray(c.values)&&
+                c.values.length>0&&c.values.length<=200&&c.values.every(Number.isFinite)))
+              return respond({agentStep:{name:call.name,args:{checks}}});
+          }catch{}
+          return rejectTool('Scout returned invalid calculations.','Use 2 to 4 independent calculations with finite numeric inputs.');
         }
         if(['inspect_account','read_current_page','search_workspace','read_workspace_passage','test_snippet','inspect_business','create_agent','move_deal','check_calculation','work_plan','review_page','use_briq_control','plugin_directory','workspace_app'].includes(call?.name)){
           try{

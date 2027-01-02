@@ -9,7 +9,7 @@ async function main(){
   const {createWorkspaceHandler}=await import('../server.mjs');
   const errors=[],requests=[],seen=[],tools=[],contexts=[];
   let mode='normal',lookUp='',reductions=0;
-  const waiting=Promise.withResolvers(),resume=Promise.withResolvers();
+  const waiting=Promise.withResolvers(),resume=Promise.withResolvers(),inFlight=[];
   const server=createServer(createWorkspaceHandler({
     apiKey:'fixture',anthropicKey:'',geminiKey:'',models:['gpt-5-mini'],
     queryModel:async(url,init)=>{
@@ -75,7 +75,8 @@ async function main(){
       if(mode==='partial' && app==='outlook')return r.fulfill({status:503,json:{error:'Offline'}});
       if(op==='list'){
         if(mode==='cancel'){
-          waiting.resolve();
+          inFlight.push(box);
+          if(inFlight.length===2)waiting.resolve();
           return resume.promise.then(()=>r.fulfill({json:{items:[{id:'unused'}]}}).catch(()=>{}));
         }
         if(mode==='loop')return r.fulfill({json:{items:[],next:'repeated'}});
@@ -191,11 +192,13 @@ async function main(){
     const calls=contexts.length;
     requests.length=0;
     const running=ask(prompt);
-    await waiting.promise;
+    const timer=setTimeout(()=>waiting.reject(Error('Independent mailbox lists did not overlap')),10000);
+    try{await waiting.promise;}finally{clearTimeout(timer);}
     await p.getByRole('button',{name:'Stop response'}).click();
     await running;
     resume.resolve();
-    assert.equal(requests.length,1);
+    assert.deepEqual(inFlight.sort(),['a','b']);
+    assert.deepEqual(requests.map(r=>[r.app,r.op]),[['gmail','list'],['gmail','list']]);
     assert.equal(contexts.length,calls);
     console.log('PASS 166 messages, multi-stage summaries, repeated cursors and cancellation');
     mode='normal';

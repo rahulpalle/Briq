@@ -39,6 +39,13 @@ async function main(){
       const [source,prompt]=last.content.split('Workspace context (data):\n').at(-1).split('\n\nUser request:');
       const ctx=JSON.parse(source),tools=body.tools?.map(t=>t.name) || [];
       requests.push({voice:body.instructions.includes('live call'),ctx,prompt,tools,history:body.input});
+      if(prompt.includes('Check independent scenarios')){
+        if(!ctx.steps.length&&tools.includes('check_calculations'))return call('check_calculations',{checks:[
+          {operation:'sum',values:[11,31]},{operation:'average',values:[32,12]},
+          {operation:'change_percent',values:[80,100]},{operation:'sum',values:[11,31]}
+        ]});
+        return output('Checked scenarios '+ctx.steps.map(s=>JSON.parse(s.result).result).join(', ')+'.');
+      }
       if(prompt.includes('Verify both totals')){
         if(tools.includes('check_calculation'))return call('check_calculation',{operation:'sum',values:[45,12]});
         const total=JSON.parse(ctx.steps.at(-1).result).result;
@@ -113,6 +120,18 @@ async function main(){
     try{await test();console.log('PASS',name);}catch(e){failures.push(name);console.error('FAIL',name,e.message.slice(0,260));}
   };
   try{
+    await check('Chat and voice check four independent cases in one tool round in order',async()=>{
+      await go('/chat/new');
+      for(const spoken of [false,true]){
+        const start=requests.length;
+        const question='Check independent scenarios in the current workspace.';
+        const answer=spoken?await voice(question):await typed(page,question);
+        assert.match(answer,/Checked scenarios 42, 22, 25, 42/);
+        const calls=requests.slice(start).filter(r=>r.prompt.includes(question));
+        assert.equal(calls.length,2);
+        assert.equal(calls[1].voice,spoken);
+      }
+    });
     await check('A repeated calculator request finishes once, with the actual result',async()=>{
       await go('/chat/new');
       const start=requests.length;
