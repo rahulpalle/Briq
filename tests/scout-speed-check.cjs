@@ -1,4 +1,4 @@
-// node tests/scout-speed-check.cjs /path/to/baseline [seed]
+// node tests/scout-speed-check.cjs /path/to/baseline [seed] [--history]
 // Use a second checkout with its dependencies installed. Offline only. Each
 // measured pair uses the same input, mode and oracle, with alternating order.
 // Browser wall time includes opening a new chat, dispatch and reading its
@@ -9,14 +9,26 @@ const {randomInt}=require('node:crypto');
 const {setTimeout:wait}=require('node:timers/promises');
 if(process.argv.some(s=>s.startsWith('--model=')))throw Error('Offline comparison only.');
 const {generate}=require('./scout-metric-format.cjs');
-const seed=Number(process.argv[3]??randomInt(2**32));
+const seed=Number(process.argv.slice(3).find(arg=>arg!=='--history')??randomInt(2**32));
 const baseline=path.resolve(process.argv[2]||'.');
 assert.notEqual(baseline,path.resolve(__dirname,'..'),'Pass an independent baseline checkout.');
 const delay=100;
 const provider='gpt-6.2-sol';
 const plain='**Wind** turns the blades.\n\nA generator produces electricity.';
+// These are fixed responses to measure rendering and transport overhead
+// separately from inference. Matching text tests fidelity, not model quality.
+const samples=[
+  ['How does wind power work?',plain],
+  ['Show JavaScript for adding two numbers.','Use addition.\n\n\x60\x60\x60js\nfunction add(a,b){return a+b;}\n\x60\x60\x60'],
+  ['Explain the derivative of x squared.','The derivative is \\(2x\\).\n\nBy the power rule,\n\\[\\frac{d}{dx}x^2=2x.\\]'],
+  ['Compare automatic and manual backups.','**Automatic backups** run on a schedule.\n\n- Manual backups require you to start each copy.\n- Both can be restored.'],
+  ['Write a short launch checklist.','1. **Test the release**\nRun the tests.\n2. **Publish**\nDeploy the verified build.'],
+  ['Describe how rainbows form.','**Raindrops** refract and reflect sunlight, separating it into colors.']
+];
 
 function scenarios(){
+  if(process.argv.includes('--history'))return ['fresh','history'].flatMap(kind=>
+    samples.map(([input,target])=>({kind,input,target})));
   const local=generate(seed).map(row=>({...row,kind:'local'}));
   const direct=[],batch=[],prose=[];
   for(let i=0;i<10;i++){
@@ -42,6 +54,7 @@ function variant(root){
     if(!last?.includes('Workspace context (data):'))return answer('Example title');
     count++;
     await wait(delay);
+    if(item.kind==='fresh'||item.kind==='history')return answer(item.target);
     if(item.kind==='prose')return answer(plain);
     // Deliberately give no solution to the verifier. Only an independent
     // computation can pass exact questions in either checkout.
@@ -54,7 +67,7 @@ function variant(root){
     return Response.json({output:[{type:'function_call',name:batch?'check_calculations':'check_calculation',arguments:JSON.stringify(args)}]});
   }};
   return task=>browserTest(open=>task(fn=>open(async page=>{
-    let selected='local';
+    let selected='local',seeded=false;
     return fn(async(row,voice)=>{
       const model=row.kind==='local'?'local':provider;
       if(selected!==model){
@@ -64,11 +77,29 @@ function variant(root){
         },model);
         selected=model;
       }
+      const followUp=row.kind==='history';
+      if(followUp&&!seeded){
+        await page.evaluate(rows=>{
+          const content=Array.from({length:48},(_,i)=>{
+            const [q,a]=rows[i%rows.length],id=crypto.randomUUID();
+            return [{id,role:'user',text:q,at:Date.now()-5000},
+              {id:crypto.randomUUID(),role:'assistant',replyTo:id,text:a,at:Date.now()}];
+          }).flat();
+          const thread={...create('Chat','History'),assistantChat:true,content};
+          save([...files,thread]);openAssistantThread(thread.id);
+        },samples);
+        seeded=true;
+      }
       item=row;count=0;
       const start=performance.now();
       let response,error;
-      try{response=await turn(page,row.input,voice,{requireReply:true});}
+      try{response=await turn(page,row.input,voice,{requireReply:true,followUp,
+        context:followUp||row.kind==='fresh'?'workspace':'off'});}
       catch(e){error=e.name;}
+      // The history comparison also waits for the next frame's navigation
+      // refresh and an intervening paint, even for an immediate local answer.
+      if(followUp||row.kind==='fresh')await page.evaluate(()=>new Promise(resolve=>
+        requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
       const ms=performance.now()-start;
       return {ms,pass:response===row.target,count,error};
     });

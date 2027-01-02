@@ -722,24 +722,36 @@ const scoutInline=(()=>{
     function table(){
       const sheet=element('table'),head=sheet.createTHead().insertRow(),records=sheet.createTBody();
       const collator=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+      const sortLabel=element('label','Sort','scout-table-order');
+      const order=element('select');
+      sortLabel.append(order);
+      order.setAttribute('aria-label','Sort comparison');
+      order.add(new Option('Sort',''));
+      function sortBy(i,direction){
+        column=i;dir=direction;
+        const numbers=i>=0&&rows.every(row=>Number.isFinite(number(row[i])));
+        sorted=i<0?rows:[...rows].sort((a,b)=>dir*(numbers?number(a[i])-number(b[i]):collator.compare(a[i],b[i])));
+        paint();
+      }
+      order.onchange=()=>sortBy(Math.abs(Number(order.value))-1,Number(order.value)<0?-1:1);
       header.forEach((label,i)=>{
         const th=element('th');
         th.scope='col';
-        const sort=button(label,()=>{
-          dir=i===column?-dir:1;column=i;
-          const numbers=rows.every(row=>Number.isFinite(number(row[i])));
-          sorted=[...rows].sort((a,b)=>dir*(numbers?number(a[i])-number(b[i]):collator.compare(a[i],b[i])));
-          paint();
-        });
+        th.setAttribute('aria-label',label);
+        order.add(new Option(label+' ↑',String(i+1)));
+        order.add(new Option(label+' ↓',String(-i-1)));
+        const sort=button(label,()=>sortBy(i,i===column?-dir:1));
         sort.title='Sort by '+label;
         th.append(sort);head.append(th);
       });
       function paint(){
+        order.value=column<0?'':String(dir*(column+1));
         for(const [i,th] of Array.from(head.cells).entries())th.setAttribute('aria-sort',i===column?(dir===1?'ascending':'descending'):'none');
         records.replaceChildren(...sorted.map(row=>{
           const tr=element('tr');
-          for(const value of row){
+          for(const [i,value] of row.entries()){
             const cell=element('td');
+            cell.dataset.field=header[i];
             appendScoutText(cell,value);
             const link=pages.size&&cell.querySelector(':scope > a:only-child');
             if(link&&link.textContent===cell.textContent&&badgeLink(link,pages)&&
@@ -750,9 +762,11 @@ const scoutInline=(()=>{
         }));
       }
       paint();
+      bar.insertBefore(sortLabel,copy);
       body.replaceChildren(sheet);
     }
     function show(){
+      bar.querySelector('.scout-table-order')?.remove();
       setScoutButtonIcon(copy,chart?'Copy chart':'Copy table','scoutCopy');
       setScoutButtonIcon(toggle,chart?'View table':'View chart',chart?'sheet':'chart');
       body.classList.toggle('is-plot',chart);

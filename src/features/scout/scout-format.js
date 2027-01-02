@@ -244,6 +244,7 @@ const scoutFormat=(()=>{
           for(const cell of cells){
             const td=span('scout-read-cell');
             td.setAttribute('role',index?'cell':'columnheader');
+            if(index)td.dataset.field=table.header[tr.childElementCount];
             render(td,cell);
             tr.append(td);
           }
@@ -282,12 +283,16 @@ const scoutFormat=(()=>{
   // group numbered sections when we can preserve all their structure.
   function steps(host,rows,render){
     const sections=[];
+    const nested=new Set();
     let math=false;
     for(const [i,row] of rows.entries()){
       if(fence.test(row)||/^\s*(?:\||(?:\d+[.)]|[-*+])\s+\[[ xX]\])/.test(row)||/\|.+\|/.test(row))return false;
       if(/\\\[|\$\$/.test(row))math=true;
-      const match=row.match(/^[ \t]{0,3}(?:#{1,6}[ \t]+)?(\*{2})?(\d{1,5})[.)](\*{2})?[ \t]+(\S.*)$/s);
-      if(match)sections.push({i,number:match[2],line:(match[1]&&!match[3]?'**':'')+match[4]});
+      const match=row.match(/^([ \t]*)(?:#{1,6}[ \t]+)?(\*{2})?(\d{1,5})[.)](\*{2})?[ \t]+(\S.*)$/s);
+      if(!match)continue;
+      const indent=match[1].replaceAll('\t','    ').length;
+      if(sections.length && indent>sections.at(-1).indent)nested.add(i);
+      else if(indent<=3)sections.push({i,indent,number:match[3],line:(match[2]&&!match[4]?'**':'')+match[5]});
     }
     if(sections.length<2 || !math&&!sections.every(s=>s.line.startsWith('**')))return false;
     if(math)host.classList.add('scout-math-reply');
@@ -326,7 +331,11 @@ const scoutFormat=(()=>{
       const end=tail.findIndex((row,j)=>/^#{1,6}\s/.test(row) ||
         !math && index===sections.length-1 && j>0 && !tail[j-1].trim() &&
         /^\S/.test(row) && !bullet.test(row) && tail.slice(0,j).some(line=>line.trim()));
-      const body=(end<0?tail:tail.slice(0,end)).map(row=>row.trim());
+      const body=(end<0?tail:tail.slice(0,end)).map((row,j)=>{
+        if(!nested.has(i+j+1))return row.trim();
+        return row.trim().replace(/^(?:#{1,6}\s+)?(\*\*)?\d+[.)](\*\*)?\s+/,(_,start,finish)=>
+          '• '+(start&&!finish?'**':''));
+      });
       const rest=line.slice(title?.[0].length||0).trim();
       if(rest)body.unshift(rest);
       blocks(content,body,render);

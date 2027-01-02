@@ -85,7 +85,8 @@ const scoutMath=(()=>{
     neq:'does not equal',approx:'approximately',infty:'infinity',sum:'sum',int:'integral',to:'approaches',circ:'degrees',sin:'sine',cos:'cosine',tan:'tangent'};
   function readable(tex,spoken){
     // TeX allows a single unbraced token as a fraction argument.
-    let value=tex.replace(/\\([td]?frac)\s*([0-9a-zA-Z])/g,'\\$1{$2}')
+    let value=tex.replace(/\\(ne|le|ge)(?![a-z])/gi,'\\$1q')
+      .replace(/\\([td]?frac)\s*([0-9a-zA-Z])/g,'\\$1{$2}')
       .replace(/(\\[td]?frac\{[^{}]+\})\s*([0-9a-zA-Z])/g,'$1{$2}');
     if(spoken)value=value
       .replace(/\\(sum|prod|int)_\s*(?:\{([^{}]+)\}|(\w))\s*\^\s*(?:\{([^{}]+)\}|(\w))/g,
@@ -112,7 +113,7 @@ const scoutMath=(()=>{
       if(value===before)break;
     }
     if(spoken)value=value.replace(/\)\s*\(/g,') times (').replace(/\\([a-zA-Z]+)|[+=*/<>-]/g,(all,cmd)=>' '+(words[cmd||all]||cmd||all)+' ');
-    else value=value.replace(/\\(div|times|cdot|pm|pi|leq|geq|neq|approx|infty)\b/g,(_,cmd)=>
+    else value=value.replace(/\\(div|times|cdot|pm|pi|leq|geq|neq|approx|infty)(?![a-zA-Z])/g,(_,cmd)=>
       ({div:'÷',times:'×',cdot:'·',pm:'±',pi:'π',leq:'≤',geq:'≥',neq:'≠',approx:'≈',infty:'∞'})[cmd]);
     return value.replace(/[\\{}]/g,'').replace(/\s+/g,' ').replace(/\s+([.,)])/g,'$1').trim();
   }
@@ -262,10 +263,14 @@ const scoutMath=(()=>{
       breaks.push({index,x});
     }
     // Complex expressions keep the original scrollable SVG.
-    if(depth||breaks.length<2||breaks.length>9)return;
-    breaks.push({index:nodes.length,x:box.x+box.width});
-    return breaks.slice(0,-1).map(({index,x},i)=>{
-      const end=breaks[i+1],w=end.x-x;
+    if(depth||breaks.length<2)return;
+    // Bound the number of SVG clones on unusually long rows. Keep groups
+    // of full terms together rather than reverting whole sums to scrolling.
+    const stride=Math.ceil(breaks.length/64);
+    const chunks=breaks.filter((_,i)=>i%stride===0);
+    chunks.push({index:nodes.length,x:box.x+box.width});
+    return chunks.slice(0,-1).map(({index,x},i)=>{
+      const end=chunks[i+1],w=end.x-x;
       const part=svg.cloneNode(false),g=group.cloneNode(false),row=math.cloneNode(false);
       row.append(...nodes.slice(index,end.index));
       g.append(row);
@@ -500,14 +505,23 @@ const scoutMath=(()=>{
     return pending<0?text:text.slice(0,pending)+'…';
   }
   function resultLead(host){
-    const gap=host.querySelector(':scope > .scout-paragraph-break:has(+ .scout-solution)') || host.querySelector('.scout-paragraph-break');
-    if(!gap || gap.parentElement!==host || !gap.previousSibling)return;
+    const gaps=host.querySelectorAll(':scope > .scout-paragraph-break');
+    if(!gaps.length)return;
+    // Keep all opening result paragraphs, including separate units and
+    // qualifications, up to the start of the worked solution.
+    const work=host.querySelector(':scope > :is(.scout-solution,.scout-equation)');
+    let gap=gaps[0];
+    if(work)for(const candidate of gaps){
+      if(!(candidate.compareDocumentPosition(work)&Node.DOCUMENT_POSITION_FOLLOWING))break;
+      gap=candidate;
+    }
+    if(!gap.previousSibling)return;
     // A short opening result belongs to the answer even when work is hidden.
     // Leave lists, standalone display math, headings and long introductions alone.
     if(host.querySelector(':scope > .scout-math-result') || !host.querySelector('.scout-equation'))return gap;
     const nodes=[];
     for(let n=host.firstChild;n!==gap;n=n.nextSibling)nodes.push(n);
-    if(nodes.some(n=>n.nodeType===1 && !n.matches('.scout-math:not(.scout-equation),.scout-inline-stop,b,strong,em,i,br')) ||
+    if(nodes.some(n=>n.nodeType===1 && !n.matches('.scout-math:not(.scout-equation),.scout-inline-stop,b,strong,em,i,br,.scout-paragraph-break')) ||
        nodes.reduce((sum,n)=>sum+n.textContent.length,0)>320 ||
        !nodes.some(n=>n.nodeType===1 && n.matches('b,strong,.scout-math,.scout-inline-stop')))return gap;
     const lead=document.createElement('span');
@@ -526,6 +540,20 @@ const scoutMath=(()=>{
   function work(host,controls,compact=false){
     const gap=resultLead(host);
     if(!gap)return;
+    // A paragraph break alone is not evidence of an answer. Leave an
+    // introduction, a later conclusion or a conditional case fully visible.
+    if(!compact){
+      const lead=host.querySelector(':scope > .scout-math-result');
+      if(!lead || lead.nextSibling!==gap)return;
+      const label=lead.textContent.trim();
+      if(!/^(?:the .{1,60} (?:is|are)|answer\b|result\b)/i.test(label) &&
+         !lead.querySelector('strong,b'))return;
+      let rest='';
+      for(let node=gap.nextSibling;node;node=node.nextSibling)rest+=node.textContent;
+      if(!rest.trim() || /\b(?:unless|except|otherwise|provided that|only (?:if|when|for)|if|assuming|however|caveat|restriction|undefined|no solutions?|final answer|in contrast|case \d+|part [a-z0-9]\b)\b/i.test(rest) ||
+         /\bthe [\w ]{1,44} (?:is|are)\s*[-+]?[\d.(]/i.test(rest) ||
+         [...host.querySelectorAll('strong,b')].some(el=>!lead.contains(el)&&!el.closest('.scout-step-title')))return;
+    }
     const detail=document.createElement('span');
     const button=document.createElement('button');
     button.type='button';

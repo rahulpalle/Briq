@@ -46,6 +46,45 @@ test('standalone exact checks skip inference in chat, voice and shared meetings'
   assert.equal(calls.length,0);
 });
 
+test('standalone exact decimals are verified without waiting for inference',async()=>{
+  const {ask,calls,meeting}=fixture();
+  for(const [question,answer] of [
+    ['-7.5 / 2','-3.75'],['0.1 + 0.2','0.3'],['Average of 1, 2, 4, 6','3.25'],
+    ['0.0000000001 × 2','0.0000000002'],['12.5% of 240','30'],
+    ['What is 17 × 3? Answer only.','51']
+  ]){
+    for(const voiceCall of [false,true]){
+      const result=await ask(question,{suiteAgent:true,allowActions:true,voiceCall,runMetrics:true});
+      assert.equal(result.value.text,answer,question);
+      assert.equal(result.value.runUsage.requests,0);
+    }
+    assert.equal(await meeting({question,history:[],entries:[],spoken:true,signal:AbortSignal.timeout(5000)}),answer);
+  }
+  assert.equal(calls.length,0);
+  for(const q of ['1 / 3','2 / 0','1 + 3. Explain why.', '2 + 3 in binary','Sum of 1,234,567','1.01 × 0.0000000001']){
+    const before=calls.length;
+    await ask(q);
+    assert.equal(calls.length,before+1,q);
+    assert.equal(calls.at(-1).reasoning.effort,'xhigh');
+  }
+});
+
+test('fresh decimal inputs match independent integer-cent arithmetic',async()=>{
+  const {ask,calls,meeting}=fixture();
+  for(let i=0;i<100;i++){
+    const cents=randomInt(-100000,100001),units=randomInt(1,31);
+    const question=(cents/100).toFixed(2)+' × '+units;
+    const expected=String((cents*units)/100);
+    for(const voiceCall of [false,true]){
+      const result=await ask(question,{suiteAgent:true,allowActions:true,voiceCall});
+      assert.equal(result.value.text,expected,question);
+    }
+    const reply=await meeting({question,entries:[],history:[],spoken:i%2===0,signal:AbortSignal.timeout(5000)});
+    assert.equal(reply,expected,question);
+  }
+  assert.equal(calls.length,0);
+});
+
 test('captionless files may use arithmetic but cannot initiate searches or actions',async()=>{
   const {ask,calls}=fixture(()=>Response.json({output:[{
     type:'function_call',name:'request_web_search',arguments:JSON.stringify({query:'unexpected',continueTask:false})

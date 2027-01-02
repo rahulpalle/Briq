@@ -74,7 +74,9 @@ test('chat and call repair once, adapt only for the same account and do not repl
     await send('What is 3 × 6?',voice,'','two');
     assert.match(calls[2].instructions,/Recompute using the original/);
     assert.doesNotMatch(calls[3].instructions,/Recompute using the original/);
-    assert.equal((await send('What is 9 + 7?',voice)).status,502);
+    const failed=await send('What is 9 + 7?',voice);
+    assert.equal(failed.status,502);
+    assert.equal(failed.value.verificationFailed,true);
     assert.equal(calls.length,6);
   }
 });

@@ -1,5 +1,5 @@
 import {scoutJobs} from './scout-jobs.mjs';
-import {planChecks,verifyAnswer,correctionMemory,citationReport,checkedResult,requestedFormat,jsonValue,includePage} from './verification.mjs';
+import {planChecks,verifyAnswer,correctionMemory,citationReport,checkedResult,exactCalculation,requestedFormat,jsonValue,includePage} from './verification.mjs';
 import {specialistChecks} from './scout-checks.mjs';
 import {createAssistantProvider} from './assistant-provider.mjs';
 import assistantActions from '../../src/features/scout/assistant-actions.js';
@@ -14,6 +14,7 @@ const webAnswerStyle='For a public fact lookup, lead with one short sentence giv
 const answerLayout='Follow explicit output constraints first. Cover every requested part in order. Check names, dates, units and arithmetic against the supplied information. Ask for a necessary missing input or clearly label any assumption. When the user requests exact or machine-readable output alone, return only that content without a preamble or enclosing Markdown. For explanations of any length, answer the main question first. Make each part easy to find. Prefer bullets for short lists. Separate labels and short values with a middle dot (·) when useful. Avoid dash separators. Keep hyphens in names and minus signs in calculations. Use brief paragraphs, short headings for distinct topics, bullets for parallel facts, and numbered steps with short bold titles and the explanation beneath for procedures. Separate assumptions and caveats from results. Emphasize key results sparingly. Keep short answers simple. For basic arithmetic give the result once, with steps only when requested or needed to explain an assumption. Preserve the requested language, style and exact format, including code, quotations, creative work and structured output. Check requested counts, table columns, code fences and math delimiters before finishing.';
 const outputRequirements = [
   answerLayout,
+  'When giving a worked solution, keep all results, units and conditions for validity together up front. Put the explanation directly below, without a divider. Use indented bullets for details within a numbered step.',
   'Choose the output by what the user needs to do next. Default to answering in this chat. A source file, a long answer, or verbs like make, write and build alone do not imply permission to create a file.',
   'For understanding or a decision, lead with the answer or recommendation and give reasons, assumptions and relevant tradeoffs. For a multi-step calculation give the result, units and a short check unless the user asks for the result alone. Use simple prose for one fact. Use headings and bullets for summaries, options or findings, numbered steps for a procedure or plan, and Markdown - [ ] items for a checklist the reader can tick locally. These checks do not update Tasks.',
   'For reusable wording, a sample reply or template, put only the copyable text in a fenced block labeled draft. For code, spreadsheet formulas, commands or queries use a fenced block labeled with its language. Keep explanation outside. Examples never authorize execution or delivery.',
@@ -778,17 +779,19 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
         // below. Never short-circuit a tool run, user direction or cited answer.
         const standalone=plan&&!plan.json&&!turns&&!images.length&&payload.messages.length===1&&
           !plan.sources.some(row=>row.text.trim());
+        const numeric=standalone?exactCalculation(question,plan):undefined;
         const direct=standalone&&(!allowActions||agent)&&!research&&!clockZones.length&&!callFormat&&
           !payload.optionalViews&&!payload.steerCount&&!payload.finishCalculations&&
           (!inlineKind||inlineKind==='answer')&&!plan.spec&&
-          (plan.quantity!==undefined||/\bjavascript\b/i.test(question))&&
+          (numeric!==undefined||plan.quantity!==undefined||/\bjavascript\b/i.test(question))&&
           standaloneCheck(question,payload.context);
         if(direct){
-          const checked=await checkedResult(question,plan,verification,signal);
+          const checked=numeric??await checkedResult(question,plan,verification,signal);
           if(checked!==undefined){
             const report=await verifyAnswer(checked,plan,{activity:verification,signal});
             signal.throwIfAborted();
-            if(!report.error&&!report.unavailable)return respond({text:checked});
+            if(!report.error&&!report.unavailable&&(numeric===undefined||report.passed.includes('arithmetic')))
+              return respond({text:checked});
           }
           signal.throwIfAborted();
         }
@@ -923,7 +926,7 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
             return reply(502,{error:'Please describe the action you want in a message.'});
           if(correcting){
             verification('checked',{label:'Revised the answer',failed:!!call});
-            if(call)return reply(502,{error:'Scout could not verify the revised answer.'});
+            if(call)return reply(502,{verificationFailed:true,error:'Scout could not verify the revised answer.'});
           }
           if(call && !parameters.tools?.some(t=>t.name===call.name))return reply(502,{error:'The response requested an unavailable tool.'});
           if(call && agentLoop){
@@ -1038,12 +1041,12 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
               text=checked??requestedFormat(question,text);
             }
             const report=plan&&await verifyAnswer(text,plan,{activity:verification,signal});
-            if(report?.unavailable)return reply(502,{error:'Scout could not run the examples. Use synchronous JavaScript and include all local modules with filenames, then try again.'});
+            if(report?.unavailable)return reply(502,{verificationFailed:true,error:'Scout could not run the examples. Use synchronous JavaScript and include all local modules with filenames, then try again.'});
             const issue=report?.error;
             if(issue){
               if(correcting||turns){
                 const type=({measurement:'dated figure',source:'source reference',arithmetic:'calculation',json:'JSON response',syntax:'code syntax',tests:'code against your examples'})[report.code];
-                return reply(502,{error:'Scout could not verify the '+type+'. Try again.'});
+                return reply(502,{verificationFailed:true,error:'Scout could not verify the '+type+'. Try again.'});
               }
               correcting=report.code;
               verification('check',{label:'Revising the answer'});
@@ -1056,7 +1059,7 @@ export function createScoutHandler({localReasoning=false,apiKey,anthropicKey,gem
             }
             if(correcting){
               if(['tests','source','measurement'].includes(correcting)&&!report.passed.includes(correcting))
-                return reply(502,{error:'Scout could not verify the revised answer.'});
+                return reply(502,{verificationFailed:true,error:'Scout could not verify the revised answer.'});
               learning.confirm(correcting,report);
             }
             break;

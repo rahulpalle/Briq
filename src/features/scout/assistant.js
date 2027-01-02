@@ -815,23 +815,32 @@ function syncAssistantConversation() {
   // until the final text and all changes can appear together.
   const content = thread?.content || [];
   const messages = content.filter(m=>!m.replyTo || (m.replyTo!==request?.promptId && !assistantHeldReviews.has(m.replyTo)));
-  const signature = JSON.stringify([assistantThreadId,messages,scoutAttachmentViews.versions(messages),
-    briqPreferences.get('weekStart'),messages.flatMap(m=>scoutResultLinks(m).map(scoutResultVersion))]);
+  const signatureFor=rows=>JSON.stringify([assistantThreadId,assistantProjects.get(assistantThreadId),rows,
+    scoutAttachmentViews.versions(rows),briqPreferences.get('weekStart'),
+    rows.flatMap(m=>scoutResultLinks(m).map(scoutResultVersion))]);
+  const signature=signatureFor(messages);
   if (history._signature !== signature) {
     const previous=history.dataset.renderedThread;
     if(previous && assistantOpenTabs.has(previous)){
       const atEnd=history.scrollHeight-history.scrollTop-history.clientHeight<4;
       assistantScrollPositions.set(previous,atEnd?null:history.scrollTop);
     }
-    history.dataset.renderedThread=assistantThreadId;
-    history._signature = signature;
+    // Keep existing equations and message controls when only appending.
+    // Edits, changed file versions and held reviews still need a full render.
+    const count=history._messageCount;
+    const reuse=previous===assistantThreadId && count>0 && messages.length>count &&
+      !assistantHeldReviews.size && !request?.review &&
+      history.children[count-1]?.matches('.assistant-message') &&
+      history.children[count-1].dataset.messageId===messages[count-1].id &&
+      history._signature===signatureFor(messages.slice(0,count));
+    const offset=reuse?count:0;
     const questions=new Map(messages.filter(m=>m.role==='user').map(m=>[m.id,m]));
-    scoutAttachmentViews.reset();
-    history.replaceChildren(...messages.map((message,index) => {
+    const threadId=assistantThreadId;
+    const added=messages.slice(offset).map((message,index) => {
       const role = message.role === 'assistant' ? 'assistant' : 'user';
       const entry = element('article','','assistant-message assistant-'+role);
       if(message.id)entry.dataset.messageId=message.id;
-      const prior=messages[index-1];
+      const prior=messages[offset+index-1];
       const prompt=(message.replyTo&&questions.get(message.replyTo)?.text)||(prior?.role==='user'?prior.text:'');
       const raw=scoutReplyBody(message);
       const literal=role==='assistant' && (scoutFormat.literal(raw) || scoutFormat.exact(prompt));
@@ -884,7 +893,7 @@ function syncAssistantConversation() {
       else if(rich)scoutInline.append(paragraph,body,message.inlineKind,[],{
         prompt,citations,
         saveBody(before,after){
-          const current=assistantConversation(thread.id);
+          const current=assistantConversation(threadId);
           const original=current?.content.find(m=>m.id===message.id);
           if(!original || !original.text.includes(before) || original.text.indexOf(before)!==original.text.lastIndexOf(before))
             throw Error('This draft changed. Reopen it before editing.');
@@ -961,7 +970,15 @@ function syncAssistantConversation() {
         scoutMath.work(paragraph,controls,scoutFormat.repeatedCalculation(body,prompt));
       entry.append(controls);
       return entry;
-    }));
+    });
+    if(reuse)history.children[count-1].after(...added);
+    else {
+      scoutAttachmentViews.reset();
+      history.replaceChildren(...added);
+    }
+    history.dataset.renderedThread=assistantThreadId;
+    history._signature=signature;
+    history._messageCount=messages.length;
     for(const held of assistantHeldReviews.values()){
       if(held.thread.id!==assistantThreadId)continue;
       const anchor=Array.from(history.children).find(el=>el.dataset.messageId===held.reviewAnchor);
@@ -1230,6 +1247,22 @@ function scoutTurnSources(attachments){
     {name:s.name,text:s.text,matrix:s.matrix,fileType:s.fileType,plugin:s.plugin});
 }
 
+// In full-page Chat a turn can save the question, partial receipts and reply
+// in the same frame. Persist each write immediately, but rebuild the Home
+// navigation and inbox once, outside the path to the model request.
+let scoutHomeFrame;
+function refreshScoutHome(){
+  syncAssistantConversation();
+  refreshAssistantContext();
+  if(scoutHomeFrame!==undefined)return;
+  scoutHomeFrame=requestAnimationFrame(()=>{
+    scoutHomeFrame=undefined;
+    if(!isFullPageScout())return;
+    window.dispatchEvent(new CustomEvent('section-navigation-changed',{detail:'Home'}));
+    renderHome();
+  });
+}
+
 function writeAssistantMessage(thread, role, text, {edits,finalAnswer,attachments,onAttachmentSave,...details} = {}) {
   const message = {id:crypto.randomUUID(),role,text,links:[],at:Date.now(),...details};
   const steps=role==='assistant' && !details.scoutJob && assistantRequests.get(thread.id)?.milestones;
@@ -1241,7 +1274,10 @@ function writeAssistantMessage(thread, role, text, {edits,finalAnswer,attachment
   const replyIndex=details.directionFor?thread.content.findIndex(m=>m.replyTo===details.directionFor):-1;
   const updated = role==='assistant'?scoutReplyThread(thread,message,edits,finalAnswer):
     {...thread,updated:Date.now(),content:replyIndex<0?[...thread.content,message]:thread.content.toSpliced(replyIndex,0,message)};
-  const saved=save(files.some(f=>f.id===thread.id) ? files.map(f=>f.id===thread.id ? updated : f) : [...files,updated]);
+  const next=files.some(f=>f.id===thread.id) ? files.map(f=>f.id===thread.id ? updated : f) : [...files,updated];
+  const chatOnly=thread.id===assistantThreadId && isFullPageScout() && !$('assistant-panel').inert && !edits?.length;
+  const saved=save(next,{background:chatOnly,userInitiated:true});
+  if(saved && chatOnly)refreshScoutHome();
   if(saved && message.attachmentInfo){
     const cached=scoutAttachmentViews.remember(thread.id,message.id,attachments);
     onAttachmentSave?.(cached);
@@ -2225,7 +2261,9 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
           if(attempt || ![408,502,503,504].includes(response.status))break;
           if(response.status===502){
             const problem=await response.clone().json().catch(()=>null);
-            if(problem?.rejectedTool || problem?.incomplete)break;
+            // The server has already checked and tried to correct the answer.
+            // Replaying the same request can repeat both inference passes.
+            if(problem?.rejectedTool || problem?.incomplete || problem?.verificationFailed)break;
           }
           const busy=response.status===503 && (await response.clone().json().catch(()=>null))?.modelBusy;
           if(busy && rounds===1 && !steps.length && !webQuery && request.fallbackModel &&
@@ -4390,6 +4428,12 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     if(model==='local' && !localActions && artifactType && /(?:\b(?:do not|don['’]t|never|unless|if|once|when|provided that|as soon as|instead of)\b|["“”])/i.test(prompt.replace(/"[^"\n]*"|“[^”\n]*”/g,'')))
       throw Error('Please clarify what to create. No changes were made.');
     if(!actionsEnabled && (localActions || artifactType))throw Error('Enable workspace actions in Settings to make this change.');
+    // Start fresh capability discovery while preparing the question, before
+    // parsing files or ranking the workspace. Never fetch account content
+    // here or reuse a previous turn's permissions.
+    if(model!=='local' && !localActions && !sampleFinancialDashboard && !attachmentOnly &&
+       scope?.mode==='workspace' && !request.thread.agentRun && !submission.voice?.live?.visual)
+      request.accountStatus=refreshPluginAccounts(request.signal);
     let chartSource;
     const linkedSheet=!guided && !artifactType && !attached.length && submission.voice?.live?.visual && inlineKind==='answer' && scoutVisuals.wholeSheet(prompt);
     if (!sampleFinancialDashboard && (linkedSheet || scoutInline.isData(inlineKind) || ['Slide','Chart'].includes(artifactType)) && !attached.length &&

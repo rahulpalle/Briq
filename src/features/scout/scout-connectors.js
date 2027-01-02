@@ -17,7 +17,7 @@ async function scoutDiscoverApps(sources,request,automatic){
     else if(Object.hasOwn(names,key))apps.set(key,source);
   }
   if(automatic || apps.size || calendars.size){
-    const accounts=await refreshPluginAccounts(request.signal);
+    const accounts=await (automatic && request.accountStatus || refreshPluginAccounts(request.signal));
     request.signal.throwIfAborted();
     if(!accounts || !Object.values(accounts).some(account=>typeof account?.connected==='boolean'))request.discoveryFailed=true;
     request.unavailableMail=mailProviders.filter(key=>accounts?.[key]?.error && !accounts[key].connected);

@@ -167,6 +167,20 @@ export function citationReport(answer){
   return {...report,label};
 }
 
+// A bare calculation or an explicit request for just the number can use the
+// exact fixed-point result. Never round a fraction to fit the verifier.
+export function exactCalculation(prompt,plan){
+  if(!plan?.expected)return;
+  if(utilities.concise(prompt)===prompt.trim() && !/^\s*(?:[-−\d]|(?:sum|total|average|mean) of )/i.test(prompt))return;
+  const [numerator,denominator]=plan.expected;
+  if(!denominator||numerator%denominator!==0n)return;
+  const scaled=numerator/denominator;
+  const digits=String(scaled<0n?-scaled:scaled).padStart(11,'0');
+  const fraction=digits.slice(-10).replace(/0+$/,'');
+  const value=(scaled<0n?'-':'')+digits.slice(0,-10)+(fraction?'.'+fraction:'');
+  if(decimal.test(value))return value;
+}
+
 export function planChecks(prompt,context){
   const expected=resultOf(utilities.concise(prompt));
   const quantity=quantityCheck(prompt);

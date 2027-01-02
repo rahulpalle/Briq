@@ -124,6 +124,13 @@ async function main() {
     await page.waitForFunction(()=>assistantConversation()?.content.at(-1)?.retryable===true);
     await page.locator('#assistant-thread .assistant-assistant').filter({hasText:'Fixture unavailable.'}).waitFor();
     assert.equal(await thinking.count(),0);
+    const checked=await pending('Check this estimate again.');
+    const priorCalls=modelCalls;
+    await checked.fulfill({status:502,json:{verificationFailed:true,error:'Could not verify the estimate.'}});
+    await page.locator('#assistant-thread .assistant-assistant').filter({hasText:'Could not verify the estimate.'}).waitFor();
+    assert.equal(modelCalls,priorCalls,'A completed verification failure should not replay inference');
+    assert.equal(await thinking.count(),0);
+    console.log('PASS transient errors retry once and exhausted verification does not retry');
     const stopped=await pending('Explain another step.');
     await page.getByRole('button',{name:'Stop response'}).click();
     await page.locator('#assistant-status').filter({hasText:'Stopped.'}).waitFor();

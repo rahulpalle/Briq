@@ -179,15 +179,18 @@ async function themes(page,locator,name,count){
     await themes(p,log,'chat-mobile',9);
     const edges=await p.evaluate(async()=>{
       const sample=document.createElement('p');
-      sample.style.width='220px';
+      // The shell's flex layout otherwise shrinks the probe to the width
+      // of the navigation rail, independent of its requested width.
+      sample.style.cssText='position:fixed;width:220px';
       document.body.append(sample);
       appendScoutText(sample,'\x60x^2\x60 **\\(a_i*b_i\\)** [source](https://example.org/x^2) and $19.99\n\n\\[\\frac{1}{2}+3+4+5+6+7+8+9+10+11+12+13+14+15+16=136.5\\]\n\\(\\href{javascript:alert(1)}{bad}\\) \\(\\badcommand{<img src=x>}\\)');
       await MathJax.tex2svgPromise('x');
       await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-      const wide=sample.querySelector('.scout-wide');
+      const wide=sample.querySelector('.scout-equation.scout-wrap');
       const result=[sample.querySelector('code').textContent,sample.querySelectorAll('a').length,
         !!sample.querySelector('strong .scout-math svg'),!!sample.querySelector('img,script,svg a'),
-        sample.textContent.includes('$19.99'),!!wide && wide.scrollWidth>wide.clientWidth && sample.scrollWidth<=221];
+        sample.textContent.includes('$19.99'),!!wide && wide.clientWidth===220 && wide.scrollWidth<=wide.clientWidth+1 &&
+          wide.querySelector('svg').getBoundingClientRect().bottom<wide.querySelector('svg:last-child').getBoundingClientRect().top];
       sample.remove();
       return result;
     });
