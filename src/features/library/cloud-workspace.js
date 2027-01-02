@@ -723,7 +723,7 @@ const mailBrandDomains = new Map([
 
 ]);
 const mailSiteIcons=[
-  'register2park.com',
+  'register2park.com','gtalumni.org',
   'useorigin.com','photonengine.com','coinbase.com','splitwise.com','link.com','revolut.com',
   'austintexas.gov','cvs.com','godaddy.com','studocu.com','mercor.com','affirm.com',
   'abercrombie.com', 'adidas.com', 'airbnb.com', 'amazon.com', 'americanexpress.com',
@@ -784,6 +784,7 @@ registerMailCatalogIcons();
 
 // Shared newsletter delivery domains cannot identify the publisher on their own.
 const mailBrandNames=new Map([
+  ['georgia tech alumni association','gtalumni'],
   ['origin financial','useorigin'],
   ['city of austin utilities','austintexas'],
   ['city of austin utilities do','austintexas'],
@@ -1006,7 +1007,7 @@ function mailIconStyle(image){
   return style;
 }
 
-async function loadMailIcon(profile,domain){
+async function loadMailIcon(profile,domain,currentPixels=0){
   if(!domain || typeof collabRequest!=='function')return;
   let entry=mailRemoteIcons.get(domain);
   if(!entry || entry.expires<Date.now()){
@@ -1017,15 +1018,17 @@ async function loadMailIcon(profile,domain){
         const image=new Image();
         image.src=icon;
         await image.decode();
-        return {icon,style:mailIconStyle(image)};
+        return {icon,style:mailIconStyle(image),pixels:Math.min(image.naturalWidth,image.naturalHeight)};
       }).catch(()=>null);
     entry={value,expires:Date.now()+300000};
     mailRemoteIcons.set(domain,entry);
     value.then(result=>{entry.expires=Date.now()+(result?86400000:15000);});
   }
   const result=await entry.value;
-  if(!result)return;
+  if(!result || result.pixels<=currentPixels)return;
   const {icon,style}=result;
+  // An upgraded logo can have a different background from its bundled version.
+  profile.style.removeProperty('background-color');
   Object.assign(profile.style,style);
   delete profile.dataset.tone;
   profile.dataset.siteIcon='';
@@ -1044,7 +1047,10 @@ function checkMailLogo(profile,brand){
       probe.remove();
       if(!url)return resolve(false);
       const image=new Image();
-      image.onload=()=>resolve(image.naturalWidth>0 && image.naturalHeight>0 && mailIconStyle(image));
+      image.onload=()=>resolve(image.naturalWidth>0 && image.naturalHeight>0 && {
+        style:mailIconStyle(image),
+        pixels:url.startsWith('data:image/svg+xml')?Infinity:Math.min(image.naturalWidth,image.naturalHeight)
+      });
       image.onerror=()=>resolve(false);
       image.src=url;
     }));
@@ -1066,9 +1072,15 @@ function mailProfile(address,name,contacts){
       if(icon || mailSiteIcons.some(domain=>domain.split('.')[0]===company.brand))profile.dataset.siteIcon='';
       if(icon)profile.style.backgroundImage='url("'+icon+'")';
       profile.textContent='';
-      checkMailLogo(profile,company.brand).then(style=>{
-        if(style){
-          Object.assign(profile.style,style);
+      checkMailLogo(profile,company.brand).then(asset=>{
+        if(asset){
+          Object.assign(profile.style,asset.style);
+          // Keep vectors and sharp artwork local. Show the original while upgrading.
+          if(asset.pixels<96){
+            const host=mailProfileEmail(address).split('@')[1];
+            const domain=mailSiteIcons.find(site=>site.split('.')[0]===company.brand) || host;
+            loadMailIcon(profile,domain,asset.pixels);
+          }
           return;
         }
         delete profile.dataset.brand;
