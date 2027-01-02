@@ -270,13 +270,13 @@ window.installScoutVoice=function(launcher,showCallPage){
     submitToChat(c,text,start)
   }
   function submitToChat(c,text,start,current){
-    if(c.openChat){
+    if(c.prepareChat){
       // Retain the original turn snapshot while the native tab starts.
       // A later approval must never be accepted by this earlier input.
-      listen(c,'Opening chat…')
-      c.openChat().then(ready=>{
+      listen(c,text)
+      c.prepareChat().then(ready=>{
         if(c!==active || c.outside || c.tabVersion!==start.tabVersion || (current && !current()))return
-        if(!ready)return listen(c,'Couldn’t open chat. Please try again.')
+        if(!ready)return listen(c,'Couldn’t start that request. Please try again.')
         sendTurn(c,text,start)
       })
       return
@@ -756,12 +756,12 @@ window.installScoutVoice=function(launcher,showCallPage){
     })
     const c=active={ctx,chat:session(chatPane || window),lifecycle,attempt:0,in:ctx.createAnalyser(),out:ctx.createAnalyser(),
       holds:new Set(),deferred:[],pending:0,generation:0,input:0,inputs:Promise.resolve(),playback:Promise.resolve()}
-    if(!chatPane && window.openScoutCallPane){
+    if(!chatPane && window.prepareScoutCallPane){
       let opening
-      c.openChat=()=>opening ||= window.openScoutCallPane(lifecycle.signal).then(pane=>{
+      c.prepareChat=()=>opening ||= window.prepareScoutCallPane(lifecycle.signal).then(pane=>{
         if(!pane || c!==active)return false
         c.chat=session(pane)
-        c.openChat=null
+        c.prepareChat=null
         return true
       }).catch(()=>false).finally(()=>{opening=null})
     }

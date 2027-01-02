@@ -3292,12 +3292,21 @@ function submitScoutPrompt(){
   return sendAssistantMessage(input.value);
 }
 
+// Hangup ends audio, not submitted work. Release an unrevealed conversation
+// once its last turn has settled. A revealed chat has its own tab lifetime.
+function releaseScoutCallPane(){
+  const session=window.frameElement?.scoutCallSession;
+  if(session?.signal.aborted && !assistantSubmitting.size && !assistantRequests.size && !assistantHeldReviews.size)
+    session.dispose();
+}
+
 // Keep the call bound to one conversation, even when a compact call loses focus.
 // A spoken turn can use the chat's attachments without consuming its unsent draft.
 function createScoutVoiceSession(signal,onReply,onPreview){
-  let id=scoutChatVisible(assistantThreadId)?assistantThreadId:null;
+  const ownsCallPane=()=>window.frameElement?.scoutCallSession?.signal===signal;
+  let id=ownsCallPane() || scoutChatVisible(assistantThreadId)?assistantThreadId:null;
   let promptId;
-  const here=()=>id===assistantThreadId && assistantOpenTabs.has(id) && !window.frameElement?.hidden;
+  const here=()=>id===assistantThreadId && assistantOpenTabs.has(id) && (ownsCallPane() || !window.frameElement?.hidden);
   const pending=()=>assistantRequests.get(id) || assistantSubmitting.get(id);
   const mine=req=>!!req && ((req.submission || req).voice?.signal===signal ||
     !(req.submission || req).voice || (req.submission || req).voice.signal.aborted);
@@ -3344,6 +3353,7 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     // Ending audio is independent of stopping a submitted task. Keep pending
     // approvals in chat. The closed call can no longer speak, steer or approve.
     for(const entry of assistantQueues.get(id) || [])if(entry.voice?.signal===signal)delete entry.voice;
+    releaseScoutCallPane();
   },{once:true});
   async function start(entry){
     if(signal.aborted)return;
@@ -3619,6 +3629,7 @@ async function sendAssistantMessage(value,queued=null) {
       }
     }
     if(assistantThreadId===thread)updateAssistantSend();
+    releaseScoutCallPane();
   }
 }
 

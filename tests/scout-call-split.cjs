@@ -11,7 +11,7 @@ const {chromium}=require('playwright');
   let browser;
   try{
     browser=await chromium.launch({channel:'chrome',args:['--mute-audio']});
-    for(const start of ['app','chat','split']){
+    for(const start of ['mail','app','chat','split']){
       const context=await browser.newContext({viewport:{width:1512,height:982}});
       const page=await context.newPage();
       page.setDefaultTimeout(60000);
@@ -20,6 +20,16 @@ const {chromium}=require('playwright');
       await page.addInitScript(()=>{
         window.scoutVoiceEnabled=true;
         navigator.mediaDevices.getUserMedia=async()=>new AudioContext().createMediaStreamDestination().stream;
+      });
+      if(start==='mail')await page.addInitScript(()=>{
+        window.AudioWorkletNode=class extends AudioWorkletNode{
+          constructor(...args){
+            super(...args);
+            window.speakTestTurn=()=>{
+              for(const type of ['start','end'])this.port.onmessage({data:{type,audio:new Int16Array(4000)}});
+            };
+          }
+        };
       });
       // Production may restore an account's file manifest after the frame load event.
       if(start==='app')await page.route('**/account-storage.js',async route=>{
@@ -38,32 +48,74 @@ const {chromium}=require('playwright');
       });
       await page.route('https://**/*',r=>r.abort());
       await page.route('**/api/scout-voice',r=>{
+        if(r.request().postDataJSON().audio)return r.fulfill({json:{text:'Display a table of the team status for Design.'}});
         const wav=Buffer.alloc(3244);
         Buffer.from('52494646a40c000057415645666d74201000000001000100803e0000007d00000200100064617461800c0000','hex').copy(wav);
         return r.fulfill({json:{sound:wav.toString('base64')}});
       });
-      await page.goto('http://127.0.0.1:'+server.address().port+(start==='chat'?'/chat/new':'/tasks'),{waitUntil:'domcontentloaded',timeout:45000});
+      await page.goto('http://127.0.0.1:'+server.address().port+(start==='chat'?'/chat/new':start==='mail'?'/mail':'/tasks'),{waitUntil:'domcontentloaded',timeout:45000});
       if(start==='split')await page.evaluate(()=>synchronousTheme.set('light'));
       const right='iframe.live-tab-body[data-side=right]:not([hidden])';
       if(start==='split')await page.locator('#assistant').click();
       const owner=start==='split'?page.frameLocator(right):page;
-      if(start!=='app'){
+      if(start==='chat' || start==='split'){
         const prompt=owner.locator('#assistant-prompt');
         await prompt.evaluate(node=>node.ownerDocument.defaultView.workspaceShellReady);
         await prompt.fill('Unsent chat text');
       }
       const launch=page.locator('#scout-voice-launch'),call=page.locator('#scout-voice');
+      const layout=()=>page.evaluate(()=>({
+        split:document.body.classList.contains('tab-body-split'),
+        tabs:document.querySelectorAll('.launcher-tabs>.closable-tab').length,
+        drawer:!!document.querySelector('#scout-chat-drawer:not([hidden]),.assistant-open:not(.preview-scout) #assistant-panel:not([inert])')
+      }));
+      const before=await layout();
       await launch.click();
       await page.click('#scout-call-start');
+      assert.deepEqual(await layout(),before,'Starting a call changed the chat layout');
       const dot=page.locator('[data-live-scout-tab]');
       assert.equal(await dot.count(),1);
       await call.locator('.voice-key').click();
-      const ask=async prompt=>{
+      const ask=async (prompt,reveal=true)=>{
+        const initial=await layout();
         await call.locator('form input').fill(prompt);
         await call.locator('form input').press('Enter');
-        try{await call.getByText('View in chat',{exact:true}).click();}
+        const open=call.getByText('View in chat',{exact:true});
+        try{await open.waitFor();}
         catch(error){console.error(start,errors,turns.length,await call.innerText(),page.frames().map(f=>f.url()));throw error;}
+        assert.deepEqual(await layout(),initial,'A call request changed the layout before View in chat');
+        if(reveal)await open.click();
       };
+      if(start==='mail'){
+        await page.locator('#scout-voice[data-state=Listening]').waitFor();
+        await page.evaluate(()=>window.speakTestTurn());
+        await call.getByText('View in chat',{exact:true}).waitFor();
+        assert.deepEqual(await layout(),before,'Spoken input opened a chat');
+        await ask('Display the team status table again.',false);
+        assert.equal(turns.length,2);
+        assert.ok(turns[1].messages.some(m=>m.content.includes('Design')));
+        assert.equal(new URL(page.url()).pathname,'/call');
+        await call.locator('.voice-back').click();
+        await page.waitForURL('**/mail');
+        assert.deepEqual(await layout(),before);
+        assert.equal(await dot.count(),1);
+        await call.locator('.end-voice').click();
+        await page.locator('iframe.live-tab-body').waitFor({state:'detached'});
+        assert.equal(await dot.count(),0);
+        assert.deepEqual(await layout(),before);
+        await page.reload({waitUntil:'domcontentloaded'});
+        await launch.waitFor();
+        await page.evaluate(()=>window.workspaceShellReady);
+        assert.equal(new URL(page.url()).pathname,'/mail');
+        assert.deepEqual(await layout(),before);
+        assert.ok(await page.evaluate(()=>files.some(f=>f.assistantChat &&
+          f.content.filter(m=>m.role==='user' && m.scoutCall).length===2 &&
+          f.content.filter(m=>m.role==='assistant' && m.text.includes('Design')).length===2)));
+        assert.deepEqual(errors,[]);
+        console.log('PASS Mail, follow-up, miniplayer, hangup and reload without opening Chat');
+        await context.close();
+        continue;
+      }
       await ask('Display a table of the team status for Design.');
       await page.locator('body.tab-body-split').waitFor();
       const chat=start==='chat'?page:page.frameLocator(right);

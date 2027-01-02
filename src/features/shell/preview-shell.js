@@ -2763,16 +2763,19 @@ function createLiveBody(tab, params = null, draftId = null, background = false, 
 }
 let splitItems=[];
 let paneTabs=[[],[]];
-function openChatSplit(){
+function openChatSplit(prepared=null){
   const split=document.body.classList.contains('tab-body-split');
   const tabs=split?null:orderedTabs();
   const left=split?splitItems[focusedPaneIndex()]:primaryBody || currentTabButton() || tabs[0];
   if(!left)return;
   if(sideChatFrame)sideChatFrame.hidden=true;
   if(!isFullPageScout() && !chatPanel.inert)toggleAssistant(false);
-  const right=createLauncherTab(true,null,{params:'chat=new'});
+  const right=prepared || createLauncherTab(true,null,{params:'chat=new'});
   const frame=liveBodies.get(right);
-  frame.addEventListener('load',()=>{
+  if(prepared){
+    delete frame.scoutCallSession;
+    launcherTabs.append(right.parentElement);
+  }else frame.addEventListener('load',()=>{
     if(frame.isConnected && !frame.hidden && document.activeElement===$('assistant'))
       frame.contentDocument.getElementById('assistant-prompt')?.focus({preventScroll:true});
   },{once:true});
@@ -2784,17 +2787,27 @@ function openChatSplit(){
   displaySplit([left,right]);
   return frame;
 }
-// Start the conversation in the same live tab that will own its draft,
-// queue and approvals. Only a conversational turn needs a chat tab.
+// A call needs a conversation, but only "View in chat" needs a visible pane.
+// Mount the same chat once so revealing it preserves its queue and approvals.
 if(window===top){
-  window.openScoutCallPane=async signal=>{
-    const frame=openChatSplit();
-    if(!frame)return null;
+  window.prepareScoutCallPane=async signal=>{
+    if(signal.aborted)return null;
+    const tab=createLauncherTab(true,null,{params:'chat=new'});
+    const frame=liveBodies.get(tab);
+    tab.parentElement.remove();
+    function dispose(){
+      if(frame.scoutCallSession?.signal!==signal)return;
+      delete frame.scoutCallSession;
+      liveBodies.delete(tab);
+      frame.remove();
+    }
+    frame.scoutCallSession={signal,dispose};
     return new Promise(resolve=>{
       const finish=pane=>{
         clearTimeout(timer);
         frame.removeEventListener('load',loaded);
         signal.removeEventListener('abort',stop);
+        if(!pane)dispose();
         resolve(pane);
       };
       const stop=()=>finish(null);
@@ -2805,8 +2818,8 @@ if(window===top){
         if(!pane)return stop();
         try{
           await pane.workspaceShellReady;
-          if(signal.aborted || !frame.isConnected || frame.hidden || frame.contentDocument!==doc ||
-            !scoutIsChatPane(pane) || !pane.scoutChatVisible?.())return stop();
+          if(signal.aborted || !frame.isConnected || frame.contentDocument!==doc ||
+            !scoutIsChatPane(pane) || frame.scoutCallSession?.signal!==signal)return stop();
           finish(pane);
         }catch{stop();}
       };
@@ -2822,7 +2835,9 @@ if(window===top){
     const tab=owner===window ? (split?nativeWorkspaceTab():currentTabButton()) :
       [...liveBodies].find(([,frame])=>frame.contentWindow===owner)?.[0];
     if(!tab)return false;
-    if(split){
+    if(liveBodies.get(tab)?.scoutCallSession){
+      if(!openChatSplit(tab))return false;
+    }else if(split){
       if(splitItems[0]===tab){
         paneTabs.reverse();
         displaySplit([splitItems[1],tab]);
@@ -3675,6 +3690,7 @@ if(window.parent===window){
     }
     for(const [tab,frame] of liveBodies){
       if(frame.contentDocument?.defaultView?.scoutHasThread?.(thread)){
+        if(frame.scoutCallSession)return window.showScoutCallChat(frame.contentWindow,thread,message);
         if(frame.hidden)showBodies(tab);
         return focus(frame.contentWindow);
       }
