@@ -115,12 +115,26 @@ async function main(){
         assert.equal(await plain.locator('summary').getAttribute('aria-disabled'),'true');
         await plain.locator('summary').click();
         assert.equal(await plain.locator('details').getAttribute('open'),null);
-        for(const theme of ['light','dark']){
+        await page.mouse.move(0,0);
+        async function chatShimmer(selector,theme){
           await page.evaluate(theme=>synchronousTheme.set(theme),theme);
-          assert.ok(await plain.locator('.st-label').evaluate(node=>{
-            const style=getComputedStyle(node),ink=getComputedStyle(node.closest('.scout-worklog')).color;
-            return style.color!==ink&&!style.backgroundImage.includes(ink);
-          }),'Thinking must stay softer than body text in '+theme);
+          await page.waitForFunction(theme=>document.documentElement.dataset.theme===theme &&
+            !document.documentElement.getAnimations().some(a=>a.playState==='running' && a.transitionProperty),theme);
+          const {animation,gradient,ink,base,fill}=await plain.locator(selector).evaluate(node=>{
+            const style=getComputedStyle(node);
+            return {animation:style.animationName,gradient:style.backgroundImage,fill:style.color,
+              ink:style.getPropertyValue('--text').trim(),base:style.getPropertyValue('--faint').trim()};
+          });
+          assert.equal(animation,'st-shimmer');
+          assert.notEqual(fill,ink);
+          assert.notEqual(base,ink);
+          assert.ok(gradient.indexOf(base)>=0 && gradient.indexOf(base)<gradient.indexOf(ink) &&
+            gradient.lastIndexOf(base)>gradient.lastIndexOf(ink),'Only the moving highlight uses primary text in '+theme);
+          return gradient;
+        }
+        const thinking={};
+        for(const theme of ['light','dark']){
+          thinking[theme]=await chatShimmer('.st-label',theme);
           if(proof)await plain.screenshot({path:join(proof,'thinking-'+theme+'.png'),animations:'disabled'});
         }
         // A single real action gets context immediately, even if no second
@@ -133,7 +147,7 @@ async function main(){
         assert.ok(await intro.isVisible());
         assert.match(await intro.innerText(),/spreadsheet/i);
         assert.equal(await plain.locator('.st-now').innerText(),'Checking seat activity');
-        assert.equal(await plain.locator('.st-now').evaluate(n=>getComputedStyle(n).animationName),'st-shimmer');
+        for(const theme of ['light','dark'])assert.equal(await chatShimmer('.st-now',theme),thinking[theme]);
         assert.equal(await plain.locator('.st-clock,.st-spin,summary:visible').count(),0);
         assert.equal(await plain.locator('.st-sub').innerText(),'Seat activity.csv');
         await plain.locator('.st-action').click();

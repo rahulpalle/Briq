@@ -5,7 +5,7 @@
   font-size:14px;min-width:0;max-width:100%;overflow-wrap:anywhere;
   container-type:inline-size;
 }
-.scout-worklog,.scout-run {--st-secondary:color-mix(in srgb,var(--text) 68%,var(--bg))}
+.scout-worklog {--st-secondary:color-mix(in srgb,var(--text) 68%,var(--bg))}
 .scout-worklog:empty {display:none}
 .scout-chat-work {padding:6px 10px 14px;margin:0 8px}
 .assistant-message>.scout-worklog {margin-bottom:9px}
@@ -27,17 +27,26 @@
     /* Only the live text shimmers. Sources, elapsed time and history stay still. */
     .scout-worklog .st-live:not([open]) .st-label,.scout-worklog .st-live .st-now,
     .scout-run-panel .current .scout-run-label {
-      --st-glow:color-mix(in srgb,var(--text) 50%,var(--bg));
       color:transparent;
-      background-image:linear-gradient(102deg,var(--st-secondary) 38%,var(--st-glow) 50%,var(--st-secondary) 62%);
       background-size:250% 100%;
       -webkit-background-clip:text;
       background-clip:text;
       animation:st-shimmer 2.2s ease-in-out infinite;
     }
-    html[data-theme=dark] .scout-worklog .st-live :is(.st-label,.st-now),
-    html[data-theme=dark] .scout-run-panel .current .scout-run-label {
+    .scout-worklog .st-live:not([open]) .st-label,.scout-worklog .st-live .st-now {
+      --st-glow:color-mix(in srgb,var(--text) 50%,var(--bg));
+      background-image:linear-gradient(102deg,var(--st-secondary) 38%,var(--st-glow) 50%,var(--st-secondary) 62%);
+    }
+    html[data-theme=dark] .scout-worklog .st-live :is(.st-label,.st-now) {
       --st-glow:color-mix(in srgb,var(--text) 86%,var(--bg));
+    }
+    /* Chat uses the same ink range for Thinking, actions and plan steps.
+       A short full-contrast band keeps the highlight visible on small words. */
+    .scout-chat-work .st-live:not([open]) .st-label,.scout-chat-work .st-live .st-now,
+    .scout-run-panel .current .scout-run-label {
+      background-image:linear-gradient(102deg,var(--faint) 39%,var(--text) 47%,var(--text) 53%,var(--faint) 61%);
+      background-size:260% 100%;
+      animation-timing-function:linear;
     }
     @keyframes st-shimmer {
       from {background-position:100% center}
@@ -158,14 +167,11 @@ html[data-theme=dark] .scout-worklog .st-sources img[data-site="finance.yahoo.co
 
 /* Chat owns the scroll area. The compact call and meeting trackers keep
    their existing height limits and collapsed live summary. */
-.scout-worklog:is(.scout-chat-work,.scout-chat-log) {
-  --st-secondary:color-mix(in srgb,var(--text) 62%,var(--bg));
+.scout-worklog:is(.scout-chat-work,.scout-chat-log),.scout-run {
+  --st-secondary:var(--muted);
 }
 .scout-chat-work .st-track>summary[hidden] {display:none}
-.scout-chat-log > .st-heading {color:var(--st-secondary)}
-.scout-worklog.scout-chat-work .st-live:not([open]) .st-label {
-  --st-glow:color-mix(in srgb,var(--text) 90%,var(--bg));
-}
+.scout-chat-log .st-heading {color:var(--faint)}
 :is(.scout-chat-work,.scout-chat-log) .st-list {
   padding:12px 0 2px;max-height:none;overflow:visible;
   display:grid;grid-template-columns:minmax(0,1fr);gap:6px;
@@ -194,7 +200,7 @@ html[data-theme=dark] .scout-worklog .st-sources img[data-site="finance.yahoo.co
 .scout-chat-log .st-completed-steps {color:var(--st-secondary);font-size:inherit;width:100%}
 .scout-chat-log .scout-run-more>summary .st-up {margin-inline:-3px 0;width:14px}
 .scout-chat-log .scout-run-more>summary:is(:hover,:focus-visible) .scout-run-label {color:var(--text);text-decoration:none}
-.scout-chat-work .st-live .st-now {--st-glow:var(--text);font-weight:450}
+.scout-chat-work .st-live .st-now {font-weight:450}
 .scout-worklog .st-previews {
   display:flex;gap:6px;overflow-x:auto;overscroll-behavior-inline:contain;
   margin-top:7px;margin-inline-start:-4px;padding:4px;scrollbar-width:thin;scroll-padding-inline:4px;

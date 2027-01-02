@@ -159,9 +159,12 @@ async function run(){
       await page.waitForFunction(theme=>{
         const node=document.querySelector('#assistant-thread .assistant-assistant');
         const color=selector=>getComputedStyle(node.querySelector(selector)).color;
-        const body=color(':scope > :is(p,.scout-rich-reply)');
-        return body===(theme==='dark'?'rgb(222, 222, 222)':'rgb(48, 48, 51)') &&
-          color('strong')===(theme==='dark'?'rgb(255, 255, 255)':'rgb(20, 20, 20)') && color('.st-heading')!==body;
+        const token=name=>getComputedStyle(node).getPropertyValue('--'+name).trim();
+        return document.documentElement.dataset.theme===theme &&
+          color(':scope > :is(p,.scout-rich-reply)')===token('text-soft') &&
+          color('strong')===token('text') && color('.st-context')===token('text') &&
+          color('.st-heading')===token('faint') && color('.st-text')===token('muted') &&
+          color('.st-pin')===token('muted');
       },theme,{timeout:3000});
     }
     await show('Check the ticket sales.','We sold 26 tickets at $9 per ticket. 26 × $9 = $234.',checked);
