@@ -168,10 +168,12 @@ function renderSharedLibrary(target){
       if(layout==='list'){
         const [trigger,panel]=spaceFileOptions(item.name,[button('Open shared file',open)]);
         const {row}=spaceFileRow({...item,tags:local?.tags ?? item.tags},open,{actions:trigger,stamp:item.updated ?? local?.updated});
+        warmOfficeOnIntent(row,item,item.id);
         row.append(panel);
         return row;
       }
       const row=button('',open,'drive-shared-row');
+      warmOfficeOnIntent(row,item,item.id);
       const title=element('span',item.name,'drive-shared-title');
       const details=[driveFileKind(item),item.role==='owner'?'Shared by you':item.owner?'From '+item.owner:'',local?driveFolderPath(local.parent):''].filter(Boolean);
       title.append(element('small',details.join(' · ')));
@@ -255,7 +257,8 @@ function portableForm(form){
   return {description,questions,...(fields?{fields}:{}),...(brand?{brand}:{})};
 }
 function sharedOfficeBytes(item){
-  return new Blob([Uint8Array.from(atob(item.bytes),c=>c.charCodeAt(0))],{type:'application/octet-stream'});
+  const bytes=Uint8Array.fromBase64 ? Uint8Array.fromBase64(item.bytes) : Uint8Array.from(atob(item.bytes),c=>c.charCodeAt(0));
+  return new Blob([bytes],{type:'application/octet-stream'});
 }
 function sharedWorkingRecord(item,old){
   const draft=old?{...old,name:item.name,updated:Date.now()}:create(item.type,item.name);
@@ -341,8 +344,27 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
     draw();
   }
   async function openWorkingCopy(){
+    // The sharing dialog may have been open while permissions or content changed.
+    if(fromUrl && officeDefaults[current.file.type]){
+      try{
+        current=await roleRequest('file-open',linkId,undefined,{},cancel.signal);
+        if(!box.open)return;
+        if(current.user && current.user!==user)throw Error('The signed-in account changed. Reopen the shared link.');
+        if(current.role==='viewer')throw Error('Your file access is now view only.');
+      }catch(error){
+        discardSharedOffice(linkId);
+        throw error;
+      }
+    }
     const opened=await openSharedWorkingCopy(user,current);
-    if(opened && box.open)box.close();
+    if(opened && box.open){
+      box.close();
+      // The modal prevented focus while the already prepared canvas mounted.
+      if(activeEditor?.focusOffice && sharedEditingSessions.get(activeEditor.routeFile?.id)?.id===linkId){
+        activeEditor.form.focus({preventScroll:true});
+        activeEditor.focusOffice();
+      }
+    }
   }
   function draw(){
     if(!box.open)return;
@@ -432,9 +454,14 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
     }
     const more=element('div','','access-more');area.append(more);
     if(current.role!=='viewer' && !conflict){
-      if(live() && workingLink(live(),user)?.version!==current.contentVersion)
-        action('Open latest shared version',openWorkingCopy,more,'access-quiet');
-      else openInIcon(action('Open in editor',openWorkingCopy,more));
+      const openButton=live() && workingLink(live(),user)?.version!==current.contentVersion
+        ? action('Open latest shared version',openWorkingCopy,more,'access-quiet')
+        : openInIcon(action('Open in editor',openWorkingCopy,more));
+      if(fromUrl && officeDefaults[current.file.type]){
+        const item={id:linkId,type:current.file.type};
+        authorizedOfficeSources.set(item,current);
+        warmOfficeOnIntent(openButton,item,linkId);
+      }
     }
     if(conflict)more.append(element('p',sharedConflictMessage,'access-note'));
     if(conflict && live() && current.role!=='viewer')action('Keep a local copy and open shared changes',async()=>{
@@ -786,7 +813,7 @@ function startMountedSharedLive(file){
 }
 function startSharedEdit(file,user,remote){
   attachSharedSession(file,user,remote);
-  openWorkspaceFile(file,false,{sharedReady:true});
+  openWorkspaceFile(file,false,{sharedReady:true,sharedSource:remote});
 }
 let openingSharedFile=null;
 async function openSharedWorkingCopy(user,current){
@@ -806,7 +833,11 @@ async function openSharedWorkingCopy(user,current){
   if(existing && sharedEditingSessions.get(existing.id)?.mergeConflict)return openSavedCopy();
   if(existing && base?.ancestor){
     checkedLocal();
-    const payload=await portableFile(existing),ancestor=await portableFile(base.ancestor);
+    // Saved revisions are immutable. Avoid reading and encoding the same blob twice.
+    const payload=await portableFile(existing);
+    const ancestor=existing.officeBlob && existing.officeBlob===base.ancestor.officeBlob &&
+      existing.name===base.ancestor.name && existing.type===base.ancestor.type &&
+      existing.officeExtension===base.ancestor.officeExtension ? payload : await portableFile(base.ancestor);
     if(!sharedEqual(ancestor,payload)){
       if(current.role==='viewer')throw Error('Your file access is now view only.');
       try{
@@ -848,7 +879,10 @@ async function openSharedFile(linkId){
     if(current.user && current.user!==user)throw Error('The signed-in account changed. Reopen the shared link.');
     if(!await openSharedWorkingCopy(user,current))return;
     updateSharedActivity(null,linkId);
-  }catch(error){workspaceAlert(error.message);}
+  }catch(error){
+    discardSharedOffice(linkId);
+    workspaceAlert(error.message);
+  }
   finally{if(openingSharedFile===linkId)openingSharedFile=null;}
 }
 

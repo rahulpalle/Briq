@@ -2034,10 +2034,12 @@ function spaceToolbarMenus(bar,search,more,menu,filters,layouts){
   create.trigger.classList.add('space-new');
   create.trigger.append(element('span','New'),outlineIcon('chevronDown'));
   for(const type of ['Chat','Folder','Doc','Slide','Sheet','Chart','Note','Form','Drawing']){
-    create.panel.append(button(type,()=>{
+    const option=button(type,()=>{
       create.panel.hidePopover();
       $('new-menu').querySelector('[data-create-type="'+type+'"]').click();
-    }));
+    });
+    warmOfficeOnIntent(option,{type});
+    create.panel.append(option);
   }
   create.panel.append(button('Import',()=>{create.panel.hidePopover();chooseWorkspaceImport();}));
   const filter=libraryPopup('Filter files','filter');
@@ -2494,7 +2496,7 @@ function openWorkspaceFile(file, isNew = false, options = {}) {
   }
   if (useOffice) {
     try {
-      activeEditor = (window.betaAccount ? mountHostedOffice : mountOfficeFile)(file, isNew, { form, surface, name, actions, submit, download, insertChart, trigger, status, blank: options.blank, csv: options.csv, drawingSource: options.drawingSource });
+      activeEditor = (window.betaAccount ? mountHostedOffice : mountOfficeFile)(file, isNew, { form, surface, name, actions, submit, download, insertChart, trigger, status, blank: options.blank, csv: options.csv, drawingSource: options.drawingSource, sharedSource:options.sharedSource });
     } catch (error) {
       actions.remove();
       path.replaceChildren();
@@ -2933,7 +2935,6 @@ function startWorkspace(){
   if (restoreCalendarLink()) view = 'Calendar';
   if(linkedLibraries.has(location.hash))view=linkedLibraries.get(location.hash);
   buildWorkspaceNav();
-  if (canRunOffice) prepareOfficeEngine();
   workspaceNavigation.initialize();
   openFinancialPlanLink();
   window.addEventListener('hashchange',openFinancialPlanLink);
@@ -2947,6 +2948,9 @@ function startWorkspace(){
     openTransferredOfficeFile();
   }
 }
+// The engine uses public resources only. Overlap startup with the account
+// manifest, while keeping file selection and permission checks behind it.
+if(canRunOffice)prepareOfficeEngine();
 // Resolve the file manifest before restoring routes to a chat or editor.
 const workspaceReady=workspaceStorage.filesReady?.then(startWorkspace);
 if(!workspaceReady)startWorkspace();

@@ -58,6 +58,40 @@ async function officeRuntimeAsset(url,signal,progress,download=fetch) {
   return new Response(stream,{headers:response.headers});
 }
 
+// Concurrent frames can otherwise download the same 16 MB data package
+// again before the browser finishes writing its compressed cache copy.
+// Share only public engine data. Each runtime receives its own mutable bytes.
+let pendingOfficeData;
+async function officeDataBytes(url,signal,progress,download) {
+  const load=async()=>{
+    const response=await officeRuntimeAsset(url,signal,progress,download);
+    if(!response.ok)throw Error('Could not download the Office data package.');
+    return response.arrayBuffer();
+  };
+  if(officePreloadLimit===1 || !canPreloadWorkspace())return load();
+  const current=pendingOfficeData;
+  if(current?.url===url){
+    try{
+      const bytes=await current.bytes;
+      signal.throwIfAborted();
+      progress.cached=true;
+      return bytes.slice(0);
+    }catch{
+      // A speculative owner may have closed while the foreground frame waited.
+      signal.throwIfAborted();
+      return load();
+    }
+  }
+  const entry={url,bytes:load()};
+  pendingOfficeData=entry;
+  const release=()=>{if(pendingOfficeData===entry)pendingOfficeData=undefined;};
+  try{
+    const bytes=await entry.bytes;
+    setTimeout(release,15000);
+    return bytes.slice(0);
+  }catch(error){release();throw error;}
+}
+
 // Reuse compiled code across frames. Document memory, workers and files stay isolated.
 let officeRuntime;
 function officeRuntimeHost() {
@@ -135,7 +169,7 @@ function officeTarget(file,blank=false) {
 }
 
 function sameOfficeTarget(a,b) {
-  return a && b && a.type===b.type && a.blank===b.blank && a.id===b.id && a.key===b.key && a.updated===b.updated;
+  return a && b && a.sharedId===b.sharedId && a.type===b.type && a.blank===b.blank && a.id===b.id && a.key===b.key && a.updated===b.updated;
 }
 
 function canPrepareOfficeFile(file) {
@@ -156,8 +190,13 @@ const officeVisibility=new IntersectionObserver(entries=>{
   }
   scheduleWorkspacePreload();
 });
-function warmOfficeOnIntent(control,file) {
+// A Shared list entry has a link ID, whereas a working copy has a local ID.
+// Keep that distinction out of the persisted file format.
+const sharedOfficeRows=new WeakMap();
+const authorizedOfficeSources=new WeakMap();
+function warmOfficeOnIntent(control,file,sharedId) {
   if (!officeDefaults[file?.type] || window.betaAccount || !canRunOffice) return;
+  if(sharedId)sharedOfficeRows.set(file,sharedId);
   if (file.id) {
     observedOfficeControls.set(control,file);
     officeVisibility.observe(control);
@@ -193,9 +232,6 @@ function rememberLocalOfficeFile(file) {
 // large stored binary just to discover its size while the user scrolls through files.
 const officeSizes=new WeakMap();
 const skippedOfficeFiles=new WeakMap();
-function skipOfficePreload(file) {
-  skippedOfficeFiles.set(file,officeTarget(file,!file.id));
-}
 function smallOfficeRevision(file) {
   if (!file.officeBlob) return true;
   let size=officeSizes.get(file);
@@ -229,13 +265,16 @@ async function prepareVisibleOfficeFiles() {
   const priorities=[];
   let next;
   for (const file of candidates) {
-    if (!file || !canPrepareOfficeFile(file)) continue;
-    const target=officeTarget(file,!file.id);
+    if (!file || file.trash || !officeDefaults[file.type] || file.responseSourceForm || file.sharedDocument)continue;
+    const sharedId=sharedOfficeRows.get(file) || (file.id && hasFileRoles(file) && existingSharedId(file));
+    if(sharedId && file.role==='viewer')continue;
+    if (!sharedId && !canPrepareOfficeFile(file))continue;
+    const target=sharedId ? {type:file.type,sharedId} : officeTarget(file,!file.id);
     if (priorities.some(t=>sameOfficeTarget(t,target)) || sameOfficeTarget(skippedOfficeFiles.get(file),target)
-        || !(await smallOfficeRevision(file))) continue;
+        || (!sharedId && !(await smallOfficeRevision(file)))) continue;
     if (version!==officePlanVersion || activeEditor || !canPreloadWorkspace()) return;
     priorities.push(target);
-    if (!preparedOfficeEngine(target)) next ??=file;
+    if (!preparedOfficeEngine(target)) next ??={file,target};
     if (priorities.length===officePreloadLimit) break;
   }
   if (version!==officePlanVersion || activeEditor || !canPreloadWorkspace()) return;
@@ -247,5 +286,5 @@ async function prepareVisibleOfficeFiles() {
   }
   // Import serially and let a newly visible or explicitly targeted file replace an obsolete candidate.
   if ([...idleOfficeEngines].some(idle=>!idle.snapshot && priorities.some(t=>sameOfficeTarget(t,engineTarget(idle))))) return;
-  prepareLocalOfficeSession(next,priorities);
+  prepareOfficeSession(next.file,next.target,priorities);
 }

@@ -752,7 +752,8 @@ function renderSpaceNavigation(ui) {
   const newFolder=createMenu.item('Folder','folder',()=>createFile('Folder'));
   newFolder.parentElement.classList.add('sidebar-create-menu');
   for(const type of ['Doc','Slide','Sheet','Chart','Note','Form','Drawing']){
-    createMenu.item(types[type][1],types[type][0],()=>createFile(type));
+    const option=createMenu.item(types[type][1],types[type][0],()=>createFile(type));
+    warmOfficeOnIntent(option,{type});
   }
   createMenu.item('Import','import',chooseWorkspaceImport);
   const inboxes=ui.disclosure('All files','folder');

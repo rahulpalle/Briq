@@ -494,12 +494,13 @@ async function boot() {
   const dataUrl=Module.locateFile('soffice.data');
   const dataProgress={bytes:0};
   window.officeLoadProgress={core:runtimeLease?.progress,data:dataProgress};
-  const loadAsset=officeRuntimeOwner().officeRuntimeAsset;
-  const dataDownload=(loadAsset ? loadAsset(dataUrl,startupDownloads.signal,dataProgress,window.fetch.bind(window))
-    : fetch(dataUrl,{signal:startupDownloads.signal})).then(response=>{
-    if (!response.ok) throw Error('Could not download the Office data package.');
-    return response.arrayBuffer();
-  });
+  const dataLoader=officeRuntimeOwner().officeDataBytes;
+  const dataDownload=dataLoader
+    ? dataLoader(dataUrl,startupDownloads.signal,dataProgress,window.fetch.bind(window))
+    : fetch(dataUrl,{signal:startupDownloads.signal}).then(response=>{
+      if(!response.ok)throw Error('Could not download the Office data package.');
+      return response.arrayBuffer();
+    });
   let packageBytes,compiledModule;
   [interfaceFont, interfaceIcons, packageBytes, compiledModule] = await Promise.all([
     readThemeAsset('../vendor/fonts/inter.ttf'),
@@ -650,7 +651,7 @@ window.addEventListener('message', function connect(event) {
         const drawingType = data.extension === 'odg' && ['svg','vsdx','vsd','vdx'].includes(data.drawingType) ? data.drawingType : '';
         const input = drawingType ? 'import.' + drawingType : data.csv ? 'import.csv' : documentName;
         if (data.bytes) FS.writeFile('/tmp/' + input, new Uint8Array(data.bytes));
-        officeThread.postMessage({ kind: 'open', name: documentName, compiledArrays:data.compiledArrays, pivotCharts:data.pivotCharts, extension: data.extension, blank: !data.bytes, csv: data.csv, drawingType, lockStructure:data.lockStructure, palette:editorPalette(), theme:document.documentElement.dataset.theme || data.theme || 'dark' });
+        officeThread.postMessage({ kind: 'open', name: documentName, captureBaseline:data.captureBaseline, compiledArrays:data.compiledArrays, pivotCharts:data.pivotCharts, extension: data.extension, blank: !data.bytes, csv: data.csv, drawingType, lockStructure:data.lockStructure, palette:editorPalette(), theme:document.documentElement.dataset.theme || data.theme || 'dark' });
       }
       if (data.kind === 'save') officeThread.postMessage(data);
       if(data.kind==='query-view' && (pendingClipboardWrite || canvas.getAttribute('aria-label')?.endsWith(' dialog'))){
