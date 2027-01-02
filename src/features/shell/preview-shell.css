@@ -863,7 +863,8 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 .workspace-tab-label{font-size:13px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 :is(.global-tab-bar,.split-pane-nav) .workspace-tab-icon{width:14px;height:14px;flex:none}
 :root .workspace-tab-icon{color:#83b6ff}
-:root .workspace-tab-icon[data-glyph="composeChat"]{color:inherit}
+:root .workspace-tab-icon[data-glyph="composeChat"],
+.space-file-kind>.workspace-tab-icon[data-glyph="callScout"]{color:inherit}
 :is(.preview-rail button[aria-current="page"],.global-tab-bar [data-workspace-selected],.pane-tab-group>button[aria-pressed=true]) > svg > .chat-pencil{fill:currentColor}
 .workspace-tab-icon .tab-selected-glyph{display:none;fill:currentColor;stroke:none}
 :is(.global-tab-bar [data-workspace-selected],.pane-tab-group>button[aria-pressed=true])>.workspace-tab-icon:has(.tab-selected-glyph)>:not(.tab-selected-glyph){display:none}
