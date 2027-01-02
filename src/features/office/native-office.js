@@ -133,10 +133,17 @@ function prepareLocalOfficeSession(file,priorities) {
   const target=officeTarget(file,!file.id);
   if (file.id && !files.some(f=>sameOfficeTarget(officeTarget(f),target) && !f.trash)) return;
   if (preparedOfficeEngine(target)) return;
-  let idle=[...idleOfficeEngines].find(engine=>!engineTarget(engine));
+  let idle=[...idleOfficeEngines].find(engine=>!engine.closing && !engineTarget(engine));
   if (!idle && idleOfficeEngines.size>=officePreloadLimit) {
     const unused=[...idleOfficeEngines].find(engine=>!priorities.some(t=>sameOfficeTarget(t,engineTarget(engine))));
-    if (!unused) return;
+    if (!unused || unused.closing) return;
+    // Recycle a ready editor instead of destroying its workers on library changes.
+    if (unused.snapshot && unused.started) {
+      unused.snapshot=unused.opening=unused.prepared=unused.prepareFile=undefined;
+      unused.closing=true;
+      unused.channel.port1.postMessage({kind:'close'});
+      return;
+    }
     unused.discard();
   }
   idle ??=prepareOfficeEngine(true);
@@ -772,7 +779,63 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
       if(!disposed && original===frame){frame.inert=false;scheduleSave();}
     }
   }
+  let progressTimer,openingDocumentStatus;
+  function openingStatus(openingFrame,openingDocument) {
+    clearInterval(progressTimer);
+    const caption=element('span');
+    const bar=element('progress');
+    bar.setAttribute('aria-label','Editor resources');
+    // Decoded sizes of the pinned runtime and data in office/install.mjs.
+    const coreSize=161669767,dataSize=99520604;
+    bar.max=coreSize+dataSize;
+    const info=element('div','','office-load-status');
+    info.append(caption,bar);
+    const preview=element('div','','office-readonly-preview');
+    preview.inert=true;
+    notice.replaceChildren(preview,info);
+    notice.hidden=false;
+    try {
+      const page=!blank && !csv && !drawingSource && libraryPreviews.openingPreview(file);
+      if (page instanceof Node) preview.append(page);
+    } catch {} // A missing thumbnail must never prevent editing.
+    if (!preview.firstChild) {
+      preview.append(element('strong',file.name));
+      // Some imports have no stored excerpt yet. Use the editor's existing
+      // source read and only formats that need no native conversion.
+      if (file.officeBlob && /^(docx|xlsx|pptx|ods|odt|odp)$/.test(extension)) {
+        sourceBlob().then(async blob=>{
+          if (!preview.isConnected || !blob || blob.size>2*1024*1024) return;
+          const page=await libraryPreviews.packagePage(blob,file,AbortSignal.timeout(3000),true);
+          if (preview.isConnected && page) preview.replaceChildren(page);
+        }).catch(()=>{});
+      }
+    }
+    function update() {
+      const state=openingFrame.contentWindow?.officeLoadProgress;
+      const bytes=state && ((state.core?.cached ? coreSize : state.core?.bytes || 0) +
+        (state.data.cached ? dataSize : state.data.bytes));
+      let label='Starting editor…';
+      if (openingDocument) label='Opening '+file.type.toLowerCase()+'…';
+      else if (state && !state.complete && bytes<bar.max) {
+        bar.value=bytes;
+        label='Loading editor · '+Math.floor(bytes*100/bar.max)+'%';
+      } else bar.removeAttribute('value');
+      const text=(preview.firstChild?.tagName==='STRONG'?'':'Read-only preview · ')+label;
+      if (caption.textContent!==text) caption.textContent=text;
+    }
+    openingDocumentStatus=()=>{
+      clearInterval(progressTimer);
+      openingDocument=true;
+      bar.removeAttribute('value');
+      update();
+    };
+    update();
+    if (!openingDocument) progressTimer=setInterval(update,150);
+  }
   function showNative() {
+    clearInterval(progressTimer);
+    openingDocumentStatus=undefined;
+    notice.replaceChildren();
     drawLabels();
     frame.inert=false;
     delete frame.dataset.opening;
@@ -845,6 +908,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     setBusy();
     display(message);
     if (!ready) {
+      clearInterval(progressTimer);
       startupFailed=true;
       surface.removeAttribute('aria-busy');
       notice.replaceChildren(element('p', message));
@@ -1068,7 +1132,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     if (!warm) frame.src='/office/frame.html';
     // File preparation and native startup are independent, including on a direct or touch open.
     if (!reuseDocument) {
-      if (warm?.started) port.postMessage({kind:'close'});
+      if (warm?.started && !warm.closing) port.postMessage({kind:'close'});
       stagedPayload=prepareCurrentFile(port,prepared);
       stagedPayload.catch(()=>{}); // The active port reports the error when it requests the file.
     } else stagedPayload=undefined;
@@ -1080,7 +1144,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
       showNative();display(isNew ? 'Unsaved' : 'Saved');port.postMessage({kind:'context'});
       return;
     }
-    showOfficeOpening(notice, 'Opening '+file.type.toLowerCase()+'…');
+    openingStatus(frame,reuseDocument);
     surface.setAttribute('aria-busy','true');
     const sourcePort=port;
     if (reuseDocument && warm?.opening) importedStructureLock=cached.structureLock;
@@ -1106,6 +1170,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
           break;
         }
         case 'started': {
+          openingDocumentStatus?.();
           const payload=await stagedPayload;
           if(disposed || sourcePort!==port)return;
           const {message,structureLock}=payload;
@@ -1241,6 +1306,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
       window.removeEventListener('synchronous-theme',refreshSheetPalette);
       document.getElementById('settings-dialog')?.removeEventListener('close',refreshSheetPalette);
       actions.remove();
+      clearInterval(progressTimer);
       disposed = true;insertionWaiter?.(Error('The editor closed before saving.'));
       chartReads.abort(Error('The worksheet closed before the chart data was read.'));
       window.removeEventListener('message',frameListening);
@@ -1254,7 +1320,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
         frame.setAttribute('aria-hidden','true');
         frame.title='Office engine';
         const idle={frame,channel,connected:true,started:true};
-        if (closedClean && !isNew && file.officeBlob) {
+        if (closedClean && !isNew && !csv && !drawingSource && canPrepareOfficeFile(file)) {
           idle.snapshot={...officeTarget(file),revision:savedRevision,structureLock:importedStructureLock};
         } else {
           idle.closing=true;

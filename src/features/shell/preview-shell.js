@@ -3507,7 +3507,7 @@ if(window.parent===window){
         }
       }
       const file=files.find(item=>item.id===record.fileId);
-      const tab=existing || createLauncherTab(true,file?{file,isNew:false,options:{}}:null,record);
+      const tab=existing || createLauncherTab(true,file?{file,isNew:false,options:{spaceSidebar:record.state?.spaceSidebar}}:null,record);
       if(typeof record.callsSection==='string')callsToRestore.set(tab,record.callsSection);
       if(record.savedPageId)tab.dataset.savedPageId=record.savedPageId;
       if(record.alias){tab.dataset.pageAlias=record.alias;tab.dataset.aliasTitle=record.aliasTitle;}

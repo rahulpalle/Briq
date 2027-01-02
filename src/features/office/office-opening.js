@@ -7,6 +7,57 @@ function canPreloadWorkspace() {
     !['slow-2g','2g'].includes(network?.effectiveType);
 }
 
+// Chrome can skip large entries in its HTTP cache. Keep only the two public,
+// versioned runtime assets in Cache Storage. Never cache document requests.
+async function storeOfficeAsset(cache,key,response,wasm) {
+  // Fetch has already decompressed ~261 MB. Compress the storage copy only.
+  if (typeof CompressionStream==='function' && typeof DecompressionStream==='function') {
+    const packed=await new Response(response.body.pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+    response=new Response(packed,{
+      headers:{'Content-Type':response.headers.get('Content-Type'),'X-Briq-Compression':'gzip'}
+    });
+  }
+  await cache.put(key,response);
+  // Keep both palettes and one data package across updates.
+  const entries=(await cache.keys()).filter(request=>new URL(request.url).pathname.endsWith(wasm?'.wasm':'.data'));
+  for (const entry of entries.slice(0,wasm?-2:-1)) await cache.delete(entry);
+}
+
+async function officeRuntimeAsset(url,signal,progress,download=fetch) {
+  const path=new URL(url,location.href);
+  const wasm=path.pathname.endsWith('.wasm');
+  const key=new URL(path);
+  if (path.pathname==='/office/runtime/soffice.data') key.search='?v=9d3c1cf3c904ce57';
+  let cache;
+  try {
+    if (path.origin===location.origin && /^\/office\/runtime\/soffice(?:\.[a-f0-9]{16}\.(?:wasm|data)|\.(?:light|dark)\.wasm\?v=[a-f0-9]+|\.data\?v=[a-f0-9]+)$/.test(key.pathname+key.search)) {
+      cache=await caches.open('briq-office-runtime-v1');
+      const hit=await cache.match(key);
+      if (hit) {
+        progress.cached=true;
+        if (hit.headers.get('X-Briq-Compression')==='gzip') {
+          return new Response(hit.body.pipeThrough(new DecompressionStream('gzip')),{headers:hit.headers});
+        }
+        return hit;
+      }
+    }
+  } catch {progress.cached=false;} // Private browsing and storage restrictions must not prevent opening.
+  signal.throwIfAborted();
+  const response=await download(url,{signal});
+  if (!response.ok || !response.body || response.redirected) return response;
+  if (cache && response.status===200 && response.headers.get('content-type')?.startsWith(wasm?'application/wasm':'application/octet-stream')) {
+    void storeOfficeAsset(cache,key,response.clone(),wasm).catch(e=>console.debug('Office cache unavailable',e.message));
+  }
+  // Fetch exposes decoded bytes, whereas Content-Length describes Brotli bytes.
+  const stream=response.body.pipeThrough(new TransformStream({
+    transform(chunk,controller) {
+      progress.bytes+=chunk.byteLength;
+      controller.enqueue(chunk);
+    }
+  }));
+  return new Response(stream,{headers:response.headers});
+}
+
 // Reuse compiled code across frames. Document memory, workers and files stay isolated.
 let officeRuntime;
 function officeRuntimeHost() {
@@ -20,8 +71,8 @@ function acquireOfficeRuntime(url) {
   if (host !== window) return host.acquireOfficeRuntime(url);
   if (officeRuntime?.url!==url) {
     const controller=new AbortController();
-    const entry={url,controller,users:0};
-    entry.module=fetch(url,{signal:controller.signal}).then(response=>{
+    const entry={url,controller,users:0,progress:{bytes:0}};
+    entry.module=officeRuntimeAsset(url,controller.signal,entry.progress).then(response=>{
       if (!response.ok) throw Error('Could not download the Office runtime.');
       return WebAssembly.compileStreaming && response.headers.get('content-type')?.split(';')[0]==='application/wasm'
         ? WebAssembly.compileStreaming(response) : response.arrayBuffer().then(bytes=>WebAssembly.compile(bytes));
@@ -34,7 +85,7 @@ function acquireOfficeRuntime(url) {
   const entry=officeRuntime;
   entry.users++;
   let released=false;
-  return {module:entry.module,release(){
+  return {module:entry.module,progress:entry.progress,release(){
     if (released) return;
     released=true;
     if (--entry.users===0 && !entry.compiled) {

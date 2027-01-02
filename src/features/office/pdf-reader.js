@@ -168,7 +168,8 @@ function openPdfReader(file,surface,form){
       board.replaceChildren(canvas,marks,textLayer);
       renderJob=pageObject.render({canvasContext:canvas.getContext('2d'),viewport,transform:[dpr,0,0,dpr,0,0]});
       textJob=new engine.TextLayer({textContentSource:pageObject.streamTextContent(),container:textLayer,viewport});
-      await Promise.all([renderJob.promise,textJob.render()]);
+      const paint=renderJob.promise.then(()=>{if(seq===version && !disposed)notice.hidden=true;});
+      await Promise.all([paint,textJob.render()]);
       if(seq!==version || disposed)return;notice.hidden=true;ready=true;paintMarks();paintSearch();state();
     }catch(error){if(seq===version && !disposed){notice.hidden=false;notice.textContent='Could not display this page. '+error.message;}}
   }
@@ -176,7 +177,10 @@ function openPdfReader(file,surface,form){
   document.addEventListener('selectionchange',captureSelection);state();drawNotes();showOfficeOpening(notice,'Opening PDF…');
   (async()=>{
     try{
-      engine=await pdfEngine();const bytes=await (await savedOfficeBlob(file)).arrayBuffer();if(disposed)return;
+      const [reader,bytes]=await Promise.all([pdfEngine(),savedOfficeBlob(file).then(blob=>blob.arrayBuffer())]);
+      if(disposed)return;
+      engine=reader;
+      notice.textContent='Preparing PDF…';
       const root=new URL('/vendor/pdf/',location.origin).href;
       loader=engine.getDocument({data:bytes,cMapUrl:root+'cmaps/',cMapPacked:true,standardFontDataUrl:root+'standard_fonts/',wasmUrl:root+'wasm/',iccUrl:root+'iccs/',isEvalSupported:false});
       loader.onPassword=async(update,reason)=>{const value=await workspaceDialog(reason===2?'Incorrect PDF password. Try again.':'PDF password',{value:'',inputType:'password',cancel:true});if(!disposed){if(value!==null)update(value);else {notice.textContent='This PDF is locked.';await loader.destroy();}}};
