@@ -359,7 +359,7 @@ async function main(){
     await send('Stop before answering');
     await page.waitForFunction(()=>!!assistantRequests.get(assistantThreadId)?.steer);
     assert.ok(await sendMail.isDisabled());
-    await page.locator('#assistant-stop').click();
+    await send('Stop');
     await idle();
     assert.ok(await sendMail.isEnabled());
     await send(question);
@@ -432,7 +432,7 @@ async function main(){
     await rows.waitFor();
     const staleSteer=await rows.locator('.scout-steer').elementHandle();
     await shot('follow-up',page.locator('.assistant-compose-area'));
-    await page.locator('#assistant-stop').click();
+    await send('Stop');
     await idle();
     assert.ok(await rows.getByRole('button',{name:'Run now',exact:true}).isVisible());
     await staleSteer.evaluate(button=>button.click());

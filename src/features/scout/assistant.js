@@ -864,7 +864,7 @@ function syncAssistantConversation() {
             return job?scoutBackgroundLabel(job):'';
           });
           entry.append(progress);
-        }else if(message.activity && !message.retryable && !message.checkpoint){
+        }else if(message.activity && !message.worklog && !message.retryable && !message.checkpoint){
           entry.append(scoutTimeline.view({
             ms:message.activity.ms,completedSteps:message.activity.steps,stepDetails:message.activity.stepDetails,sources:citations
           }));
@@ -1001,8 +1001,14 @@ function updateAssistantSend(){
   const stopping=!!request && !ready;
   $('assistant-send').hidden=stopping;
   $('assistant-send').disabled=!ready;
-  $('assistant-stop').hidden=!stopping;
-  $('assistant-stop').disabled=!!request?.committing;
+  const control=$('assistant-stop');
+  control.hidden=!stopping;
+  control.disabled=!!(request?.committing || request?.run?.review || request?.signal.aborted);
+  const mode=request?.review?'cancel':request?.pauseGate?'resume':'pause';
+  if(control.dataset.mode!==mode){
+    control.dataset.mode=mode;
+    control.title=control.ariaLabel=mode==='cancel'?'Cancel review':mode==='pause'?'Pause response':'Resume response';
+  }
   // Only one turn can commit or write a receipt at a time in this chat.
   const busy=!!(request && !request.review) || assistantSubmitting.has(assistantThreadId);
   for(const held of assistantHeldReviews.values()){
@@ -1073,7 +1079,7 @@ async function scoutStreamResult(response,request,signal){
   let pending='',answer='',frame;
   const paint=()=>{
     frame=null;
-    if(signal.aborted || assistantReadingMode()!==request.scopeMode)return;
+    if(signal.aborted || request.pauseGate || assistantReadingMode()!==request.scopeMode)return;
     const voice=request.submission?.voice;
     if(voice?.live && request.optionalViews && /\x60{3}scout-views\b/i.test(answer))return;
     if(voice?.live?.visual){
@@ -1101,10 +1107,14 @@ async function scoutStreamResult(response,request,signal){
         const event=JSON.parse(line);
         if(event.status){
           if(event.status===502&&event.value?.rejectedTool)return event.value;
-          if(event.status!==200)throw Error(event.value?.error || 'The reply could not be completed.');
+          if(event.status!==200){
+            const error=Error(event.value?.error || 'The reply could not be completed.');
+            if(!event.value?.verificationFailed && !event.value?.incomplete)error.status=event.status;
+            throw error;
+          }
           return event.value;
         }
-        if(event.activity && !request.run && assistantReadingMode()===request.scopeMode){
+        if(event.activity && assistantReadingMode()===request.scopeMode){
           const {kind,query,links}=event.activity;
           if(kind==='check'||kind==='checked')scoutCheckProgress(request,event.activity);
           if(kind==='search')setAssistantProgress(request,'Searching the web',{query});
@@ -1158,14 +1168,15 @@ function renderAssistantProgress(history,request) {
     }
     return;
   }
-  const text=!running && (request?.preview || request?.progress);
+  const paused=!!request?.pauseGate;
+  const text=!running && (paused || request?.preview || request?.progress || request?.run);
   const keep=!running && !request?.run && request?.timeline?.steps.some(step=>step.queries || step.status);
   if(!text&&!keep){
     line?.remove();
     return;
   }
   const follow=history.scrollHeight-history.scrollTop-history.clientHeight<40;
-  if(request.preview){
+  if(request.preview&&!paused){
     if(!line?.classList.contains('scout-live-answer')){
       line?.remove();
       line=element('div','','assistant-progress scout-live-answer');
@@ -1181,13 +1192,13 @@ function renderAssistantProgress(history,request) {
       line=element('div','','scout-worklog scout-chat-work');
       history.append(line);
     }
-    scoutTimeline.render(line,request.timeline);
+    scoutTimeline.render(line,paused?{...request.timeline,paused:request.run?.failed?'Interrupted · Resume to retry':'Paused'}:request.timeline);
   }
   if(follow)history.scrollTop=history.scrollHeight;
 }
 
 function setAssistantProgress(request,text,options){
-  if(!request.run && text)scoutTimeline.start(request,text,options);
+  if(text)scoutTimeline.start(request,text,options);
   request.progress=text;
   if(assistantRequests.get(assistantThreadId)===request)renderAssistantProgress($('assistant-thread'),request);
 }
@@ -1335,6 +1346,7 @@ async function scoutLocalTurn(request,prompt){
   request.localQuestion=true;
   setAssistantProgress(request,'Thinking locally');
   for(;;){
+    await scoutRuns.checkpoint(request);
     for(const entry of request.directions){
       request.signal.throwIfAborted();
       request.directions.delete(entry);
@@ -1354,6 +1366,7 @@ async function scoutLocalTurn(request,prompt){
     try{
       const reply=await scoutReasonLocally(prompt,AbortSignal.any([request.signal,inference.signal]),scoutLocalHistory(request),request);
       await scoutWaitForVoice(request);
+      await scoutRuns.checkpoint(request);
       request.signal.throwIfAborted();
       if(!inference.signal.aborted){
         request.awaitingReply=false;
@@ -1368,7 +1381,7 @@ async function scoutLocalTurn(request,prompt){
 }
 
 function scoutCheckProgress(request,{kind,label,failed}){
-  if(request.run||request.signal?.aborted||typeof label!=='string')return;
+  if(request.signal?.aborted||typeof label!=='string')return;
   if(kind==='check'){
     if(request.timeline?.steps.at(-1)?.queries)scoutTimeline.finish(request,'Searched the web');
     setAssistantProgress(request,label);
@@ -2236,7 +2249,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     const activity=(digest?'Summarizing email batches':briefing?'Preparing your inbox briefing':webQuery?'Searching the web':clockZones?'Checking the time':'') ||
       (!steps.length && assistantSourceActivity(usedSources)) ||
       (selection ? 'Reviewing the selection' : '');
-    setAssistantProgress(request,activity || plan?.remaining[0],{query:webQuery});
+    setAssistantProgress(request,activity || (request.run?'Thinking':''),{query:webQuery});
     const customAgent=!webQuery && !selection && !artifactType && request.thread?.id?chatAgent(request.thread.id):null;
     const pages=!webQuery && !selection && !digest && !briefing?
       [...(request.webCitations || []),...(assistantConversation(request.thread.id)?.content || []).slice(-20)
@@ -2244,7 +2257,9 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         .map(cite=>cite?.url).filter(url=>typeof url==='string' && url.length<1000).slice(0,20):[];
     const readWeb=!request.attachmentOnly && (customAgent || (!webQuery && !selection && !digest && !briefing &&
       (dataConnections.length || pages.length || history.some(m=>m.role==='user' && /https?:\/\/|\bwww\.|(?<![@.\w-])(?:[\w-]+\.)+[a-z]{2,24}(?:\/|\b)/i.test(m.content)))));
-    const timeout=setTimeout(()=>request.abort(new DOMException('The model request timed out.','TimeoutError')),webQuery ? 55000 : reasoningEffort || readWeb ? 95000 : 45000);
+    // Each attempt has its own deadline. A slow provider must not abort
+    // the conversation or consume the next attempt's entire time budget.
+    const budget=reasoningEffort || readWeb ? 95000 : 45000;
     const thinking=activity || plan?.remaining.length ? null : setTimeout(()=>setAssistantProgress(request,'Thinking'),220);
     try {
       const payload=digest || briefing?{
@@ -2293,7 +2308,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         if(payload.voiceCall)payload.captionPreview=true;
       }
       payload.runMetrics=true;
-      payload.liveActivity=!request.run;
+      payload.liveActivity=true;
       let body=JSON.stringify(payload);
       let bytes=new Blob([body]).size;
       const originalCount=payload.messages.length;
@@ -2303,18 +2318,41 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       if(bytes>512000)throw Error('The current request and its sources are too large. Split the request or remove an attachment.');
       // Retry only the model inference, never a tool, file write, or whole turn.
       if(payload.messages.length!==originalCount)body=JSON.stringify(payload);
-      let response;
+      let response,result;
       for(let attempt=0;attempt<2;attempt++){
+        if(request.pauseGate)await scoutRuns.checkpoint(request);
+        signal.throwIfAborted();
         scoutCheckReading(request);
         if(attempt)request.agentRetries=(request.agentRetries || 0)+1;
+        response=undefined;
+        const deadline=new AbortController();
+        const timeout=setTimeout(()=>deadline.abort(new DOMException('The model request timed out.','TimeoutError')),
+          webQuery?(attempt?50000:100000):budget);
+        const attemptSignal=AbortSignal.any([signal,deadline.signal]);
         try{
-          response=await fetch(scoutEndpoint(),{method:'POST',headers:{'Content-Type':'application/json'},body,signal});
-          if(attempt || ![408,502,503,504].includes(response.status))break;
+          response=await fetch(scoutEndpoint(),{method:'POST',headers:{'Content-Type':'application/json'},
+            body:webQuery&&attempt?JSON.stringify({...payload,webRecovery:true}):body,signal:attemptSignal});
+          if(response.status===401)throw Error('Sign in to Briq again to continue this chat.');
+          if(response.headers.get('content-type')?.includes('application/x-ndjson')){
+            result=await scoutStreamResult(response,request,attemptSignal);
+            break;
+          }
+          if(attempt || ![408,502,503,504].includes(response.status)){
+            result=await response.json().catch(()=>{
+              attemptSignal.throwIfAborted();
+              throw Error('Scout couldn’t read the server response. Please retry.');
+            });
+            break;
+          }
           if(response.status===502){
             const problem=await response.clone().json().catch(()=>null);
             // The server has already checked and tried to correct the answer.
             // Replaying the same request can repeat both inference passes.
-            if(problem?.rejectedTool || problem?.incomplete || problem?.verificationFailed)break;
+            if(problem?.rejectedTool || problem?.incomplete || problem?.verificationFailed){
+              await response.body?.cancel();
+              result=problem;
+              break;
+            }
           }
           const busy=response.status===503 && (await response.clone().json().catch(()=>null))?.modelBusy;
           if(busy && rounds===1 && !steps.length && !webQuery && request.fallbackModel &&
@@ -2327,20 +2365,22 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
           await response.body?.cancel();
         }catch(error){
           signal.throwIfAborted();
-          if(attempt || !(error instanceof TypeError))throw error;
+          if(deadline.signal.aborted)error=Object.assign(Error('The model request timed out.'),{status:504});
+          // A streaming error can arrive after headers with status 200.
+          // Repeat only a read-only web lookup, never a tool or a write.
+          const disconnected=error instanceof TypeError && (!response || webQuery);
+          const retrySearch=webQuery && [408,502,503,504].includes(error.status);
+          if(attempt || !(disconnected || retrySearch))throw error;
+        }finally{
+          clearTimeout(timeout);
         }
-        setAssistantProgress(request,'Reconnecting');
+        setAssistantProgress(request,webQuery?'Checking sources':'Reconnecting');
         await new Promise(resolve=>setTimeout(resolve,450));
         signal.throwIfAborted();
       }
-      if(response.status===401)throw Error('Sign in to Briq again to continue this chat.');
-      const result=response.headers.get('content-type')?.includes('application/x-ndjson')?
-        await scoutStreamResult(response,request,signal):await response.json().catch(()=>{
-        request.signal.throwIfAborted();
-        throw Error('Scout couldn’t read the server response. Please retry.');
-      });
+      signal.throwIfAborted();
       scoutCheckReading(request);
-      if(response.ok && !webQuery && activity && !request.run){
+      if(response.ok && !webQuery && activity){
         scoutTimeline.finish(request,activity.replace(/^Reading /,'Read ').replace(/^Using /,'Used ')
           .replace(/^Checking /,'Checked ').replace(/^Reviewing /,'Reviewed ').replace(/^Summarizing /,'Summarized ')
           .replace(/^Preparing /,'Prepared '));
@@ -2368,7 +2408,6 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       return result;
     }finally{
       clearTimeout(thinking);
-      clearTimeout(timeout);
       setAssistantProgress(request,'');
     }
   }
@@ -2431,7 +2470,6 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       // the reviewed plan and its verified progress to apply that change.
       plan=request.run?.plan;
       if(request.run){
-        request.run.steering=false;
         request.run.evidence=false;
       }
       if(entry.prompt){
@@ -3407,6 +3445,15 @@ function submitScoutPrompt(){
   }
   // Use the same complete-command decision as calls. A single “no”
   // outside a review can be an answer to a question, not a cancellation.
+  if(active && !active.review && !active.run?.review && !attached &&
+     (/^(?:please )?pause(?: (?:the )?(?:response|task|run))?[.!]?$/i.test(text) ||
+      active.pauseGate && /^(?:please )?(?:resume|continue|play)(?: (?:the )?(?:response|task|run))?[.!]?$/i.test(text))){
+    if(active.committing)return;
+    input.value='';
+    scoutRuns.pause(active,/\bpause\b/i.test(text));
+    updateAssistantSend();
+    return;
+  }
   if(request && !request.review && !request.run?.review && !attached &&
      ['cancel','hold'].includes(control) && !/^(?:please )?no(?: please)?[.!]*$/i.test(text)){
     if(request.committing){
@@ -3416,17 +3463,6 @@ function submitScoutPrompt(){
     input.value='';
     request.abort();
     updateAssistantSend();
-    return;
-  }
-  if(request?.run?.steering && !request.review && !request.committing){
-    if(assistantUploadQueues.has(assistantAttachments)){
-      $('assistant-status').textContent='Wait for the upload to finish before steering.';
-      return;
-    }
-    queueScoutTurn(text);
-    steerScoutTurn(assistantThreadId,assistantQueues.get(assistantThreadId).at(-1));
-    request.run.steering=false;
-    renderAssistantProgress($('assistant-thread'),request);
     return;
   }
   // Only a fresh composer submission can approve a live draft. Queued text never authorizes a send.
@@ -3573,7 +3609,7 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     if(/^(what(?:'s|’s| is) (?:in (?:the |my )?queue|queued)|read (?:the |my )?queue)$/.test(question))
       return queue.length?queue.map(({prompt},i)=>(i+1)+'. '+prompt).join('\n'):'There’s nothing queued.';
     if((work || decision) && /^(what are you (?:doing|working on)|what(?:'s|’s| is) (?:the )?(?:status|progress))$/.test(question))
-      return decision?decision.detail:work.run?.paused?'The run is paused.':work.progress || 'I’m working on your request.';
+      return decision?decision.detail:work.pauseGate?'The run is paused.':work.progress || 'I’m working on your request.';
     if(decision && /^(?:repeat (?:that|it)|what(?:'s|’s| is) (?:the )?subject(?: line)?|read (?:me )?(?:it|that|the (?:message|email|draft|plan))(?:(?: back)?(?: again)?)|what am i approving|who (?:is|are) (?:it|you) (?:going|sending it) to)$/.test(question))return decision.detail;
     const queued=/^(remove|cancel|skip|steer with) (?:the )?(first|last|next) queued (?:task|question|message|prompt)$/.exec(command);
     if(queued){
@@ -3585,7 +3621,7 @@ function createScoutVoiceSession(signal,onReply,onPreview){
       return steer?'Applying your direction…':'Removed from the queue.';
     }
     const cancel=intent==='cancel' && (decision || command!=='no') || command==='stop working' ||
-      intent==='hold' && !!work && !work.run;
+      intent==='hold' && !!work && !work.run && !/^pause(?: (?:the )?(?:response|task|run))?$/.test(command);
     const approval=scoutApprovalIntent(text,decision?.action);
     if(decision){
       if(cancel || command==='no')return decide(atStart?.decision,false);
@@ -3614,10 +3650,9 @@ function createScoutVoiceSession(signal,onReply,onPreview){
       if(!work?.committing)stop();
       return work?.committing?'Finishing the current change.':intent==='hold'?'I stopped the current request. Say “continue” when you’re ready.':'';
     }
-    if(work?.run && !held && mine(work) && work===atStart?.work && (intent==='hold' || /^(pause|resume|retry)( the)?( run| task| step)?$/.test(command))){
-      const name=intent==='hold' || command.startsWith('pause')?'Pause':work.run.failed?'Retry step':'Resume';
-      const control=[...work.run.card.querySelectorAll('.scout-review-actions button')].find(el=>el.textContent===name);
-      if(control && !control.disabled)control.click();
+    if(work?.submission && !held && !decision && mine(work) && work===atStart?.work &&
+       (intent==='hold' || /^(pause|resume|retry)( the)?( run| task| step| response)?$/.test(command))){
+      scoutRuns.pause(work,intent==='hold' || command.startsWith('pause'));
       return '';
     }
     if(/^(?:resume|continue|restart) (?:the |my )?queue$/.test(command)){
@@ -3634,7 +3669,7 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     const sameWork=work && (work.submission || work)===atStart?.submission;
     const refinement=/^(?:(?:a (?:little|bit) )?(?:shorter|longer|simpler|clearer|briefer|more concise|more detail|less detail|more formal|less formal)|(?:as |in )?(?:a table|bullet points|bullets|one sentence)|in (?:english|spanish|french|german|hindi|tamil|urdu|japanese|chinese|italian|portuguese))$/i;
     const direction=sameWork && !held && !later && !work.committing &&
-      (work.run?.steering || steer.test(command) || refinement.test(command));
+      (steer.test(command) || refinement.test(command));
     // A brief unaddressed microphone fragment during work is ambiguous.
     // Clarify before it can park a review or become a new task. Deliberate
     // directions, queue commands, questions and typed input bypass this check.
@@ -3661,7 +3696,6 @@ function createScoutVoiceSession(signal,onReply,onPreview){
       queueScoutTurn(entry.prompt,entry);
       if(direction){
         steerScoutTurn(id,entry);
-        if(work.run)work.run.steering=false;
         if(work.directions.has(entry))return 'Updating the current request…';
       }
       return 'Queued';
@@ -4017,6 +4051,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       $('assistant-status').textContent='';
     }else if(!queued && assistantDrafts.get(id)?.prompt.trim()===submittedPrompt)assistantDrafts.get(id).prompt='';
     request.signal.throwIfAborted();
+    if(request.pauseGate)await scoutRuns.checkpoint(request);
     if(inputError)throw Error(inputError);
     if(!guided && !useSelection && !attached.length && !resume && scoutAsksAboutSend(fullPrompt)){
       if(!writeAssistantMessage(assistantConversation(id),'assistant',scoutSendStatus(priorMessages),{finalAnswer:true}))
@@ -4055,6 +4090,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       setAssistantProgress(request,media.video?'Rendering video':'Drawing image');
       const output=media.provider?await scoutMedia.renderProvider(media,request):await scoutMedia.generate(media,model,request.signal);
       request.signal.throwIfAborted();
+      if(request.pauseGate)await scoutRuns.checkpoint(request);
       const latest=assistantConversation(id);
       if(!latest)return;
       const caption=media.provider?(media.video?'Here’s your video.':'Here’s your image.'):
@@ -4088,6 +4124,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     // calendar shortcuts because it happens to contain one of those verbs.
     if(!resume && !guided && scoutBackgroundAssignment(prompt)){
       const receipt=await scoutWorkCommand(prompt,request,scope,attached);
+      if(request.pauseGate)await scoutRuns.checkpoint(request);
       if(!writeAssistantMessage(assistantConversation(id),'assistant',receipt))
         throw Error('The job was submitted but I couldn’t save its receipt.');
       return;
@@ -4103,6 +4140,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
         (!attached.length && (await scoutAccountAnswer(prompt,scope,request) ||
           (model==='local' && await scoutLocalInbox(prompt,history,scope,request))));
       if(answer){
+        if(request.pauseGate)await scoutRuns.checkpoint(request);
         if(!writeAssistantMessage(assistantConversation(id),'assistant',answer,{finalAnswer:true,referenceQuery:request.referenceQuery,referenceClarification:request.referenceClarification}))throw Error('Could not save the reply.');
         return;
       }
@@ -4553,6 +4591,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
     if(attachmentOnly && !sources.some(source=>source.image || source.text?.trim()))
       throw Error('I couldn’t read any content. Attach a clearer copy or type your question.');
     request.signal.throwIfAborted();
+    if(request.pauseGate)await scoutRuns.checkpoint(request);
     let reply, draft, artifact, actions=localActions;
     const localDisplay=submission.voice?.live?.visual && standalone && inlineKind==='answer';
     const canvas=localDisplay && scoutCanvas.local(prompt);
@@ -4608,6 +4647,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       }
     }
     request.signal.throwIfAborted();
+    if(request.pauseGate)await scoutRuns.checkpoint(request);
     if(!assistantConversation(id))return;
     if((actions || artifactType) && !assistantActionsEnabled())throw Error('Workspace actions are turned off in Settings.');
     if(actions){
@@ -4678,6 +4718,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
       }
       request.awaitingReply=false;
     }
+    if(request.pauseGate)await scoutRuns.checkpoint(request);
     const latest = assistantConversation(id);
     const live=submission.voice?.live;
     if(live?.visual && request.inlineKind==='answer' && !artifact && !actions && typeof reply==='string'){
@@ -5045,8 +5086,12 @@ function initializeAssistant() {
   initializeScoutApprovals();
   $('assistant-mic').append(outlineIcon('microphone'));
   $('assistant-send').append(outlineIcon('send'));
-  $('assistant-stop').append(outlineIcon('stop'));
-  $('assistant-stop').onclick=()=>{const r=assistantRequests.get(assistantThreadId);if(r && !r.committing)r.abort();};
+  $('assistant-stop').onclick=()=>{
+    const r=assistantRequests.get(assistantThreadId);
+    if(!r || r.committing)return;
+    if(r.review)r.abort();
+    else scoutRuns.pause(r,!r.pauseGate);
+  };
   $('assistant').onclick = () => toggleAssistant($('assistant-panel').inert);
   $('assistant-mic').onclick = startAssistantDictation;
   document.addEventListener('click',event=>{

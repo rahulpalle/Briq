@@ -353,7 +353,8 @@ async function main(){
         await field.fill(prompt);
         await field.press('Enter');
         await summary.getByText('Searching the web',{exact:true}).waitFor();
-        await page.getByRole('button',{name:'Stop response'}).click();
+        await page.locator('#assistant-prompt').fill('Stop');
+        await page.locator('#assistant-prompt').press('Enter');
         await page.waitForFunction(()=>!assistantRequests.size);
         assert.equal(await page.locator('#assistant-thread .st-live').count(),0);
         assert.equal(await page.locator('#assistant-thread .st-check').count(),0);

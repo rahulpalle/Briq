@@ -768,8 +768,9 @@ html.pref-content #assistant-thread .assistant-assistant>.scout-rich-reply {font
 .assistant-composer-actions>details{position:static;min-width:0;margin:0}
 .assistant-composer-actions .icon-button,.assistant-header .icon-button{width:30px;height:30px;background:transparent}
 .assistant-composer-actions .icon-button:hover,.assistant-header .icon-button:hover{background:var(--selected)}
-#assistant-stop svg{display:none}
-#assistant-stop::before{content:"";width:9px;height:9px;border-radius:1.5px;background:currentColor}
+#assistant-stop::before{content:"";display:block;width:4px;height:12px;border-inline:3px solid currentColor;box-sizing:content-box}
+#assistant-stop[data-mode=resume]::before{width:12px;height:14px;margin-left:2px;border:0;background:currentColor;clip-path:polygon(9% 3%,98% 50%,9% 97%)}
+#assistant-stop[data-mode=cancel]::before{width:9px;height:9px;border:0;border-radius:1.5px;background:currentColor}
 #assistant-send,#assistant-stop{border-radius:50%;background:var(--accent);color:var(--accent-ink)}
 #assistant-send:hover,#assistant-stop:hover{background:var(--accent-hover)}
 #assistant-status{color:var(--muted);font-size:12px;margin:0;padding:6px 12px;overflow-wrap:anywhere}

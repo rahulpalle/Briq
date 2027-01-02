@@ -194,7 +194,8 @@ async function main(){
     const running=ask(prompt);
     const timer=setTimeout(()=>waiting.reject(Error('Independent mailbox lists did not overlap')),10000);
     try{await waiting.promise;}finally{clearTimeout(timer);}
-    await p.getByRole('button',{name:'Stop response'}).click();
+    await p.locator('#assistant-prompt').fill('Stop');
+    await p.locator('#assistant-prompt').press('Enter');
     await running;
     resume.resolve();
     assert.deepEqual(inFlight.sort(),['a','b']);

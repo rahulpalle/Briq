@@ -555,6 +555,7 @@ async function scoutWaitForVoice(request){
 }
 async function scoutApprove(request,detail,action,{allowAuto=false,label='Review Scout request',summary,draft,fields}={}){
   await scoutWaitForVoice(request);
+  if(request.pauseGate)await scoutRuns.checkpoint(request);
   request.signal.throwIfAborted();
   // Only explicitly eligible steps may be delegated. Turning it off revokes pending steps too.
   if(allowAuto && request.autoApprove && scoutAutoApproval())return draft?.validate(draft.values);

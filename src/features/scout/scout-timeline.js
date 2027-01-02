@@ -46,7 +46,7 @@ const scoutTimeline=(()=>{
     return [...rows.values()];
   }
   function start(request,label,{query,detail,source}={}){
-    if(!label||request.run)return;
+    if(!label||request.run?.review)return;
     const work=trace(request);
     label=short(label);
     const prior=work.steps.at(-1);
@@ -71,8 +71,7 @@ const scoutTimeline=(()=>{
     if(query&&!queries.includes(query)&&queries.length<12)queries.push(query);
   }
   function finish(request,result,failed=false){
-    // A plan owns its own activity. Only attach public tool labels to the
-    // step in progress. A label alone never advances the plan.
+    // Preserve evidence for the receipt while using the same live timeline.
     if(request.run){
       const run=request.run;
       const label=short(result);
@@ -80,7 +79,6 @@ const scoutTimeline=(()=>{
       const details=(run.stepDetails??=[])[run.done.length]??=[];
       const value=failed?label+' · Unsuccessful':label;
       if(details.length<12&&!details.includes(value))details.push(value);
-      return;
     }
     const step=request.timeline?.steps.at(-1);
     if(!step||step.status)return;
@@ -88,12 +86,11 @@ const scoutTimeline=(()=>{
     if(result)step.label=short(result);
   }
   function cite(request,items){
-    if(request.run||!items?.length)return;
+    if(!items?.length)return;
     const work=trace(request);
     work.sources=sources([...work.sources,...items]);
   }
   function snapshot(request,items){
-    if(request.run)return;
     cite(request,items);
     const work=request.timeline;
     if(!work)return;
@@ -368,12 +365,12 @@ const scoutTimeline=(()=>{
     const steps=(Array.isArray(work.steps)?work.steps:[]).filter(step=>short(step?.label)).slice(-24);
     const links=sources(work.sources);
     const completed=Array.isArray(work.completedSteps)?work.completedSteps.filter(step=>typeof step==='string'&&step.trim()):[];
-    const key=JSON.stringify([work.started,work.ms,steps,links,work.failed,completed,work.stepDetails]);
+    const key=JSON.stringify([work.started,work.ms,steps,links,work.failed,work.paused,completed,work.stepDetails]);
     if(host.scoutKey===key&&host.firstChild)return;
     host.scoutKey=key;
     const old=host.querySelector(':scope > .st-track');
     const current=steps.at(-1);
-    const active=live&&current&&!current.status;
+    const active=live&&!work.paused&&current&&!current.status;
     const details=old||node('details','st-track');
     const same=live&&details.scoutStart===work.started;
     if(!same)details.open=false;
@@ -381,21 +378,21 @@ const scoutTimeline=(()=>{
     const focused=previous?.contains(document.activeElement)?document.activeElement:null;
     const scroll=previous?.lastElementChild?.scrollTop||0;
     details.scoutStart=work.started;
-    details.classList.toggle('st-live',live);
+    details.classList.toggle('st-live',live&&!work.paused);
     const summary=details.querySelector('summary')||node('summary');
     summary.dataset.interactive='';
     const main=node('span','st-heading');
     const sourcesOnly=!live && !Number.isFinite(work.ms) && !steps.length && !completed.length && links.length>0;
-    const name=live?(active&&!transient.test(current.label)?current.label:'Thinking'):
-      sourcesOnly?'Sources':'Worked for '+elapsed(Number(work.ms)||0);
+    const name=work.paused||(live?(active&&!transient.test(current.label)?current.label:'Thinking'):
+      sourcesOnly?'Sources':'Worked for '+elapsed(Number(work.ms)||0));
     const label=node('span','st-label',name);
     if(live){
       label.setAttribute('role','status');
       label.setAttribute('aria-atomic','true');
-      if(host.classList.contains('scout-chat-work'))label.classList.add('assistant-progress');
+      if(!work.paused&&host.classList.contains('scout-chat-work'))label.classList.add('assistant-progress');
     }
     main.append(label);
-    if(live&&steps.some(step=>!transient.test(step.label))){
+    if(live&&!work.paused&&steps.some(step=>!transient.test(step.label))){
       const clock=node('span','st-clock',elapsed(Date.now()-work.started));
       clock.setAttribute('aria-hidden','true');
       clocks.set(clock,work.started);

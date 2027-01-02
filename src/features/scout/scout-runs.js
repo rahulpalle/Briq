@@ -4,7 +4,10 @@
 const scoutRuns=(()=>{
   function refresh(request){
     agentTools.runsChanged();
-    if(assistantRequests.get(assistantThreadId)===request)renderAssistantProgress($('assistant-thread'),request);
+    if(assistantRequests.get(assistantThreadId)===request){
+      renderAssistantProgress($('assistant-thread'),request);
+      updateAssistantSend();
+    }
   }
   function update(request,args,plan){
     const steps=plan.remaining;
@@ -33,13 +36,33 @@ const scoutRuns=(()=>{
     run.waiter?.resolve();
     delete run.waiter;
   }
-  // Recovery never replays a tool call. It requests the next model step
-  // with all of the current turn's verified outputs still in context.
+  // A hold belongs to the turn, independent of whether it has a plan.
+  // Finish any operation already in flight, then wait before using its
+  // result. Resuming never replays a completed lookup, send or write.
+  function pause(request,paused){
+    if(!request||request.signal.aborted||request.committing||request.review||request.run?.review)return;
+    if(!!request.pauseGate===paused)return;
+    if(paused){
+      const gate=request.pauseGate=Promise.withResolvers();
+      gate.started=Date.now();
+      request.signal.addEventListener('abort',gate.resolve,{once:true});
+    }else{
+      const gate=request.pauseGate;
+      delete request.pauseGate;
+      const elapsed=Date.now()-gate.started;
+      if(request.timeline)request.timeline.started+=elapsed;
+      if(request.run)request.run.started+=elapsed;
+      request.signal.removeEventListener('abort',gate.resolve);
+      gate.resolve();
+    }
+    refresh(request);
+  }
   async function recover(request,error){
     const run=request.run;
-    if(!run || ![408,502,503,504].includes(error.status) || request.signal.aborted)return false;
+    if(!run || run.review || request.review || request.committing || request.externalAttempt ||
+       request.applied || ![408,502,503,504].includes(error.status) || request.signal.aborted)return false;
     run.failed=true;
-    run.paused=true;
+    pause(request,true);
     try{await checkpoint(request);}
     finally{run.failed=false;}
     refresh(request);
@@ -48,20 +71,24 @@ const scoutRuns=(()=>{
   async function checkpoint(request){
     request.signal.throwIfAborted();
     const run=request.run;
-    if(!run || !run.review && !run.paused)return;
-    run.waiter=Promise.withResolvers();
-    const wake=()=>release(run);
-    request.signal.addEventListener('abort',wake,{once:true});
-    const at=Date.now(),review=run.review;
-    try{
-      refresh(request);
-      await run.waiter.promise;
-    }finally{
-      request.signal.removeEventListener('abort',wake);
-      if(!review)run.started+=Date.now()-at;
+    if(run?.review){
+      run.waiter=Promise.withResolvers();
+      const wake=()=>release(run);
+      request.signal.addEventListener('abort',wake,{once:true});
+      try{
+        refresh(request);
+        await run.waiter.promise;
+      }finally{
+        request.signal.removeEventListener('abort',wake);
+      }
+      request.signal.throwIfAborted();
+      scoutCheckReading(request);
     }
-    request.signal.throwIfAborted();
-    scoutCheckReading(request);
+    while(request.pauseGate){
+      await request.pauseGate.promise;
+      request.signal.throwIfAborted();
+      scoutCheckReading(request);
+    }
   }
   function duration(ms){
     const seconds=Math.max(1,Math.round(ms/1000));
@@ -71,7 +98,7 @@ const scoutRuns=(()=>{
   // another tool round after a possible write, a delivery or a partial run.
   function reconcile(request,text,hasReceipts){
     const run=request.run;
-    if(!run||run.review||run.paused||request.signal?.aborted||!run.plan.remaining.length||
+    if(!run||run.review||request.pauseGate||request.signal?.aborted||!run.plan.remaining.length||
         !/^(?:done|all (?:set|done)|(?:all )?(?:steps|tasks|work) (?:are |is )?(?:complete|completed|done)|completed(?: successfully)?)[.! ]*$/i.test(text.trim()))return;
     const canResume=!run.checkedCompletion&&!hasReceipts&&!request.applied&&!request.externalAttempt&&
       !request.checkpoint&&!request.outputs?.length&&!run.done.length&&!run.evidence;
@@ -94,11 +121,11 @@ const scoutRuns=(()=>{
   function render(history,request){
     const run=request?.run;
     const previous=history.querySelector(':scope > .scout-run');
-    if(!run || request.review || request.signal.aborted || request.preview){
+    if(!run?.review || request.review || request.signal.aborted || request.preview){
       previous?.remove();
       return false;
     }
-    const {card,plan,review,paused,done}=run;
+    const {card,plan}=run;
     const follow=history.scrollHeight-history.scrollTop-history.clientHeight<65;
     if(previous!==card){
       previous?.remove();
@@ -107,27 +134,12 @@ const scoutRuns=(()=>{
     }
     if(run.editing)return true;
     const remaining=plan.remaining;
-    const signature=JSON.stringify([review,paused,!!run.waiter,done,remaining,run.stepDetails,run.closed,run.steering,request.committing,request.progress,run.failed]);
+    const signature=JSON.stringify([remaining,plan.check,run.closed]);
     if(signature===run.signature)return true;
     run.signature=signature;
-    const status=review?'Agent plan':run.failed?'Interrupted':paused?(run.waiter?'Paused':'Pausing after this step'):remaining.length?'Running':'Finishing';
     const header=element('div','','scout-run-header');
     const heading=element('div','','scout-run-title');
-    const line=element('span','','scout-run-meta');
-    if(status!=='Running')line.append(element('span',status));
-    if(!review && !run.waiter && !run.failed){
-      const clock=element('span');
-      scoutLiveClock(clock,()=>' · '+duration(Date.now()-run.started));
-      line.append(clock);
-    }
-    if(run.closed&&status==='Running'){
-      const spinner=element('span','','scout-run-spinner');
-      spinner.setAttribute('aria-hidden','true');
-      heading.append(spinner);
-    }
-    heading.setAttribute('role','status');
-    heading.setAttribute('aria-label',status==='Running'?run.title+' · '+remaining[0]:run.title+' · '+status);
-    heading.append(element('strong',run.title),line);
+    heading.append(element('strong',run.title),element('span','Agent plan','scout-run-meta'));
     header.append(heading);
     const panel=element('div','','scout-run-panel');
     const rows=element('ul');
@@ -139,7 +151,7 @@ const scoutRuns=(()=>{
       controls.append(control);
       return control;
     };
-    if(review)header.append(scoutIconButton('Edit plan','scoutEdit',()=>{
+    header.append(scoutIconButton('Edit plan','scoutEdit',()=>{
       run.editing=true;
       const input=element('textarea');
       input.value=remaining.join('\n');
@@ -180,56 +192,24 @@ const scoutRuns=(()=>{
       card.querySelector('[aria-expanded]')?.focus({preventScroll:true});
     });
     collapse.setAttribute('aria-expanded',String(!run.closed));
-    if(done.length||remaining.length)header.append(collapse);
-    const expanded=new Set([...card.querySelectorAll('.scout-run-more[open]')].map(el=>el.querySelector('.scout-run-label').textContent));
-    const focused=card.contains(document.activeElement)&&document.activeElement.closest('.scout-run-more')?.querySelector('.scout-run-label').textContent;
+    if(remaining.length)header.append(collapse);
     card.replaceChildren(header);
     panel.hidden=!!run.closed;
-    const steps=[...done,...remaining];
-    const progress=request.progress&&!steps.includes(request.progress)&&request.progress!==run.title?request.progress:'';
-    let restore;
-    for(const [i,text] of steps.entries()){
-      const active=!review&&!paused&&i===done.length;
-      const details=run.stepDetails?.[i]||[];
-      const row=scoutTimeline.planStep(text,i<done.length?'complete':active?'current':'',
-        active&&progress?[...details,progress]:details);
-      const more=row.querySelector('details');
-      if(more&&expanded.has(text))more.open=true;
-      if(more&&focused===text)restore=more.querySelector('summary');
-      rows.append(row);
-    }
+    for(const text of remaining)rows.append(scoutTimeline.planStep(text,'',[]));
     panel.append(rows);
-    const detail=review?plan.check:run.failed?'The model didn’t respond. Retry from this step without repeating saved work.':'';
-    if(detail && ![run.title,...steps].includes(detail))panel.append(element('div',detail,'scout-run-detail'));
-    if(review){
-      action('Cancel',null,()=>request.abort());
-      action('Run plan','play',()=>{
-        if(!run.waiter)return;
-        run.review=false;
-        run.started=Date.now();
-        if(run.edited)run.revision=plan.remaining.join('\n');
-        release(run);
-        refresh(request);
-      },true);
-    }else{
-      const steer=action('Steer','scoutSteer',()=>{
-        run.steering=!run.steering;
-        refresh(request);
-        if(run.steering)$('assistant-prompt').focus();
-      });
-      steer.setAttribute('aria-pressed',String(!!run.steering));
-      action(run.failed?'Retry step':paused?'Resume':'Pause',paused?'play':'scoutPause',()=>{
-        run.paused=!paused;
-        if(paused)release(run);
-        refresh(request);
-      },!!paused).disabled=!!request.committing;
-      action('Stop','stop',()=>request.abort()).disabled=!!request.committing;
-      if(run.steering)card.append(element('div','Type a direction below and press Enter to steer this run.','scout-run-hint'));
-    }
+    if(plan.check && ![run.title,...remaining].includes(plan.check))panel.append(element('div',plan.check,'scout-run-detail'));
+    action('Cancel',null,()=>request.abort());
+    action('Run plan','play',()=>{
+      if(!run.waiter)return;
+      run.review=false;
+      run.started=Date.now();
+      if(run.edited)run.revision=plan.remaining.join('\n');
+      release(run);
+      refresh(request);
+    },true);
     card.append(panel,controls);
-    restore?.focus({preventScroll:true});
     if(follow || previous!==card)history.scrollTop=history.scrollHeight;
     return true;
   }
-  return {update,checkpoint,render,summary,duration,recover,reconcile};
+  return {update,pause,checkpoint,render,summary,duration,recover,reconcile};
 })();

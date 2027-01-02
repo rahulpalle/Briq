@@ -132,7 +132,8 @@ async function main() {
     assert.equal(await thinking.count(),0);
     console.log('PASS transient errors retry once and exhausted verification does not retry');
     const stopped=await pending('Explain another step.');
-    await page.getByRole('button',{name:'Stop response'}).click();
+    await page.locator('#assistant-prompt').fill('Stop');
+    await page.locator('#assistant-prompt').press('Enter');
     await page.locator('#assistant-status').filter({hasText:'Stopped.'}).waitFor();
     await stopped.abort();
     assert.equal(await thinking.count(),0);
@@ -183,7 +184,8 @@ async function main() {
     await expectActivity('Using Gmail reference with agenda.txt');
     const input=JSON.parse(composing.request().postDataJSON().context);
     assert.ok(input.attachments.some(item=>item.name==='agenda.txt' && item.text.includes('launch schedule')));
-    await page.getByRole('button',{name:'Stop response'}).click();
+    await page.locator('#assistant-prompt').fill('Stop');
+    await page.locator('#assistant-prompt').press('Enter');
     await page.getByText('Stopped.',{exact:true}).waitFor();
     await composing.abort();
     assert.equal(await progress.count(),0);

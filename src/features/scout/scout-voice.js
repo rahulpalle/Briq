@@ -85,7 +85,7 @@ window.installScoutVoice=function(launcher,showCallPage){
     if(c!==active)return
     setState(c.recording?'Listening':c.pending?'Transcribing':c.player?'Speaking':
       c.speech?'Thinking':state.away?'Call paused':state.decision?'Review action':
-      state.work?.run?.paused?'Paused':state.work?'Thinking':
+      state.work?.pauseGate?'Paused':state.work?'Thinking':
       c.stream?'Listening':c.muted?'Muted':c.opening?'Connecting':'Mic off',line)
   }
   function release(c){
