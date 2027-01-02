@@ -57,9 +57,14 @@ function showRoute(route, sectionTitle = null){
 window.showTabRoute=showRoute;
 const logo=buttonFor('Briq','home',null);
 logo.classList.add('briq-logo');
-// Fit the mark to whole pixel bounds at 24px, including on standard-density screens.
+// Rotate each pair around the center dot to keep both hexagons symmetric.
 logo.innerHTML = `<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" shape-rendering="geometricPrecision">
-  <path d="M12 1C6 1 2 5.55 2 11.45C2 17.75 7.45 23 13.4 23C17.9 23 22 20.45 22 16.7C22 13.6 19.55 11.7 19.25 8.45C18.95 4.1 17.15 1 12 1Z"/>
+  <path d="M10.25 12a1.75 1.75 0 1 0 3.5 0a1.75 1.75 0 1 0 -3.5 0Z"/>
+  ${[0,60,120,180,240,300].map(angle=>`
+    <g transform="rotate(${angle} 12 12)">
+      <circle cx="21.25" cy="12" r="1.75"/>
+      <circle cx="12" cy="6.66" r="0.65"/>
+    </g>`).join('')}
 </svg>`;
 rail.prepend(logo);
 const moreContent=document.createElement('div');

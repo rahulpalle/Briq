@@ -665,7 +665,7 @@ function renderHomeNavigation(ui, browse = false) {
 }
 
 const spaceSources=[
-  ['briq','Briq','/vendor/briq-mark.svg'],
+  ['briq','Briq','/vendor/briq-mark.svg?v=2'],
   ['drive','Google Drive',workspaceAppIcons['drive.google.com']],
   ['onedrive','OneDrive',workspaceAppIcons['onedrive.live.com']]
 ];

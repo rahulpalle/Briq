@@ -1,4 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 -5 34 34">
   <circle cx="12" cy="12" r="17" fill="#000"/>
-  <path fill="#fff" d="M12 1C6 1 2 5.55 2 11.45C2 17.75 7.45 23 13.4 23C17.9 23 22 20.45 22 16.7C22 13.6 19.55 11.7 19.25 8.45C18.95 4.1 17.15 1 12 1Z"/>
+  <g fill="#fff" shape-rendering="geometricPrecision">
+    <path d="M10.25 12a1.75 1.75 0 1 0 3.5 0a1.75 1.75 0 1 0 -3.5 0Z"/>
+    <g transform="rotate(0 12 12)">
+      <circle cx="21.25" cy="12" r="1.75"/>
+      <circle cx="12" cy="6.66" r="0.65"/>
+    </g>
+    <g transform="rotate(60 12 12)">
+      <circle cx="21.25" cy="12" r="1.75"/>
+      <circle cx="12" cy="6.66" r="0.65"/>
+    </g>
+    <g transform="rotate(120 12 12)">
+      <circle cx="21.25" cy="12" r="1.75"/>
+      <circle cx="12" cy="6.66" r="0.65"/>
+    </g>
+    <g transform="rotate(180 12 12)">
+      <circle cx="21.25" cy="12" r="1.75"/>
+      <circle cx="12" cy="6.66" r="0.65"/>
+    </g>
+    <g transform="rotate(240 12 12)">
+      <circle cx="21.25" cy="12" r="1.75"/>
+      <circle cx="12" cy="6.66" r="0.65"/>
+    </g>
+    <g transform="rotate(300 12 12)">
+      <circle cx="21.25" cy="12" r="1.75"/>
+      <circle cx="12" cy="6.66" r="0.65"/>
+    </g>
+  </g>
 </svg>

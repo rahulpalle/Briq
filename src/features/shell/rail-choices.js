@@ -109,7 +109,7 @@ function showAppConfirmation(title, name, src, onContinue, onBack) {
   body.classList.add('mailbox-confirm');
   const logos = element('div','','mailbox-brand-pair');
   const brand = element('img');
-  brand.src = '/vendor/briq-mark.svg';
+  brand.src = '/vendor/briq-mark.svg?v=2';
   brand.alt = 'Briq';
   const dots = element('span','•••');
   dots.setAttribute('aria-hidden','true');
