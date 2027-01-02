@@ -177,8 +177,9 @@ html[data-theme=dark] .scout-worklog .st-sources img[data-site="finance.yahoo.co
   display:grid;grid-template-columns:minmax(0,1fr);gap:6px;
 }
 .scout-chat-work .st-live .st-list {padding-top:0}
+:is(.scout-chat-work,.scout-chat-log) .st-list :is(.st-context,.st-note) {color:var(--text-soft)}
 :is(.scout-chat-work,.scout-chat-log) .st-context {
-  color:var(--text);font-weight:400;line-height:1.62;letter-spacing:-.01em;
+  font-weight:400;line-height:1.62;letter-spacing:-.01em;
   text-wrap:pretty;margin-bottom:6px;
 }
 :is(.scout-chat-work,.scout-chat-log) .st-step {

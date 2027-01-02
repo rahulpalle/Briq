@@ -162,7 +162,7 @@ async function run(){
         const token=name=>getComputedStyle(node).getPropertyValue('--'+name).trim();
         return document.documentElement.dataset.theme===theme &&
           color(':scope > :is(p,.scout-rich-reply)')===token('text-soft') &&
-          color('strong')===token('text') && color('.st-context')===token('text') &&
+          color('strong')===token('text') && color('.st-context')===token('text-soft') &&
           color('.st-heading')===token('faint') && color('.st-text')===token('muted') &&
           color('.st-pin')===token('muted');
       },theme,{timeout:3000});
