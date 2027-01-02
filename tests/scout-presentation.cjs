@@ -77,7 +77,7 @@ async function run(){
     assert.equal(await user.locator('a').count(),0);
     assert.equal(await reply.locator('li a strong').innerText(),'Reference');
     assert.equal(await reply.locator('tbody tr').count(),2);
-    assert.equal(await reply.locator('p strong').first().evaluate(el=>getComputedStyle(el).fontSize),'12px');
+    assert.equal(await reply.locator('p strong').first().evaluate(el=>getComputedStyle(el).fontSize),'13px');
     console.log('PASS embedded data, nested emphasis, literal code, linked labels and table pipes');
     const streamed=await page.evaluate(()=>{
       const host=document.createElement('div');
@@ -169,9 +169,9 @@ async function run(){
         const ink=theme==='dark'?'rgb(212, 212, 212)':token('text-soft');
         const muted=theme==='dark'?'rgb(153, 153, 153)':token('muted');
         return document.documentElement.dataset.theme===theme &&
-          [body,'strong','.st-context','.st-heading','.st-text'].every(s=>style(s).fontSize==='12px') &&
-          style(body).fontWeight==='380' && style('.st-context').fontWeight==='380' &&
-          style('strong').fontWeight==='600' && style('.st-heading').fontWeight==='400' &&
+          [body,'strong','.st-context','.st-heading','.st-text'].every(s=>style(s).fontSize==='13px') &&
+          [body,'.st-context','.st-heading','.st-text'].every(s=>style(s).fontWeight==='400') &&
+          style('strong').fontWeight==='600' &&
           color(body)===ink && color('.st-context')===ink && color('strong')===token('text') &&
           color('.st-heading')===token('faint') && color('.st-text')===muted && color('.st-pin')===muted;
       },theme,{timeout:3000});
@@ -190,7 +190,7 @@ async function run(){
       root.style.removeProperty('--pref-content');
       return [large,custom,sizes()];
     });
-    assert.deepEqual(chatSizes,['18px','16px','12px'].map(size=>Array(3).fill(size)));
+    assert.deepEqual(chatSizes,['18px','16px','13px'].map(size=>Array(3).fill(size)));
     console.log('PASS Chat typography matches in both themes and honors larger text preferences');
     await show('Check the ticket sales.','We sold 26 tickets at $9 per ticket. 26 × $9 = $234.',checked);
     await reply.locator('.scout-chat-log summary').click();
@@ -394,8 +394,8 @@ async function run(){
     assert.equal(await user.locator('strong').count(),2);
     assert.equal(await reply.locator('.scout-step-title').count(),2);
     await reply.locator('.scout-math svg').first().waitFor();
-    assert.equal(await user.locator('p').evaluate(el=>getComputedStyle(el).fontSize),'12px');
-    assert.equal(await reply.locator('.scout-rich-reply').evaluate(el=>getComputedStyle(el).fontSize),'12px');
+    assert.equal(await user.locator('p').evaluate(el=>getComputedStyle(el).fontSize),'13px');
+    assert.equal(await reply.locator('.scout-rich-reply').evaluate(el=>getComputedStyle(el).fontSize),'13px');
     for(const mode of ['light','dark'])await shot(mode,'format');
     const flags=await page.evaluate(()=>{
       const target=document.createElement('button');

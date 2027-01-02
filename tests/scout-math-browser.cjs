@@ -282,7 +282,7 @@ async function themes(page,locator,name,count){
       for(const large of [false,true]){
         await p.evaluate(on=>document.documentElement.classList.toggle('large-chat',on),large);
         const sizes=await body.evaluateAll(nodes=>[...new Set(nodes.map(el=>getComputedStyle(el).fontSize))]);
-        assert.deepEqual(sizes,[large?'18px':'12px']);
+        assert.deepEqual(sizes,[large?'18px':'13px']);
       }
       await p.evaluate(()=>document.documentElement.classList.remove('large-chat'));
     }

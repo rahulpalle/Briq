@@ -629,7 +629,7 @@ html[data-theme=dark] :is(.assistant-assistant,#scout-voice,.scout-output-inline
 .scout-rich-reply li+li{margin-top:5px}
 /* Chat prose and activity share a size, including while streaming. */
 #assistant-thread {
-  --scout-chat-size:12px;
+  --scout-chat-size:13px;
   --scout-chat-ink:var(--text-soft);
   --scout-chat-activity:var(--muted);
 }
@@ -648,7 +648,7 @@ html[data-theme=dark]:not(.custom-palette,.more-contrast) #assistant-thread {
 }
 #assistant-thread .assistant-assistant > :is(p,.scout-rich-reply),
 #assistant-thread > .scout-live-answer {
-  color:var(--scout-chat-ink);font-weight:380;letter-spacing:normal;
+  color:var(--scout-chat-ink);font-weight:400;letter-spacing:normal;
 }
 #assistant-thread .assistant-assistant > :is(p,.scout-rich-reply) :is(b,strong,h1,h2,h3,h4,h5,h6),
 #assistant-thread > .scout-live-answer :is(b,strong,h1,h2,h3,h4,h5,h6) {color:var(--text);font-weight:600}

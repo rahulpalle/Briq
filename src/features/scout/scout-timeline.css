@@ -184,7 +184,7 @@ html[data-theme=dark] .scout-worklog .st-sources img[data-site="finance.yahoo.co
 }
 .scout-chat-work .st-live .st-list {padding-top:0}
 :is(.scout-chat-work,.scout-chat-log) .st-list :is(.st-context,.st-note) {
-  color:var(--scout-chat-ink,var(--text-soft));font-weight:380;letter-spacing:normal;
+  color:var(--scout-chat-ink,var(--text-soft));font-weight:400;letter-spacing:normal;
 }
 :is(.scout-chat-work,.scout-chat-log) .st-context {
   line-height:1.62;
