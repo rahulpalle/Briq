@@ -2,7 +2,7 @@
 import {chromium} from 'playwright';
 import {mailIcon} from '../server/integrations/mail-icons.mjs';
 const domains=`
-cvs.com godaddy.com austintexas.gov slashy.com studocu.com mercor.com affirm.com
+gtalumni.org gatech.edu cvs.com godaddy.com austintexas.gov slashy.com studocu.com mercor.com affirm.com
 walgreens.com riteaid.com goodrx.com unitedhealthcare.com aetna.com cigna.com
 southwest.com aa.com jetblue.com alaskaair.com expedia.com booking.com hotels.com tripadvisor.com marriott.com hilton.com hyatt.com hertz.com avis.com enterprise.com
 wellsfargo.com citi.com discover.com usbank.com pnc.com truist.com sofi.com chime.com synchrony.com venmo.com wise.com revolut.com klarna.com afterpay.com coinbase.com intuit.com creditkarma.com
@@ -16,7 +16,7 @@ adobe.com salesforce.com hubspot.com oracle.com ibm.com nvidia.com intel.com amd
 `.trim().split(/\s+/);
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || undefined});
 const page=await browser.newPage();
-const queue=[...new Set(domains)],total=queue.length,missing=[];
+const queue=[...new Set(domains)],total=queue.length,missing=[],sizes={};
 await Promise.all(Array.from({length:4},async()=>{
   while(queue.length){
     const domain=queue.shift();
@@ -25,10 +25,14 @@ await Promise.all(Array.from({length:4},async()=>{
       const image=new Image();
       image.src=src;
       try{await image.decode();}catch{return false;}
-      return image.naturalWidth>=12 && image.naturalHeight>=12;
+      return Math.min(image.naturalWidth,image.naturalHeight);
     },icon);
-    if(!usable)missing.push(domain);
+    if(!usable || usable<12)missing.push(domain);
+    else sizes[domain]=usable;
   }
 }));
 await browser.close();
-console.log({total,found:total-missing.length,missing});
+console.log({total,found:total-missing.length,missing,gt:sizes['gtalumni.org'],
+  atLeast128:Object.values(sizes).filter(n=>n>=128).length,
+  below48:Object.entries(sizes).filter(([,n])=>n<48)});
+if(missing.length || sizes['gtalumni.org']<128)process.exitCode=1;

@@ -106,6 +106,16 @@ async function checkProfile(browser,base,compact){
       for(const address of ['news@bestbuy.com.example.org','news@notbestbuy.com','news@bad..bestbuy.com','xavier@x.com']){
         if(mailProfile(address,address.startsWith('xavier')?'Xavier Chen':'Best Buy').dataset.brand)problems.push(address);
       }
+      // A cached candidate must only replace a lower resolution raster.
+      const gt=mailProfile('news@gtalumni.org','Georgia Tech Alumni Association');
+      const alumni=await checkMailLogo(gt,'gtalumni');
+      if(alumni.pixels!==256 || mailRemoteIcons.has('gtalumni.org'))problems.push('GT quality');
+      const replacement=document.createElement('span');
+      const source=getComputedStyle(document.querySelector('#remote-company')).backgroundImage;
+      await loadMailIcon(replacement,'email.example.org',64);
+      if(replacement.style.backgroundImage)problems.push('lower resolution overwrite');
+      await loadMailIcon(replacement,'email.example.org',0);
+      if(replacement.style.backgroundImage!==source)problems.push('cached upgrade');
       const override=document.createElement('style');
       override.textContent='.mail-profile[data-brand=bestbuyca]{background-image:url(data:image/png;base64,AAAA)!important}';
       document.head.append(override);
