@@ -50,7 +50,15 @@ async function run(){
       await page.goBack();
       await settings.waitFor({state:'hidden'});
     };
-    const send=async text=>{await page.locator('#assistant-prompt').fill(text);await page.locator('#assistant-prompt').press('Enter');};
+    const send=async text=>{
+      // Opening a project or Home takes the full-page chat out of view.
+      if(!await page.locator('#assistant-prompt').isVisible()){
+        await page.evaluate(()=>betaFlush());
+        await page.goto(origin+'/chat/new');
+      }
+      await page.locator('#assistant-prompt').fill(text);
+      await page.locator('#assistant-prompt').press('Enter');
+    };
     const answer=async text=>{
       try{await page.locator('#assistant-thread .assistant-assistant').filter({hasText:text}).last().waitFor();}
       catch(error){throw Error(text+' — '+await page.locator('#assistant-status').innerText()+' — '+await page.locator('#assistant-thread article').last().innerText(),{cause:error});}
@@ -58,9 +66,8 @@ async function run(){
     const foreign=await page.request.get(origin+'/recent',{headers:{'sec-fetch-dest':'iframe','sec-fetch-site':'cross-site'}});
     assert.equal(foreign.headers()['x-frame-options'],'DENY');
     assert.match(foreign.headers()['content-security-policy'],/frame-ancestors 'none'/);
-    await page.goto(origin+'/recent');
+    await page.goto(origin+'/chat/new');
     await require('./delegate-scout.cjs')(page);
-    await page.locator('#assistant').click();
     await page.evaluate(()=>setWorkspacePreference('assistantContext','workspace'));
     await send('hi');
     await answer('How can I help you today?');
@@ -102,10 +109,10 @@ async function run(){
     await send('Move "Source" into "Launch"');await answer('I moved “Source”');
     await send('Rename "Source" to "Launch notes", then star "Launch notes"');await answer('Starred “Launch notes”');
     await b('Open Launch notes',page.locator('#assistant-thread')).last().click();
-    const note=page.frameLocator('iframe.live-tab-body[data-nav-active]').locator('.note-writing-area');
+    const note=page.frameLocator('iframe.live-tab-body:visible:not([data-side=right])').locator('.note-writing-area');
     await note.waitFor();
     await page.locator('#assistant').click();
-    const drawer=page.frameLocator('#scout-chat-drawer');
+    const drawer=page.frameLocator('.live-tab-body[data-side=right]:visible');
     await drawer.locator('#assistant-prompt').fill('Append "Ready for review" to this note');
     await drawer.locator('#assistant-prompt').press('Enter');
     try{await drawer.locator('.assistant-assistant').filter({hasText:'I updated “Launch notes”'}).waitFor();}
@@ -118,8 +125,8 @@ async function run(){
     await page.evaluate(()=>setWorkspacePreference('sidebarMotion','off'));
     await section('assistant');await page.locator('#settings-context').selectOption('off');
     await page.locator('#settings-actions').uncheck();await closeSettings();
-    if(!await page.locator('#assistant-prompt').isVisible())await page.locator('#assistant').click();
     assert.equal(await page.locator('#settings-context').inputValue(),'off');
+    await page.evaluate(()=>betaFlush());
     await send('Create project "Denied"');await answer('Enable workspace actions');
     await openSettings();await section('connections');
     await b('Connect Google Drive',settings).waitFor();assert.match(await page.locator('#settings-providers').innerText(),/Server setup required/);
@@ -160,8 +167,7 @@ async function run(){
     assert.match(await meter.getAttribute('aria-valuetext'),/of 10 GB used/);
     await section('assistant');await page.waitForFunction(()=>document.querySelector('#settings-model').value.startsWith('personal:'));
     await closeSettings();
-    if(!await page.locator('#assistant-prompt').isVisible())await page.locator('#assistant').click();
-    delay=true;await send('Tell me about the current workspace');await b('Stop response').waitFor();await waiting.promise;await b('Stop response').click();await page.locator('#assistant-status').filter({hasText:'Stopped.'}).waitFor();
+    delay=true;await send('Tell me about the current workspace');await b('Pause response').waitFor();await waiting.promise;await send('Stop');await page.locator('#assistant-status').filter({hasText:'Stopped.'}).waitFor();
     await Promise.race([interrupted.promise,new Promise((_,reject)=>setTimeout(()=>reject(Error('Provider request continued after Stop')),5000).unref())]);
     const other=await login('another@example.test');
     assert.equal(await other.evaluate(async()=>(await(await fetch('/api/assistant/models')).json()).personalModel),null);

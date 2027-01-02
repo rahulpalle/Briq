@@ -58,7 +58,9 @@ function scoutChatWindows(){
 // Only unread thread IDs persist. Derive working state from the live panes and
 // saved background jobs so closing a tab cannot leave a foreground spinner.
 const scoutChatStatus=(()=>{
-  const key='briq.unreadScoutChats';
+  // The hosted beta store only accepts synchronous.* keys. A rejected
+  // unread marker otherwise blocks the entire reply sync batch.
+  const key=window.betaStore?'synchronous.unreadScoutChats':'briq.unreadScoutChats';
   function read(){
     try{
       const ids=JSON.parse(workspaceStorage.getItem(key) || '[]');
