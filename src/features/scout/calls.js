@@ -7,7 +7,7 @@ function createCallsPage(page,{start,leave,refresh,dismissSidebar,buttonFor,sign
     ['Archived','archive'],['Deleted','trash'],['Tags','tag']
   ];
   let section='';
-  const back=buttonFor('Back to workspace','back',leave);
+  const back=buttonFor('Back to Calls','back',home);
   const launch=buttonFor('Call Scout','phone',start);
   launch.id='scout-call-start';
   launch.append('Call Scout');
@@ -15,9 +15,7 @@ function createCallsPage(page,{start,leave,refresh,dismissSidebar,buttonFor,sign
   const content=element('div','','calls-content');
   function home(){
     section='';
-    back.title=back.ariaLabel='Back to workspace';
-    back.onclick=leave;
-    page.replaceChildren(back,heading,launch);
+    page.replaceChildren(heading,launch);
     refresh();
     page.focus({preventScroll:true});
   }
@@ -29,8 +27,7 @@ function createCallsPage(page,{start,leave,refresh,dismissSidebar,buttonFor,sign
     }
     section=label;
     dismissSidebar();
-    back.title=back.ariaLabel='Back to Calls';
-    back.onclick=home;
+    if(!label)return home();
     page.replaceChildren(back,content);
     draw();
     refresh();
@@ -45,6 +42,7 @@ function createCallsPage(page,{start,leave,refresh,dismissSidebar,buttonFor,sign
       const when=new Date(Math.ceil((Date.now()+30*60000)/1800000)*1800000);
       edit({type:'event',scoutCall:true,title:'Call Scout',when:calendarTime(when),end:calendarTime(new Date(+when+1800000))});
     });
+    ui.item('Brief','callScout',()=>show(''),!section && !page.hidden);
     for(const [label,icon] of groups){
       const entry=ui.item(label,icon,()=>show(label),section===label);
       if(label==='Scheduled')entry.style.marginBlockStart='12px';
