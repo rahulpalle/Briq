@@ -56,6 +56,7 @@
   --accent-ink:#000;
   --accent-hover:#ddd;
   --nav-icon:#99999d;
+  --briq-spinner-gray:#a6a6a6;
   --nav-icon-hover:#d7d7da;
   --overlay:#000a;
   --shadow:#0008;
@@ -93,6 +94,7 @@ html[data-theme='light']{
   --accent-ink:#fff;
   --accent-hover:#2c2c30;
   --nav-icon:#6b6b70;
+  --briq-spinner-gray:#7c7c7c;
   --nav-icon-hover:#2a2a2e;
   --overlay:rgb(20 20 24 / 22%);
   --shadow:#0002;
@@ -129,6 +131,17 @@ html{background:var(--bg);color:var(--text)}
     animation-duration:320ms;animation-timing-function:ease-in-out;mix-blend-mode:normal;
   }
 }
+/* Keep the same 78% bright arc and proportional stroke at every ring size. */
+:root{
+  --briq-spinner-dim:color-mix(in srgb,var(--briq-spinner-gray) 26%,transparent);
+  --briq-spinner-fill:conic-gradient(var(--briq-spinner-gray) 39%,var(--briq-spinner-dim) 39% 61%,var(--briq-spinner-gray) 61%);
+  --briq-spinner-mask:radial-gradient(closest-side,transparent calc(75% - .5px),#000 75%);
+  --briq-spinner-motion:briq-loading-turn 2s linear infinite;
+}
+@keyframes briq-loading-turn{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){
+  :root{--briq-spinner-motion:none}
+}
 /* Keep the ring visible while the workspace underneath restores its tabs. */
 html[data-workspace-startup] body.workspace-shell{pointer-events:none}
 #workspace-startup{display:none}
@@ -137,12 +150,12 @@ html[data-workspace-startup] #workspace-startup{
   background:var(--bg);
 }
 .briq-loading-ring{
-  display:block;flex:none;color:var(--text-soft);opacity:.8;
-  animation:briq-loading-turn 1.2s linear infinite;
+  display:grid;place-items:center;flex:none;width:40px;height:40px;
+  animation:var(--briq-spinner-motion);
 }
-@keyframes briq-loading-turn{to{transform:rotate(1turn)}}
-@media (prefers-reduced-motion:reduce){
-  .briq-loading-ring{animation:none}
+.briq-loading-ring::before{
+  content:"";box-sizing:border-box;width:20px;height:20px;border-radius:50%;
+  background:var(--briq-spinner-fill);mask:var(--briq-spinner-mask);
 }
 html[data-theme='light'] .brand img,
 html[data-theme='light'] img[src*='briq-mark']{filter:invert(1)}

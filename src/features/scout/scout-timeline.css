@@ -64,7 +64,10 @@
 .scout-worklog .st-check svg {width:18px;height:18px;color:#008364}
 html[data-theme=dark] .scout-worklog .st-check svg {color:#56d5aa}
 .scout-worklog :is(.st-past,.st-spin,.st-error) {box-sizing:border-box;border:1.5px solid var(--st-line);border-radius:50%;width:16px;height:16px;top:4px;left:1px}
-.scout-worklog .st-spin {border-width:2px;border-top-color:var(--text);border-right-color:var(--text)}
+.scout-worklog .st-spin {
+  border:0;background:var(--briq-spinner-fill);mask:var(--briq-spinner-mask);
+  animation:var(--briq-spinner-motion)
+}
 .scout-worklog .st-error {color:var(--text);font-size:12px;line-height:1}
 .scout-worklog .st-sources {margin:-6px 0 3px 28px;flex-wrap:wrap;gap:6px;padding:2px}
 .scout-worklog .st-sources:first-child {margin-top:0}
@@ -93,10 +96,8 @@ html[data-theme=dark] .scout-worklog .st-check svg {color:#56d5aa}
   .scout-worklog .st-sources {margin-left:22px}
 }
 @media (prefers-reduced-motion:no-preference) {
-  .scout-worklog .st-spin {animation:st-turn 1s linear infinite}
   .scout-worklog .st-up {transition:transform .16s}
   .scout-worklog [open] .st-list {animation:st-enter .16s ease-out}
-  @keyframes st-turn {to{transform:rotate(360deg)}}
   @keyframes st-enter {from{opacity:0;transform:translateY(-3px)}}
 }
 @media (prefers-reduced-motion: reduce) {

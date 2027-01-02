@@ -1373,18 +1373,17 @@ body.workspace-shell :is(#contextual-browser,#rail-flyout,#assistant-library) .h
 .scout-history-row[data-chat-status]::after{
   --status-size:7px;content:"";position:absolute;pointer-events:none;
   inset-inline-end:calc(17px - var(--status-size)/2);top:calc(50% - var(--status-size)/2);
-  border-radius:50%;width:var(--status-size);height:var(--status-size);background:#fff
+  border-radius:50%;width:var(--status-size);height:var(--status-size)
 }
+.scout-history-row[data-chat-status=unread]::after{background:#fff}
 html[data-theme=light] .scout-history-row[data-chat-status=unread]::after{background:#000}
 .scout-history-row[data-chat-status=working]::after{
-  --status-size:11px;color:var(--muted);
-  background:conic-gradient(from 36deg,color-mix(in srgb,currentColor 19%,transparent),currentColor 65%,color-mix(in srgb,var(--text) 57%,currentColor));
-  mask:radial-gradient(farthest-side,transparent 63%,#000 76%,#000 88%,transparent 100%);
-  animation:scout-sidebar-turn .93s linear infinite
+  --status-size:11px;
+  background:var(--briq-spinner-fill);
+  mask:var(--briq-spinner-mask);
+  animation:var(--briq-spinner-motion)
 }
 .scout-history-row[data-chat-status]:is(:hover,:has(:focus-visible,[aria-expanded=true]))::after{visibility:hidden}
-@keyframes scout-sidebar-turn{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.scout-history-row[data-chat-status=working]::after{animation:none}}
 .history-disclosure .scout-history-row>details{width:100%;min-width:0}
 :is(.preview-context,#rail-flyout,#assistant-library) .history-disclosure .scout-history-row>.file-actions{
   display:grid;place-items:center;position:absolute;inset-inline-end:3px;top:calc((var(--nav-row-height) - 28px)/2);width:28px;height:28px;padding:0;border-radius:50%;color:var(--muted)
