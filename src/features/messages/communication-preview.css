@@ -1104,7 +1104,10 @@ details[open]>summary>.mail-thread-arrow{transform:rotate(-90deg)}
 .message-list-markers>span{display:flex;flex:0 0 auto;overflow:visible!important}
 .message-list-markers svg{width:13px;height:13px;fill:currentColor}
 .message-list-markers>.mail-tag-dot{width:8px;height:8px;background:var(--muted)}
-.message-list-meta>time{color:var(--muted);font-size:12px;white-space:nowrap}
+.message-list-meta>time{
+  min-inline-size:5.2em;text-align:start;font-variant-numeric:tabular-nums;
+  color:var(--muted);font-size:12px;white-space:nowrap
+}
 .message-list-entry>.library-button{display:grid;place-items:center;flex:none;box-sizing:border-box;min-width:0;width:var(--message-toolbar-icon);height:28px;padding:0;border:0;background:transparent}
 @container (max-width:420px){
   .message-list-entry{position:relative}

@@ -5,7 +5,14 @@ const messageDate=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'
 const messageTime=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
 const messageDay=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
 const messageDayWithYear=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'});
+const conversationDay=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric'});
 
+function conversationTimestamp(value,now=new Date()){
+  const date=new Date(value);
+  return (date.toDateString()===now.toDateString()?messageTime:conversationDay).format(date);
+}
+
+// Space and Calls retain their relative dates and years.
 function messageListTimestamp(value,now=new Date()){
   const date=new Date(value);
   if(date.toDateString()===now.toDateString())return messageTime.format(date);
@@ -503,7 +510,8 @@ function renderMessages(host,localOnly=false,openImport=false){
       [item.email,item.message].some(value=>value.toLowerCase().includes(query)));
     shown.sort((a,b)=>sort===2?libraryCollator.compare(a.email,b.email):sort===1?a.sent-b.sent:b.sent-a.sent);
     updateMessageNavigation();
-    const key=JSON.stringify([messageRecipient,category,query,days,shown,readFilter,source.length]);
+    const now=new Date();
+    const key=JSON.stringify([messageRecipient,category,query,days,shown,readFilter,source.length,now.toDateString()]);
     if(!force && inboxKey===key)return;
     inboxKey=key;
     results.replaceChildren(...shown.map(item=>{
@@ -511,7 +519,7 @@ function renderMessages(host,localOnly=false,openImport=false){
       const choice=button('',()=>open(item.email,true),'messages-conversation');
       if(item.email===messageRecipient)choice.setAttribute('aria-current','true');
       const avatar=element('i',item.email.slice(0,1).toUpperCase(),'comm-avatar');avatar.setAttribute('aria-hidden','true');choice.append(avatar,element('strong',item.email),element('span',item.message));
-      const timestamp=element('time',messageDate.format(item.sent));
+      const timestamp=element('time',conversationTimestamp(item.sent,now));
       timestamp.dateTime=new Date(item.sent).toISOString();
       choice.append(timestamp);
       row.append(choice);return row;
