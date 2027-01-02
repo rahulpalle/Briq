@@ -97,7 +97,7 @@
   line-height:1.25;
 }
 .scout-solution .scout-equation.scout-trailing {margin-bottom:0}
-#assistant-thread .assistant-message .scout-rich-reply.scout-math-reply {font-size:16px;margin-top:3px}
+#assistant-thread .assistant-message .scout-rich-reply.scout-math-reply {margin-top:3px}
 .scout-message-actions:has(.scout-work-toggle) {flex-wrap:wrap}
 button.scout-work-toggle,#messages li button.scout-work-toggle {
   width:fit-content;
@@ -116,18 +116,9 @@ button.scout-work-toggle:hover,#messages li button.scout-work-toggle:hover {colo
 #messages li button.scout-math-reply {box-sizing:border-box;line-height:1.58;max-width:100%}
 #scout-reply #scout-reply-text.scout-math-reply {line-height:1.58;color:inherit}
 #scout-voice .voice-content .scout-math-reply {white-space:pre-wrap;margin:0;font-size:16px}
-#assistant-thread .assistant-message p.scout-math-reply {font-size:16px;line-height:1.58}
-#assistant-thread .assistant-user:has(+ .assistant-assistant .scout-math-reply) .scout-user-bubble {
-  padding:10px 15px;
-  border-radius:17px;
-  line-height:1.45;
-  letter-spacing:-.013em;
-}
-#assistant-thread .assistant-user:has(+ .assistant-assistant .scout-math-reply) p {font-size:16px;text-wrap:pretty}
-@media (min-width:641px) {
-  .scout-home-page #assistant-thread .assistant-message :is(p,.scout-rich-reply).scout-math-reply {font-size:17px}
-  .scout-home-page #assistant-thread .assistant-message:is(.assistant-assistant,:has(.scout-math-reply)) {padding-inline:24px}
-}
+/* Typeset formulas relative to the message without resizing its prose or
+   restyling a sent bubble when the next reply contains math. */
+#assistant-thread .assistant-message .scout-math-reply {letter-spacing:normal}
 @media (max-width:640px) {
   .scout-math.scout-equation {font-size:1.08em;margin-block:.81em}
   .scout-solution > [role=listitem] {grid-template-columns:var(--step-width,1.14em) minmax(0,1fr);column-gap:.4em}
@@ -142,4 +133,3 @@ button.scout-work-toggle:hover,#messages li button.scout-work-toggle:hover {colo
 }
 .scout-math.scout-leading {margin-top:0}
 .scout-math.scout-trailing {margin-bottom:0}
-html.large-chat #assistant-thread .assistant-message :is(p,.scout-rich-reply).scout-math-reply {font-size:18px}

@@ -624,8 +624,9 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
    Widgets, drafts and file previews retain their own typography. */
 #assistant-thread .assistant-assistant > :is(p,.scout-rich-reply),
 #scout-voice .voice-content > .scout-rich-reply {
-  line-height:1.58;overflow-wrap:anywhere;text-wrap:pretty;letter-spacing:-.012em;
+  line-height:1.58;overflow-wrap:anywhere;text-wrap:pretty;
 }
+#scout-voice .voice-content > .scout-rich-reply {letter-spacing:-.012em}
 #assistant-thread .assistant-assistant > .scout-rich-reply > :is(p,ol,ul,blockquote),
 #scout-voice .voice-content > .scout-rich-reply > :is(p,ol,ul,blockquote) {
   font-size:inherit;line-height:inherit;max-width:80ch;
@@ -636,11 +637,8 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 }
 .assistant-assistant > .scout-rich-reply > :is(ol,ul):not(.scout-local-checks) {padding-inline:1.45em 0}
 .assistant-assistant > .scout-rich-reply > :is(ol,ul) li+li {margin-top:.34em}
-.scout-home-page #assistant-thread .assistant-assistant > :is(p,.scout-rich-reply) {font-size:16px}
-@media(min-width:641px){
-  .scout-home-page #assistant-thread .assistant-assistant > :is(p,.scout-rich-reply) {font-size:17px}
-}
-html.large-chat .scout-home-page #assistant-thread .assistant-assistant > :is(p,.scout-rich-reply) {font-size:18px}
+/* Use the same message size for ordinary replies, rich blocks and prompts. */
+html.large-chat #assistant-thread .assistant-assistant>.scout-rich-reply {font-size:18px}
 html.pref-content #assistant-thread .assistant-assistant>.scout-rich-reply {font-size:var(--pref-content)!important}
 .scout-rich-reply .scout-local-checks{list-style:none;padding:0}
 .scout-local-checks label{display:flex;align-items:flex-start;gap:9px;cursor:pointer;line-height:1.65}

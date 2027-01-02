@@ -30,6 +30,21 @@ const scoutTimeline=(()=>{
   function trace(request){
     return request.timeline??={started:Date.now(),steps:[],sources:[]};
   }
+  // A turn can revisit a file between several checks. Keep one row per
+  // activity, including in older chats, without hiding distinct evidence.
+  function distinctSteps(steps,current){
+    const rows=new Map();
+    for(const step of steps){
+      const label=short(step.label).replace(/^Reading /,'Read ').replace(/^Using /,'Used ')
+        .replace(/^Checking /,'Checked ').replace(/^Searching /,'Searched ').replace(/^Reviewing /,'Reviewed ');
+      const queries=Array.isArray(step.queries)?step.queries.slice(0,12).map(q=>short(q,400)):[];
+      const key=JSON.stringify([label,short(step.detail),queries,step.status==='failed']);
+      // A live repeat replaces its old checkmark and stays at the end.
+      if(step===current)rows.delete(key);
+      rows.set(key,step);
+    }
+    return [...rows.values()];
+  }
   function start(request,label,{query,detail}={}){
     if(!label||request.run)return;
     const work=trace(request);
@@ -41,14 +56,12 @@ const scoutTimeline=(()=>{
       if(detail)prior.detail=short(detail);
       return;
     }
-    // Reusing the same material in the following inference is one read.
-    const read=label.replace(/^Reading /,'Read ').replace(/^Using /,'Used ');
-    if(prior && (transient.test(prior.label)||(read!==label&&prior.label===read&&prior.status==='done')))work.steps.pop();
+    if(prior && transient.test(prior.label))work.steps.pop();
     const step={label};
     if(detail)step.detail=short(detail);
     if(query)addQuery(step,query);
     work.steps.push(step);
-    if(work.steps.length>24)work.steps.shift();
+    if(work.steps.length>24)work.steps=distinctSteps(work.steps,step).slice(-24);
   }
   function addQuery(step,value){
     const query=short(value,400);
@@ -60,8 +73,6 @@ const scoutTimeline=(()=>{
     if(!step||step.status)return;
     step.status=failed?'failed':'done';
     if(result)step.label=short(result);
-    const steps=request.timeline.steps;
-    if(!failed&&!step.queries&&steps.at(-2)?.status==='done'&&steps.at(-2).label===step.label)steps.pop();
   }
   function cite(request,items){
     if(request.run||!items?.length)return;
@@ -73,7 +84,7 @@ const scoutTimeline=(()=>{
     cite(request,items);
     const work=request.timeline;
     if(!work)return;
-    const steps=work.steps.filter(step=>!transient.test(step.label));
+    const steps=distinctSteps(work.steps.filter(step=>!transient.test(step.label)));
     const ms=Math.max(0,Date.now()-work.started);
     if(!steps.length&&!work.sources.length&&ms<3000)return;
     return {ms,steps:steps.map(step=>({...step,queries:step.queries?.slice()})),
@@ -212,7 +223,7 @@ const scoutTimeline=(()=>{
       main.append(clock);
     }
     const body=node('div','st-list');
-    const visible=steps.filter(step=>!transient.test(step.label));
+    const visible=distinctSteps(steps.filter(step=>!transient.test(step.label)),active?current:null);
     if(live&&visible.length&&active&&transient.test(current.label))visible.push(current);
     if(visible.length||links.length)main.append(icon('up'));
     else {

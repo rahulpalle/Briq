@@ -736,11 +736,10 @@ dialog.scout-canvas-review[open] {
  .canvas-review-grid:not([data-focus])[data-views="3"] iframe:first-child{grid-row:auto}
 }
 
-/* Match the type scale of Briq's formatted answers. Keep the action row
-   reachable on hover and by keyboard without adding a second blank line. */
+/* Keep the action row reachable on hover and by keyboard without adding a second blank line. */
 #assistant-thread .assistant-message:has(>.scout-canvas-receipt) {margin-bottom:4px;padding-block:4px}
 #assistant-thread .assistant-message:has(>.scout-canvas-receipt)>p,
-#assistant-thread .assistant-user:has(+.assistant-message>.scout-canvas-receipt) .scout-user-bubble p {font-size:15px;line-height:1.52;text-wrap:pretty}
+#assistant-thread .assistant-user:has(+.assistant-message>.scout-canvas-receipt) .scout-user-bubble p {line-height:1.52;text-wrap:pretty}
 #assistant-thread .assistant-user:has(+.assistant-message>.scout-canvas-receipt){margin-bottom:0;padding-block:5px}
 #assistant-thread .assistant-message:has(>.scout-canvas-receipt) .scout-message-actions{margin-top:3px}
 .scout-visual .canvas-body {width:min(100%,1024px);margin-inline:auto;padding:clamp(16px,3vw,32px);gap:18px;font-size:14px}

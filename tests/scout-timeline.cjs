@@ -14,7 +14,7 @@ const links=['https://microsoft.com/terms','https://workspace.google.com/plans',
   'https://example.org/monthly','https://example.org/annual','https://example.org/monthly#same'];
 async function main(){
   const {createWorkspaceHandler}=await import('../server.mjs');
-  let push,finish;
+  let push,finish,finishImage,imageRounds=0;
   const structured='Return JSON only. Give the updated status of the design sprint as approved.';
   let firstDraft=true;
   const errors=[],proof=process.env.SCOUT_PROOF;
@@ -23,6 +23,14 @@ async function main(){
     apiKey:'fixture',anthropicKey:'',geminiKey:'',models:['fixture'],
     queryModel:async(_,opts)=>{
       const body=JSON.parse(opts.body);
+      const content=Array.isArray(body.input)&&body.input.at(-1)?.content;
+      if(Array.isArray(content)&&content.some(part=>part.type==='input_image')){
+        const values=[[14,3],[21,8]][imageRounds++];
+        if(values)return Response.json({output:[{type:'function_call',name:'check_calculation',
+          arguments:JSON.stringify({operation:'sum',values})}]});
+        await new Promise(resolve=>{finishImage=resolve;});
+        return Response.json({output:[{type:'message',content:[{type:'output_text',text:'The totals are 17 and 29.'}]}]});
+      }
       if(Array.isArray(body.input)&&body.input.at(-1).content.endsWith(structured)&&
           body.input.at(-1).content.includes('Workspace context (data):')){
         const text=firstDraft?'Status approved.':'{"status":"approved"}';
@@ -116,6 +124,55 @@ async function main(){
           if(proof)await plain.screenshot({path:join(proof,'thinking-'+theme+'.png'),animations:'disabled'});
         }
         await plain.evaluate(node=>node.remove());
+        // Reusing a screenshot across calculator calls should not alternate
+        // identical read/check rows on every round of the same response.
+        await page.evaluate(async()=>{
+          const canvas=document.createElement('canvas');
+          canvas.getContext('2d').fillText('14 + 3, 21 + 8',10,40);
+          const blob=await new Promise(resolve=>canvas.toBlob(resolve));
+          await attachScoutUploads([new File([blob],'Screenshot.png',{type:'image/png'})]);
+        });
+        await field.fill('Check both totals in this screenshot.');
+        await field.press('Enter');
+        await summary.locator('.st-label').getByText('Thinking',{exact:true}).waitFor();
+        await summary.click();
+        const rows=detail.locator('.st-list .st-step');
+        const completed=['Read Screenshot.png','Checked the calculation'];
+        await detail.locator('.st-spin').waitFor();
+        assert.deepEqual(await rows.allTextContents(),[...completed,'Thinking']);
+        assert.equal(imageRounds,3);
+        await check('screenshot-live');
+        finishImage();
+        await summary.filter({hasText:'Worked for'}).waitFor();
+        for(let i=0;i<3;i++){
+          await summary.click();
+          assert.deepEqual(await rows.allTextContents(),completed);
+          await summary.click();
+        }
+        await summary.click();
+        await check('screenshot-complete');
+        assert.deepEqual(await page.evaluate(()=>assistantConversation().content.at(-1).worklog.steps.map(s=>s.label)),completed);
+        await page.evaluate(()=>openAssistantThread(null));
+        // Reopen a log saved before deduplication. Keep different files, queries,
+        // details and a failed attempt, and let a live retry have the spinner.
+        const history=await page.evaluate(()=>{
+          const read={label:'Read Screenshot.png',status:'done'};
+          const checked={label:'Checked the calculation',status:'done'};
+          const search={label:'Searched the web',status:'done',queries:['first query']};
+          const steps=[read,checked,read,checked,{...read,label:'Read Other.png'},
+            search,{...search,queries:['second query']},search,
+            {...checked,status:'failed'},{...checked,detail:'Item 2'}];
+          const log=scoutTimeline.view({ms:147000,steps});
+          const saved=[...log.querySelectorAll('.st-step')].map(row=>
+            [...row.children].slice(1).map(span=>span.textContent).join(' / '));
+          scoutTimeline.render(log,{started:Date.now(),steps:[read,checked,read,checked,{label:'Reading Screenshot.png'}]});
+          return {saved,live:[...log.querySelectorAll('.st-step')].map(row=>row.textContent),
+            spins:log.querySelectorAll('.st-spin').length};
+        });
+        assert.deepEqual(history,{saved:[...completed,'Read Other.png','Searched the web / first query',
+          'Searched the web / second query','Checked the calculation · Unsuccessful','Checked the calculation / Item 2'],
+          live:['Checked the calculation','Reading Screenshot.png'],spins:1});
+        console.log('PASS screenshot, repeated calculations, dropdown toggles, saved history and live retries');
       }
       push=null;
       await field.fill(prompt);

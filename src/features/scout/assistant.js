@@ -2141,7 +2141,10 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       if(item.text)context.attachments.push(item);
       if(item.text || source.image)usedSources.push(source);
     }
-    const activity=(digest?'Summarizing email batches':briefing?'Preparing your inbox briefing':webQuery?'Searching the web':clockZones?'Checking the time':'') || assistantSourceActivity(usedSources) ||
+    // Tool follow-ups reuse the prepared attachments. Only announce the
+    // initial read. New attachments are reported by assistantSources.
+    const activity=(digest?'Summarizing email batches':briefing?'Preparing your inbox briefing':webQuery?'Searching the web':clockZones?'Checking the time':'') ||
+      (!steps.length && assistantSourceActivity(usedSources)) ||
       (selection ? 'Reviewing the selection' : '');
     setAssistantProgress(request,activity || plan?.remaining[0],{query:webQuery});
     const customAgent=!webQuery && !selection && !artifactType && request.thread?.id?chatAgent(request.thread.id):null;

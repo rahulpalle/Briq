@@ -215,6 +215,25 @@ async function themes(page,locator,name,count){
     await p.setViewportSize({width:1260,height:960});
     console.log('PASS 40 steps, mixed headings and bullets, 164 rendered formulas and original message retention');
     console.log('PASS Chat, mobile, read aloud, work visibility and source preservation');
+
+    // A math prompt, or even an ordinary prompt followed by a math answer,
+    // used to change size after rendering. Include both alongside plain text.
+    response='The review is on Friday.';
+    await p.evaluate(()=>sendAssistantMessage('When is the review?'));
+    response='## Next steps\\n- Check the graph.\\n- Share the result.';
+    await p.evaluate(()=>sendAssistantMessage('What should I do with the graph of \\\\(p(x) = x^2\\\\)?'));
+    await log.locator('.scout-user-bubble .scout-math svg').last().waitFor();
+    const body=log.locator('.scout-user-bubble > p, .assistant-assistant > p, .assistant-assistant > .scout-rich-reply');
+    for(const width of [375,1260]){
+      await p.setViewportSize({width,height:960});
+      for(const large of [false,true]){
+        await p.evaluate(on=>document.documentElement.classList.toggle('large-chat',on),large);
+        const sizes=await body.evaluateAll(nodes=>[...new Set(nodes.map(el=>getComputedStyle(el).fontSize))]);
+        assert.deepEqual(sizes,[large?'18px':'13px']);
+      }
+      await p.evaluate(()=>document.documentElement.classList.remove('large-chat'));
+    }
+    console.log('PASS consistent chat text for plain, formatted and math messages');
     response=days;
     await p.click('#scout-voice-launch');
     await p.click('#scout-call-start');
