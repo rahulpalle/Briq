@@ -11,7 +11,9 @@ function createCallsPage(page,{start,leave,refresh,dismissSidebar,buttonFor,sign
   const launch=buttonFor('Call Scout','phone',start);
   launch.id='scout-call-start';
   launch.append('Call Scout');
-  const heading=element('h1','Calls');
+  const heading=element('h1');
+  heading.ariaLabel='Calls';
+  heading.append(outlineIcon('callScout'));
   const content=element('div','','calls-content');
   function home(){
     section='';

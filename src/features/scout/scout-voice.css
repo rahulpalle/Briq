@@ -125,12 +125,8 @@ body.workspace-shell > dialog#scout-voice[open]{background:var(--bg)!important}
   display:flex;flex-direction:column;align-items:center;outline:none;gap:20px;
   background:var(--bg);color:var(--text);padding:48px 12px;overflow:auto;justify-content:safe center
 }
-.scout-call-page h1{margin:0;font-size:22px;letter-spacing:-.03em;text-align:center}
-.scout-call-page h1::before{
-  content:'';display:block;width:clamp(60px,12vmin,104px);aspect-ratio:1;
-  margin:0 auto 18px;background:center/contain no-repeat url(/briq-soft-dark.svg)
-}
-html[data-theme=light] .scout-call-page h1::before{background-image:url(/briq-soft-light.svg)}
+.scout-call-page>h1{margin:0;flex:none}
+.scout-call-page>h1 .outline-icon{display:block;width:64px;height:64px}
 .scout-call-page button{border:0;border-radius:999px;display:flex;align-items:center;justify-content:center}
 .scout-call-page>button:first-child{position:absolute;top:12px;left:14px;width:32px;height:32px;padding:0;background:transparent;color:var(--muted)}
 .scout-call-page>button:first-child:hover{background:var(--raised);color:var(--text)}
