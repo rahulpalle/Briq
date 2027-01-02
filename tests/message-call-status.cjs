@@ -27,8 +27,15 @@ const {chromium}=require('playwright');
       },theme);
       await page.route('https://**/*',r=>r.abort());
       const room=randomUUID(),secret=randomUUID(),now=Date.now();
+      const code='ERERESIiQzOERFVVVVVVVQ';
+      const invite='https://meet.briq.sh/'+code,legacy='https://www.briq.sh/join/'+code;
       const conversation={id:'texts',name:'Sam Lee',kind:'direct',members:['alex','sam'],last:'Audio call',updated:now};
       const items=[
+        {id:'incoming',author:'sam',message:legacy,sent:now-360000},
+        {id:'outgoing',author:'alex',message:invite,sent:now-300000},
+        {id:'mixed',author:'sam',message:'See you here '+invite,sent:now-240000},
+        {id:'other',author:'sam',message:'https://meet.briq.sh.example.org/'+code,sent:now-180000},
+        {id:'invalid',author:'sam',message:'https://meet.briq.sh/'+'A'.repeat(22),sent:now-120000},
         {id:'1',author:'alex',message:'',sent:now-60000,call:{room:randomUUID(),media:'audio'}},
         {id:'2',author:'alex',message:'',sent:now,call:{room,media:'video'}}
       ];
@@ -61,6 +68,18 @@ const {chromium}=require('playwright');
       const live=video.getByRole('button',{name:'Join',exact:true,disabled:false});
       await ended(audio).waitFor();
       await live.waitFor();
+      const message=id=>page.locator('[data-source-message="'+id+'"]');
+      assert.equal(await page.locator('.message-meeting-link').count(),2);
+      for(const [id,href,sender] of [['incoming',legacy,'Sam Lee'],['outgoing',invite,'You']]){
+        const card=message(id).getByRole('link',{name:'Join Briq meeting shared by '+sender});
+        assert.equal(await card.getAttribute('href'),href);
+        assert.equal(await card.getAttribute('target'),'_blank');
+        assert.equal(await card.locator('strong').textContent(),'Briq meeting');
+        assert.equal(await card.locator('.invite-action').textContent(),'Join');
+      }
+      for(const id of ['mixed','other','invalid']){
+        assert.equal(await message(id).locator('p').textContent(),items.find(m=>m.id===id).message);
+      }
       async function shot(name){
         if(!process.env.PROOF)return;
         const a=await audio.boundingBox(),b=await video.boundingBox();
@@ -75,6 +94,7 @@ const {chromium}=require('playwright');
       await post('leave',{},host);
       await ended(video).waitFor();
       assert.ok(await ended(audio).isVisible());
+      assert.equal(await page.locator('.message-meeting-link .invite-action').first().textContent(),'Join');
       assert.equal(browserJoins,0);
       assert.deepEqual(errors,[]);
       await shot('ended');

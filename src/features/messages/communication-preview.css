@@ -1478,10 +1478,12 @@ body.workspace-shell .mail-toolbar-menu .mail-menu-heading svg:first-child {
 #workspace-alert-stack .incoming-call>div span{white-space:normal;font-size:12px}
 .incoming-call>div strong{font-size:15px}
 .incoming-call>div span svg{vertical-align:-2px;width:14px;height:14px;margin-right:6px}
-:is(.message-call-card,.incoming-call)>button{display:inline-flex;align-items:center;justify-content:center;min-width:58px;height:32px;padding:0 14px;border:0;border-radius:999px;font:inherit;font-weight:500;cursor:pointer;background:var(--text);color:var(--bg)}
+.slack-message-content a.message-meeting-link{color:var(--text);text-decoration:none;border-radius:9px}
+.message-meeting-link:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+:is(.message-call-card,.incoming-call)>button,.message-meeting-link>.invite-action{display:inline-flex;align-items:center;justify-content:center;min-width:58px;height:32px;padding:0 14px;border:0;border-radius:999px;font:inherit;font-weight:500;cursor:pointer;background:var(--text);color:var(--bg)}
 .incoming-call>button{height:36px}
 .incoming-call>.message-call-decline{color:var(--text);background:var(--selected)}
-:is(.message-call-card,.incoming-call)>button:hover{opacity:.84}
+:is(.message-call-card,.incoming-call)>button:hover,.message-meeting-link:hover>.invite-action{opacity:.84}
 .message-call-card>button:disabled{background:transparent;color:var(--muted);cursor:default}
 @media(max-width:500px){.message-call-card{grid-template-columns:1fr auto;gap:6px}.message-call-glyph{display:none}}
 

@@ -1622,10 +1622,14 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       if(m.deleted)bubble.append(element('p','This message was deleted.','messages-note'));
       else if(m.call && meetingLinks.encode(m.call.room))bubble.append(messageCallCard(m.call,own,displayName(m.author),m.id));
       else if(m.message){
-        const p=element('p');
-        if(scout && typeof scoutMath!=='undefined' && scoutMath.formulas(m.message).length)scoutMath.show(p,m.message);
-        else p.innerHTML=slackMarkdown(m.message);
-        bubble.append(p);
+        const invite=messageMeetingInvite(m.message,own?'You':authorName);
+        if(invite)bubble.append(invite);
+        else{
+          const p=element('p');
+          if(scout && typeof scoutMath!=='undefined' && scoutMath.formulas(m.message).length)scoutMath.show(p,m.message);
+          else p.innerHTML=slackMarkdown(m.message);
+          bubble.append(p);
+        }
       }
       const attachments=element('div','','attachment-group');
       if(!m.deleted)for(const f of m.files || (m.file?[m.file]:[])){
@@ -2215,17 +2219,35 @@ async function joinMessageCall(call,control){
   }catch(error){workspaceAlert(error.message);}
   finally{if(control.textContent!=='Ended')control.disabled=false;}
 }
+function messageCallDetails(icon,title,subtitle){
+  const glyph=element('span','','message-call-glyph');
+  glyph.append(outlineIcon(icon));
+  const copy=element('div');
+  copy.append(element('strong',title),element('span',subtitle));
+  return [glyph,copy];
+}
+function messageMeetingInvite(text,sender){
+  // Only standalone Briq invites get a card. Keep the original message for Copy
+  // and use the lobby link even when nobody has joined the meeting yet.
+  const href=text.trim();
+  const match=/^https:\/\/(?:(?:www\.)?briq\.sh\/join\/|meet\.briq\.sh\/)([\w-]{22})$/.exec(href);
+  if(!match || !meetingLinks.decode(match[1]))return null;
+  const card=element('a','','message-call-card message-meeting-link');
+  card.href=href;
+  card.target='_blank';
+  card.rel='noreferrer';
+  card.ariaLabel='Join Briq meeting shared by '+sender;
+  card.append(...messageCallDetails('video','Briq meeting',sender),element('span','Join','invite-action'));
+  return card;
+}
 function messageCallCard(call,own,author,id){
   const card=element('div','','message-call-card');
   const video=call.media==='video';
-  const glyph=element('span','','message-call-glyph');
-  glyph.append(outlineIcon(video?'video':'phone'));
-  const copy=element('div');
-  copy.append(element('strong',video?'Video call':'Audio call'),element('span',own?'You started a call':author));
+  const details=messageCallDetails(video?'video':'phone',video?'Video call':'Audio call',own?'You started a call':author);
   const join=button('Checking…',()=>joinMessageCall({...call,id},join),'message-call-join');
   join.dataset.room=call.room;
   join.disabled=true;
-  card.append(glyph,copy,join);
+  card.append(...details,join);
   return card;
 }
 
