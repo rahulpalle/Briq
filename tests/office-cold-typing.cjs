@@ -105,7 +105,7 @@ const {chromium}=require('playwright');
     await viewer.close();
 
     const retry=await workspace();
-    await retry.route(/\/soffice\.data/,route=>route.abort(),{times:1});
+    await retry.route(/\/soffice\.data(?:\?|$)/,route=>route.abort(),{times:1});
     await retry.evaluate(()=>openWorkspaceFile(files.find(f=>f.id==='sample-5')));
     await retry.getByRole('button',{name:'Retry opening',exact:true}).click();
     await retry.waitForFunction(async()=> (await activeEditor.liveOffice('live-snapshot'))?.text.includes('List objectives'),null,{timeout:90000});
