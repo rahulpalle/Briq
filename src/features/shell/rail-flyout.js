@@ -76,7 +76,7 @@ function installRailFlyout(rail, { render, moreContent, newButton, searchButton,
       anchor = trigger;
       const name = triggers.get(trigger);
       panel.dataset.section = name;
-      title.textContent = name==='Browse'?'Home':name==='Home'?'Chat':name;
+      title.textContent = name==='Browse'?'Home':workspaceViewLabel(name);
       actions.replaceChildren();
       content.replaceChildren();
       moreContent.hidden = name !== 'More';
