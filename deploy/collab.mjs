@@ -1287,7 +1287,12 @@ export function createCollabApi(store=blobStore, options={}){
         }
         if(action==='file-open'){
           const opened=await sharedFileAction(fileStore,user,action,url.searchParams.get('id'));
-          return json(res,{...opened,people:await readSharedFilePeople(fileStore,opened.id)});
+          // Always authorize against the current record. An editor which already
+          // holds this immutable version only needs fresh permissions and presence.
+          const known=url.searchParams.get('knownVersion');
+          const unchanged=known && Number.isInteger(opened.contentVersion) && known===String(opened.contentVersion);
+          return json(res,{...opened,...(unchanged?{file:undefined,unchanged:true}:{}),
+            people:await readSharedFilePeople(fileStore,opened.id)});
         }
         if(action==='file-live'){
           const fileId=url.searchParams.get('id');

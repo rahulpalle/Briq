@@ -931,30 +931,6 @@ main.full-height-editor:has(> .office-frame) > #editor,main.full-height-editor >
 main.full-height-editor > .office-frame{position:relative;min-width:0;min-height:0}
 .office-frame[data-opening]{opacity:0;pointer-events:none}
 .office-notice:not([hidden]){position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;padding:24px;background:var(--bg);color:var(--text-soft)}
-.office-readonly-preview.editing,.office-notice>.office-progressive{width:100%;max-width:none;display:block;min-height:0;flex:1}
-.office-progressive{height:100%;width:100%;overflow:auto;color:var(--text);text-align:left;font:15px/1.5 Arial,sans-serif;user-select:text}
-.office-progressive [contenteditable]{white-space:pre-wrap;overflow-wrap:anywhere;outline:none;cursor:text}
-.early-paper{width:min(100%,816px);min-height:1056px;padding:clamp(32px,9%,96px);background:var(--surface);margin:auto;border:1px solid var(--line)}
-.early-tabs{display:flex;gap:6px;position:sticky;left:0;margin-bottom:6px}
-.office-progressive table{table-layout:fixed;width:auto}
-.office-progressive :is(th,td){border:1px solid var(--line);padding:4px 8px;min-width:110px;height:28px;font-size:14px}
-.office-progressive th{min-width:42px;text-align:center;background:var(--surface)}
-.office-progressive td:focus{box-shadow:inset 0 0 0 2px var(--accent)}
-.early-scene{position:relative;margin:0 auto 16px;width:min(100%,1024px);background:var(--surface);border:1px solid var(--line);container-type:inline-size;cursor:text}
-.early-scene>img{position:absolute;pointer-events:none}
-.early-scene>svg{width:100%;height:100%;pointer-events:none}
-.early-scene>div{position:absolute;font-size:max(15px,2.4cqw);min-height:1.5em}
-.early-scene>svg~div{color:white}
-.early-scene>div:focus{outline:1px dashed var(--line)}
-.office-readonly-preview{container-type:size;display:grid;place-items:start center;width:min(100%,960px);min-height:0;flex:1;overflow:hidden;padding:1px;color:var(--text)}
-.office-readonly-preview>strong{align-self:center;font-size:20px;overflow-wrap:anywhere}
-.office-readonly-preview>:is(img,svg){max-width:100%;max-height:100%;object-fit:contain}
-.office-readonly-preview>.grid-paper{width:min(100%,816px);height:auto;max-height:none;background:var(--surface);border:1px solid var(--line)}
-.office-readonly-preview>.grid-sheet-page{font-size:14px;border:solid var(--line);border-width:1px 0 0 1px}
-.office-readonly-preview>.grid-sheet-page .grid-sheet-heading{font-weight:600;background:var(--surface)}
-.office-load-status{display:grid;justify-items:center;gap:6px;font-size:13px;text-align:center;color:var(--text-soft)}
-.office-load-status progress{width:200px;max-width:100%;height:6px;accent-color:var(--accent)}
-.office-surface[aria-busy=true] .office-notice{font-size:14px;color:var(--muted)}
 .native-file-actions .office-formats{width:auto;font-size:11px;padding:3px;background:transparent;border:0;color:var(--muted)}
 .office-file-dialog form{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:18px}
 .office-file-dialog form h2,.office-file-dialog form label{width:100%;margin:0 0 8px}

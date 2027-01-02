@@ -33,24 +33,19 @@ const {chromium}=require('playwright');
       await route.continue();
     });
     const ready=page.locator('.office-frame:not([data-opening])');
-    const preview=page.locator('.office-readonly-preview');
     const open=async(id,content)=>{
       const start=Date.now();
       await page.goto(base+'/file/sample-'+id,{waitUntil:'commit'});
-      await preview.getByText(content,{exact:false}).first().waitFor();
-      assert.ok(await page.locator('.office-load-status progress').isVisible());
-      const first=Date.now()-start;
+      await page.locator('.office-frame[data-opening]').waitFor({state:'attached'});
+      assert.equal(await page.locator('.office-readonly-preview,.office-progressive,.office-startup-text').count(),0);
+      assert.equal(await page.locator('.office-notice:visible').count(),0);
       release();
-      if(id===3 && process.env.SLOW_OFFICE){
-        await page.waitForFunction(()=>{
-          const progress=document.querySelector('.office-load-status progress');
-          return progress?.value>0 && progress.value<progress.max;
-        });
-        console.log(await page.locator('.office-load-status').innerText());
-      }
-      await ready.waitFor({timeout:100000});
-      assert.equal(await preview.count(),0);
-      console.log({id,previewMs:first,editableMs:Date.now()-start});
+      await ready.waitFor({timeout:120000});
+      await page.waitForFunction(()=>document.activeElement?.contentDocument?.activeElement?.id==='qtcanvas');
+      const editableMs=Date.now()-start;
+      const state=await page.evaluate(()=>activeEditor.liveOffice('live-snapshot'));
+      assert.ok(JSON.stringify(state).includes(content));
+      console.log({id,editableMs});
     };
     await open(3,'Revenue');
     assert.equal(requests.length,2);

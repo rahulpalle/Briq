@@ -347,7 +347,7 @@ async function showFileAccess(local=null,linkId=null,openFromLibrary=false,fromU
     // The sharing dialog may have been open while permissions or content changed.
     if(fromUrl && officeDefaults[current.file.type]){
       try{
-        current=await roleRequest('file-open',linkId,undefined,{},cancel.signal);
+        current=await revalidateOfficeFile(linkId,user,current,cancel.signal);
         if(!box.open)return;
         if(current.user && current.user!==user)throw Error('The signed-in account changed. Reopen the shared link.');
         if(current.role==='viewer')throw Error('Your file access is now view only.');
@@ -866,6 +866,15 @@ async function openSharedWorkingCopy(user,current){
   startSharedEdit(saved,user,current);
   return true;
 }
+async function revalidateOfficeFile(linkId,user,prior,signal){
+  const reusable=!window.betaAccount && prior?.id===linkId && prior.user===user &&
+    Number.isInteger(prior.contentVersion) && prior.file?.bytes && officeDefaults[prior.file.type];
+  const result=await roleRequest('file-open',linkId,undefined,reusable?{knownVersion:prior.contentVersion}:{},signal);
+  if(!result.unchanged)return result;
+  if(!reusable || result.user!==user || result.id!==linkId || result.contentVersion!==prior.contentVersion)
+    throw Error('The shared file changed. Reopen the link.');
+  return {...result,file:prior.file};
+}
 async function openSharedFile(linkId){
   if(!linkId)return;
   const currentEditor=activeEditor?.routeFile;
@@ -875,7 +884,8 @@ async function openSharedFile(linkId){
   try{
     const user=window.briqIdentity?.id || window.betaAccount?.email || await fileShareUser();
     if(!user)throw Error('Choose a username for this workspace, then share again.');
-    const current=await roleRequest('file-open',linkId);
+    const prepared=[...idleOfficeEngines].find(engine=>engine.prepared?.remote?.id===linkId);
+    const current=await revalidateOfficeFile(linkId,user,prepared?.prepared.remote);
     if(current.user && current.user!==user)throw Error('The signed-in account changed. Reopen the shared link.');
     if(!await openSharedWorkingCopy(user,current))return;
     updateSharedActivity(null,linkId);

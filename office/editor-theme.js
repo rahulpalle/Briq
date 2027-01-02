@@ -119,6 +119,7 @@ function styleOfficeWindows(windows, styleFonts=false, overrides={}) {
     HelpColor:0x222222,HelpTextColor:0xf2f2f2,DisableColor:0x858585,RadioCheckTextColor:0xe8e8e8,...overrides
   };
   for (const win of windows) {
+    if (!styleFonts && win?.isVisible?.()===false)continue;
     const children=win?.getWindows?.() || [];
     if (windows.length < 120) windows.push(...children);
 
