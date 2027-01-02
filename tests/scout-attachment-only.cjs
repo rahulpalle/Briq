@@ -7,7 +7,7 @@ const {chromium}=require('playwright');
 const minimum=String.raw`The minimum is \(\frac{3}{2}\), attained only when \(a=b=c=1\).
 
 1. **Rewrite the sum**
-Set \(x=1/a\), \(y=1/b\) and \(z=1/c\). Then \(xyz=1\) and \(y+z=a(b+c)\), so the sum becomes
+Set \(x=1/a,\ y=1/b,\ z=1/c\). Then \(xyz=1\) and \(y+z=a(b+c)\), so the sum becomes
 \[S=\frac{x^2}{y+z}+\frac{y^2}{x+z}+\frac{z^2}{x+y}.\]
 
 2. **Find the lower bound**
@@ -84,11 +84,25 @@ async function main(){
     assert.match(await result.innerText(),/The minimum is/);
     assert.equal(await result.locator('strong').textContent(),'The minimum is');
     assert.equal(await result.locator('.scout-inline-stop').first().textContent(),'3/2,');
+    const substitutions=log.locator('.scout-solution .scout-inline-stop').first();
+    await substitutions.locator('svg').first().waitFor();
+    assert.match(await substitutions.textContent(),/z\s*=\s*1\/c/);
+    const tops=await substitutions.locator('svg').evaluateAll(parts=>parts.map(p=>p.getBoundingClientRect().top));
+    assert.ok(Math.max(...tops)-Math.min(...tops)<1,'The substitutions should fit on one line');
     async function capture(name){
-      if(!proof)return;
+      const lead=log.locator('.scout-math-result').last();
+      const reply=lead.locator('..');
+      await reply.locator('.scout-equation svg').last().waitFor();
       for(const theme of ['light','dark']){
         await page.evaluate(t=>synchronousTheme.set(t),theme);
+        assert.deepEqual(await lead.evaluate(el=>[
+          getComputedStyle(el).borderBlockEndWidth,el.nextElementSibling.offsetHeight>0
+        ]),['0px',true]);
+        if(!proof)continue;
         await log.screenshot({path:join(proof,name+'-'+theme+'.png')});
+        const {x,y,width,height}=await reply.boundingBox();
+        await page.screenshot({path:join(proof,name+'-answer-'+theme+'.png'),
+          clip:{x:x-20,y:y-10,width:width+40,height:height+26},animations:'disabled'});
       }
     }
     await capture('minimum');
