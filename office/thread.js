@@ -1324,7 +1324,13 @@ Module.zetajs.then(bridge => {
           floatingForms=Boolean(form);
           form?.dispose?.();
         }
-        port.postMessage({ kind: 'ready', module: factory,fonts:[...fonts].sort(),preserveStructureLock,floatingForms });
+        // Capture the initial state before the first keyboard event can run.
+        // A delayed presence poll must not absorb the first edit into its baseline.
+        let baseline;
+        if(data.captureBaseline){
+          try { baseline=liveSnapshot(); } catch { /* The normal live poll retries. */ }
+        }
+        port.postMessage({ kind: 'ready', module: factory,baseline,fonts:[...fonts].sort(),preserveStructureLock,floatingForms });
       } else if(data.kind==='presentation-audio' && extension==='pptx'){
         let output='document.pptx';
         if(model.isModified()){
