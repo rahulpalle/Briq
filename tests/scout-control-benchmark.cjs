@@ -9,7 +9,7 @@ const cut=(file,from,to)=>{
 };
 const code=cut('scout-drafts','function scoutMessageEdit(','function scoutDraftPane(')+
   cut('scout-agent','function scoutReviewCommand(','function scoutReviewInChat(')+
-  cut('assistant','function createScoutVoiceSession(','async function sendAssistantMessage(');
+  cut('assistant','function releaseScoutCallPane(','async function sendAssistantMessage(');
 function trial(text,mode){
   const effects=[],life=new AbortController(),signal=life.signal;
   const work={submission:{voice:{signal}},directions:new Set(),abort(){effects.push('stop')}};
