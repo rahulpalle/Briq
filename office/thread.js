@@ -1119,6 +1119,40 @@ Module.zetajs.then(bridge => {
       try { math?.dispose(); } finally { if (files.exists(url)) files.kill(url); }
     }
   }
+  // Apply plain text to the real model, without replacing the original package,
+  // evaluating pasted formulas, or overwriting an occupied cell.
+  function insertStartupText(value) {
+    if (!value || model.isReadonly()) throw Error('This file is read-only.');
+    const controller=model.getCurrentController(),factory=formats[extension][0];
+    if(factory==='swriter'){
+      const cursor=writerCursorAt(0);
+      cursor.setString(value.replace(/\n/g,'\r'));
+      try { controller.getViewCursor().gotoRange(cursor.getEnd(),false); } catch {}
+    }else if(factory==='scalc'){
+      const sheet=controller.getActiveSheet();
+      if(sheet.isProtected())throw Error('The sheet is protected.');
+      const cursor=sheet.createCursor();
+      cursor.gotoEndOfUsedArea(true);
+      const first=sheet.getCellByPosition(0,0);
+      const used=cursor.getRangeAddress();
+      const empty=!used.EndColumn && !used.EndRow && !first.getFormula();
+      const cell=empty ? first : sheet.getCellByPosition(0,used.EndRow+1);
+      if(cell.getFormula() || cell.getIsMerged())throw Error('Choose an empty cell.');
+      cell.setString(value);
+      try { controller.select(cell); } catch {}
+    }else{
+      const page=controller.getCurrentPage();
+      const shape=model.createInstance('com.sun.star.drawing.TextShape');
+      page.add(shape);
+      try{
+        const width=page.getPropertyValue('Width');
+        shape.setPosition(new css.awt.Point({X:Math.round(width/10),Y:1500}));
+        shape.setSize(new css.awt.Size({Width:Math.round(width*0.8),Height:1400}));
+        shape.setString(value);
+      }catch(error){page.remove(shape);throw error;}
+      try { controller.select(shape); } catch {}
+    }
+  }
   function insertContent(mode, value) {
     if (!['symbol','equation'].includes(mode) || typeof value !== 'string' || !value.trim() ||
         value.length > (mode === 'symbol' ? 32 : 2048)) throw Error('Enter a symbol or equation.');
@@ -2147,6 +2181,13 @@ Module.zetajs.then(bridge => {
         port.postMessage({ kind: 'context', text: contextText(), sheetPreview });
       } else if (data.kind === 'live-view') {
         port.postMessage({kind:data.id?'live-view-result':'live-view',id:data.id,...liveView()});
+      } else if (data.kind === 'startup-text') {
+        try{
+          insertStartupText(data.value);
+          port.postMessage({kind:'startup-result',revision:++revision});
+        }catch{
+          port.postMessage({kind:'startup-result',error:true});
+        }
       } else if (data.kind === 'live-snapshot') {
         port.postMessage({kind:'live-snapshot-result',id:data.id,...liveSnapshot()});
       } else if (data.kind === 'live-apply') {

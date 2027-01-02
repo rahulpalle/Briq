@@ -501,23 +501,29 @@ async function boot() {
       if(!response.ok)throw Error('Could not download the Office data package.');
       return response.arrayBuffer();
     });
-  let packageBytes,compiledModule;
-  [interfaceFont, interfaceIcons, packageBytes, compiledModule] = await Promise.all([
+  const compilation=runtimeLease?.module;
+  // Handle a rejection even if the data package or script fails first.
+  compilation?.catch(()=>{});
+  let packageBytes;
+  [interfaceFont, interfaceIcons, packageBytes] = await Promise.all([
     readThemeAsset('../vendor/fonts/inter.ttf'),
-    readThemeAsset('runtime/workspace-icons.zip'),dataDownload,runtimeLease?.module
+    readThemeAsset('runtime/workspace-icons.zip'),dataDownload
   ]);
   if (editorReleased) return;
-  window.officeLoadProgress.complete=true;
-  if (compiledModule) {
+  if (compilation) {
     // Emscripten's pthread startup checks instanceof in this iframe's realm.
-    const localModule=structuredClone(compiledModule);
     Module.instantiateWasm=(imports,receive)=>{
-      WebAssembly.instantiate(localModule,imports).then(instance=>{
+      compilation.then(async compiled=>{
+        if(editorReleased)return;
+        window.officeLoadProgress.complete=true;
+        const localModule=structuredClone(compiled);
+        const instance=await WebAssembly.instantiate(localModule,imports);
         if (!editorReleased) receive(instance,localModule);
       }).catch(()=>notify({kind:'error',message:'The Office runtime could not start. Retry opening the file.'}));
       return {};
     };
   }
+  else window.officeLoadProgress.complete=true;
   Module.getPreloadedPackage=url=>{
     if (url!==dataUrl) return;
     const bytes=packageBytes;packageBytes=undefined;return bytes;
@@ -658,7 +664,7 @@ window.addEventListener('message', function connect(event) {
         notify({kind:'query-view',id:data.id,modified:true});return;
       }
       if (['check-edits','query-view','restore-query-view'].includes(data.kind)) officeThread.postMessage(data);
-      if (['context','convert','chart-source','scout-selection','scout-apply','scout-pivot','live-snapshot','live-apply','live-view'].includes(data.kind)) officeThread.postMessage(data);
+      if (['startup-text','context','convert','chart-source','scout-selection','scout-apply','scout-pivot','live-snapshot','live-apply','live-view'].includes(data.kind)) officeThread.postMessage(data);
     } catch {
       if(data.kind==='chart-source')return notify({kind:'chart-source',id:data.id,error:'Could not read the active worksheet.'});
       if(data.kind==='scout-selection' || data.kind==='scout-apply' || data.kind==='scout-pivot')
