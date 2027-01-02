@@ -2192,11 +2192,76 @@ const scoutUtilities=(()=>{
     return text.trim().replace(/(?:,\s*|\s+)(?:please )?(?:(?:reply|answer|respond|return|give)(?: only)?(?: with)? (?:the )?(?:final )?(?:result|answer|value|number)(?: only)?|(?:just|only) (?:the )?(?:result|answer|number)|(?:final )?(?:answer|number) only)(?:,? (?:without|no) (?:any )?(?:units?(?: (?:or|and) )?)?(?:explanation|commentary|steps)?)?[.!?]?$/i,'');
   }
 
+  // Literal built-ins only. Compute the series in constant space without
+  // running code, including empty and descending Python ranges.
+  function rangeAggregate(text){
+    if(text.length>480||!text.includes('range('))return;
+    const [question,...lines]=text.split(/\r?\n/);
+    if(!/^(?:what (?:does (?:this )?python(?: code)? print|is the output of (?:this )?python(?: code)?)|predict the python output)[?:](?: (?:reply|respond|return)(?: with)? only (?:the )?output[.!]?)?$/i.test(question))return;
+    const match=lines.join('\n').match(/^(?:\x60{3}(?:python|py)?\n)?print\(\s*(sum|len)\(\s*range\(([-+\d, \t]+)\)\s*\)\s*\)(?:\n\x60{3})?$/);
+    if(!match)return;
+    const fields=match[2].split(',').map(s=>s.trim());
+    if(fields.length>3||fields.some(v=>!/^[-+]?(?:0|[1-9]\d{0,11})$/.test(v)))return;
+    const [a,b,c='1']=fields;
+    const bounds=rangeBounds(b===undefined?'0':a,b??a,c);
+    if(!bounds)return;
+    return String(match[1]==='sum'?(bounds.first+bounds.last)*bounds.size/2n:bounds.size);
+  }
+
+  // Preserve decimal precision and refuse ambiguous units or custom formats.
+  // Only use these shortcuts when the user requested a bare result.
+  function exactShortAnswer(text,numeric){
+    if(text.length>250||/[\r\n]/.test(text))return;
+    const q=text.trim().toLowerCase().replace(/^(?:please |can you |could you )/,'').replace(/[.?!]$/,'');
+    function decimal(integer,places){
+      const digits=String(integer<0n?-integer:integer).padStart(places+1,'0');
+      return (integer<0n?'-':'')+(places?(digits.slice(0,-places)+'.'+digits.slice(-places)).replace(/\.?0+$/,''):digits);
+    }
+    const pct=q.match(/^(increase|decrease|raise|reduce) (\d+(?:\.\d+)?) by (\d+(?:\.\d+)?)(?:%| percent)$/);
+    if(pct){
+      const scale=s=>s.split('.')[1]?.length||0;
+      const digits=s=>BigInt(s.replace('.',''));
+      const places=scale(pct[3])+2;
+      const factor=10n**BigInt(places)+(/^(increase|raise)$/.test(pct[1])?1n:-1n)*digits(pct[3]);
+      return decimal(digits(pct[2])*factor,scale(pct[2])+places);
+    }
+    const cmp=q.match(/^which(?: (?:number|value))? is (larger|greater|higher|smaller|lower|less)[,:]? (-?\d+(?:\.\d+)?) (?:or|and) (-?\d+(?:\.\d+)?)$/);
+    if(cmp){
+      const [,,a,b]=cmp;
+      const places=Math.max(...[a,b].map(v=>v.split('.')[1]?.length||0));
+      const fixed=v=>BigInt(v.split('.')[0]+(v.split('.')[1]||'').padEnd(places,'0'));
+      const diff=fixed(a)-fixed(b);
+      if(diff!==0n)return (diff>0n)===/^(larger|greater|higher)$/.test(cmp[1])?a:b;
+    }
+    const time=q.match(/^(?:convert |what is )?(\d+) (day|hour|minute)s?(?:,| and)? (\d+) (hour|minute|second)s? (?:in|to) (hours|minutes|seconds)$/);
+    if(time){
+      const seconds={day:86400n,hour:3600n,minute:60n,second:1n};
+      const [first,second,target]=[seconds[time[2]],seconds[time[4]],seconds[time[5].slice(0,-1)]];
+      const total=BigInt(time[1])*first+BigInt(time[3])*second;
+      if(first>second&&total%target===0n)return String(total/target)+(numeric?'':' '+time[5]);
+    }
+    const price=q.match(/^(?:what is|calculate|find) (?:the )?(annual|yearly|monthly) (?:cost|price) (?:of|for) (\d{1,9}) (seat|user|license|subscription|account|member)s? at \$(\d{1,10}(?:\.\d{1,2})?) per \3 per month$/);
+    if(price){
+      const [whole,fraction='']=price[4].split('.');
+      const cents=BigInt(whole+fraction.padEnd(2,'0'))*BigInt(price[2])*(price[1]==='monthly'?1n:12n);
+      return (numeric?'':'$')+decimal(cents,2);
+    }
+  }
+
+  function exactRequest(prompt){
+    if(prompt.length>480)return;
+    const short=concise(prompt);
+    return rangeAggregate(short)??(short!==prompt.trim()?
+      exactShortAnswer(short,/\b(?:number|(?:no|without) units?)\b/i.test(prompt.trim().slice(short.length))):undefined);
+  }
+
   function answer(prompt){
     if(prompt.length>4000)return inspect(prompt);
     const metric=formattedMetric(prompt.trim());
     if(metric!==undefined)return metric;
     const short=concise(prompt);
+    const exact=exactRequest(prompt);
+    if(exact!==undefined)return exact;
     if(short!==prompt.trim() && /[\r\n]/.test(short)){
       const count=printedRange(short) ?? arrayQuantity(short);
       if(count)return String(count.n);
@@ -2814,7 +2879,14 @@ const scoutUtilities=(()=>{
   function automaticModels(model,options,levels,busy,task){
     return routeOptions(model,options,true,levels,busy,task);
   }
-  function automaticEffort(levels){
+  // Lower native effort only for a self-contained, literal text operation.
+  // Unknown work, follow-ups and reasoning questions keep the maximum.
+  function literalTransform(question){
+    return typeof question==='string'&&question.length<=220&&
+      /^(?:please )?(?:convert (?:this|the following)(?: text)? to (?:upper|lower|title) ?case|(?:upper|lower)case|reverse (?:this|the following) (?:word|string)|count the (?:words|characters) in (?:this|the following)(?: text)?|remove extra spaces)\s*:\s*[a-z][a-z ',.!?]*$/i.test(question.trim());
+  }
+  function automaticEffort(levels,isolatedQuestion){
+    if(levels?.includes('medium')&&literalTransform(isolatedQuestion))return 'medium';
     return levels?.includes('xhigh')?'xhigh':'high';
   }
   function voiceClarification(text){
@@ -2823,6 +2895,6 @@ const scoutUtilities=(()=>{
     const match=text.match(/\b(\d+(?:\.\d+)?)\s*(?:%|percent)\s+of\s+(\d+(?:\.\d+)?)\s*%/i);
     if(match)return 'Did you mean '+match[1]+'% of '+match[2]+', or '+match[1]+'% of '+match[2]+'%? Please repeat the full question.';
   }
-  return {answer,followUp,concise,answerTurn,turnRoute,routeOptions,automaticModels,automaticEffort,voiceClarification,taskKind,parallelReads,spokenNumbers};
+  return {answer,followUp,concise,exactRequest,answerTurn,turnRoute,routeOptions,automaticModels,automaticEffort,literalTransform,voiceClarification,taskKind,parallelReads,spokenNumbers};
 })();
 if(typeof module!=='undefined' && module.exports)module.exports=scoutUtilities;

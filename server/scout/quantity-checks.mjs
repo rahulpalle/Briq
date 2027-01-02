@@ -132,7 +132,16 @@ export function quantityCheck(prompt){
 // Never parse an identifier as a number. Preserve leading zeroes and only
 // remove a redundant matching noun when a bare number is expressly requested.
 export function requestedFormat(prompt,text){
-  if(typeof text!=='string'||text.length>100||tools.concise(prompt)===prompt.trim())return text;
+  if(typeof text!=='string'||text.length>100)return text;
+  // Strip a redundant field label only for an explicit single-field request.
+  // Preserve the identifier byte for byte, including leading zeroes.
+  const field=prompt.trim().match(/^(?:please )?(?:return|give|reply with|output) only (?:the )?([a-z]{2,30} (?:id|code|number))(?: from (?:this|the) (?:note|record|text|message))?[.?!:](?:\s|$)/i);
+  if(field){
+    const result=text.trim().match(/^([a-z]{2,30} (?:id|code|number)):\s*([a-z0-9][a-z0-9_-]{0,63})$/i);
+    if(result&&result[1].toLowerCase()===field[1].toLowerCase()&&/\d/.test(result[2])&&
+       prompt.split(/[^a-z0-9_-]+/i).includes(result[2]))return result[2];
+  }
+  if(tools.concise(prompt)===prompt.trim())return text;
   const parts=text.trim().match(/^(?:\*\*)?([a-z]{2,30})\s*(?:number|no\.)?\s*#?\s+(\d{1,24})(?:\*\*)?\.?$/i);
   if(parts&&new RegExp('\\b'+parts[1]+' (?:number|id)\\b','i').test(prompt))return parts[2];
   return text;

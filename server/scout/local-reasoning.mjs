@@ -536,7 +536,9 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
             ...(profile==='qwen35-9b-q6' && tokenChoice && rule && labels.join('')==='ABCD' && process.env.SCOUT_CHOICE_ACTIVE==='1'
               ?{lora:[{id:0,scale:1}]}:{}),
             ...(tokenChoice && !verify && rule && limit===12?{logprobs:true,top_logprobs:8}:{}),
-            temperature:0,grammar:rule,max_tokens:limit,stream:false})
+            // Reuse the loaded loopback model's matching token prefix. Send
+            // the full request every time and never cache a generated answer.
+            cache_prompt:true,temperature:0,grammar:rule,max_tokens:limit,stream:false})
         });
         if(!response.ok){reason=response.status===429?'busy':'upstream';throw Error();}
         reason='invalid-response';

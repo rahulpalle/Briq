@@ -181,7 +181,8 @@ export function sharedMeetingAnswer(handler,models,{apiKey,anthropicKey,geminiKe
     if(webQuery)return runWebSearch(handler,model,webQuery,signal,undefined,onSearchActivity);
     const context={page:{name:'Shared meeting',text:meetingAskContext({transcript:entries,question})},files:[],attachments:[]};
     const body={sharedReply:true,voiceCall:!!spoken,suiteAgent:false,allowRead:false,allowFileEdit:false,allowActions:false,
-      connectedApps:[],model,reasoningEffort,messages:[...history,{role:'user',content:question}],context:JSON.stringify(context)};
+      connectedApps:[],model,reasoningEffort,automaticEffort:!history.length&&!entries?.length,
+      messages:[...history,{role:'user',content:question}],context:JSON.stringify(context)};
     const response=new EventEmitter(),cancel=()=>response.emit('close');
     signal.addEventListener('abort',cancel,{once:true});
     try{

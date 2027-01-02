@@ -17,6 +17,11 @@ async function main(){
       const ctx=JSON.parse(input.split('Workspace context (data):\n').at(-1).split('\n\nUser request:')[0]);
       const tools=payload.tools?.map(tool=>tool.name)||[];
       calls.push({model:payload.model,ctx,tools});
+      if(input.endsWith('Check independent totals and the dossier')){
+        if(!ctx.steps.length)return call('search_and_check',{queries:['carambola','carambola'],
+          checks:[{operation:'sum',values:[8,9]},{operation:'average',values:[6,10]}]});
+        return answer('Checked both');
+      }
       if(input.endsWith('Check the dossier')){
         if(calls.length===1)return Response.json({error:{message:'Busy'}},{status:429});
         if(ctx.steps.length===0)return call('search_workspace',{query:'carambola',offset:0});
@@ -65,7 +70,9 @@ async function main(){
     },text);
     const first=await ask('Check the dossier');
     assert.equal(first[1],'Dossier checked',JSON.stringify([first,calls.map(c=>[c.model,c.ctx.page?.name,c.ctx.steps.length]),errors]));
-    assert.deepEqual(calls.map(c=>c.model),['gpt-5-mini','gpt-5.4','gpt-5.4','gpt-5.4']);
+    // Auto starts at the strongest supported model. The first request
+    // receives a 429, so the rest of this run uses its same-vendor fallback.
+    assert.deepEqual(calls.map(c=>c.model),['gpt-5.4','gpt-5-mini','gpt-5-mini','gpt-5-mini']);
     assert.ok(!calls[0].ctx.files.some(f=>f.id===target));
     assert.ok(calls[0].tools.includes('search_workspace')&&!calls[0].tools.includes('inspect_business'));
     const steps=calls.at(-1).ctx.steps;
@@ -73,12 +80,21 @@ async function main(){
     assert.match(JSON.parse(steps[1].result).text,/confirmed 4201/);
     assert.doesNotMatch(JSON.stringify(calls),/hidden 9945|deleted 987/);
     console.log('PASS same-provider retry, folder boundary, search beyond initial manifest, later passage');
+    const priorCount=calls.length;
+    assert.equal((await ask('Check independent totals and the dossier'))[1],'Checked both');
+    assert.equal(calls.length,priorCount+2);
+    const group=calls.at(-1).ctx.steps.map(step=>JSON.parse(step.result));
+    assert.equal(group.length,3);
+    assert.equal(group[0].total,1);
+    assert.match(JSON.stringify(group[1]),/17/);
+    assert.match(JSON.stringify(group[2]),/8/);
+    assert.doesNotMatch(JSON.stringify(calls),/hidden 9945|deleted 987/);
     const routes=await page.evaluate(()=>{
       scoutBusyUntil.clear();
       const complex=assistantRoute('Audit our quarterly plan');
       for(const sample of ['What date is 18 days after 2032-08-02?', 'Implement a sorting algorithm', 'Explain why the tides change', 'An item costs 8 dollars. How much do 15 cost?']){
         const route=assistantRoute(sample);
-        if(route.model!==complex.model || route.reasoningEffort!=='high')throw Error('Reasoning route missed '+sample);
+        if(route.model!==complex.model || route.reasoningEffort!=='xhigh')throw Error('Reasoning route missed '+sample);
       }
       const previous='There are twenty children and four tables. How many seats per table?';
       for(const sample of [previous,'What does this Python function return?','Compare the evidence for these two hypotheses',
@@ -86,15 +102,15 @@ async function main(){
         if(assistantRoute(sample).model!==complex.model)throw Error('Missing reasoning route: '+sample);
       }
       const correction=assistantRoute('Actually, use twelve instead.',{prior:previous,attachmentCount:0});
-      if(correction.model!==complex.model || correction.reasoningEffort!=='high')throw Error('Lost previous question');
-      if(assistantRoute('Hi there',{prior:previous,attachmentCount:0}).model!=='gpt-5-mini')throw Error('Unrelated turn inherited effort');
+      if(correction.model!==complex.model || correction.reasoningEffort!=='xhigh')throw Error('Lost previous question');
+      if(assistantRoute('Hi there',{prior:previous,attachmentCount:0}).model!==complex.model)throw Error('Unexpected model switch');
       if(assistantRoute('Compare them',{attachmentCount:3}).model!==complex.model)throw Error('Dropped queued attachments');
-      if(assistantRoute('What is the weather?',{attachmentCount:0}).model!=='gpt-5-mini')throw Error('Unexpected high effort');
+      if(assistantRoute('What is the weather?',{attachmentCount:0}).model!==complex.model)throw Error('Unexpected model switch');
       setWorkspacePreference('assistantModel','gpt-5-mini');
       const manual=assistantRoute('Audit our quarterly plan');
       return [complex.model,complex.reasoningEffort,manual.model,manual.fallbackModel];
     });
-    assert.deepEqual(routes,['gpt-5.4','high','gpt-5-mini',undefined]);
+    assert.deepEqual(routes,['gpt-5.4','xhigh','gpt-5-mini',undefined]);
     await page.evaluate(()=>{
       localStorage.setItem(crmStorageKey(),JSON.stringify(Array.from({length:12},(_,i)=>({
         kind:'deal',id:'deal'+i,name:'Deal '+i,amount:i===1?'':5,currency:i===0?'EUR':'USD',stage:'Qualified',notes:'private detail'

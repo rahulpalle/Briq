@@ -4,6 +4,8 @@ import {EventEmitter} from 'node:events';
 import {randomInt} from 'node:crypto';
 import {createScoutHandler} from '../server/scout/scout-server.mjs';
 import {sharedMeetingAnswer} from '../server/meetings/scout-room.mjs';
+import utilities from '../src/features/scout/scout-utilities.js';
+import {requestedFormat} from '../server/scout/quantity-checks.mjs';
 
 const model='gpt-6.2-sol';
 const text=value=>({type:'message',role:'assistant',content:[{type:'output_text',text:value}]});
@@ -150,6 +152,99 @@ test('only the explicitly final answer can stream on a tool-enabled turn',async(
     assert.equal(calls.at(-1).stream,undefined);
   }
   assert.equal(visible.length,1);
+  await ask('Describe rainbows.',{...opts,voiceCall:true,captionPreview:true},{},response);
+  assert.equal(calls.at(-1).stream,true);
+  assert.deepEqual(visible,['A paragraph.','A paragraph.']);
+  for(const extra of [{callFormat:'visual'},{optionalViews:true},{sharedReply:true}]){
+    await ask('Describe rainbows.',{...opts,voiceCall:true,captionPreview:true,...extra},{},response);
+    assert.equal(calls.at(-1).stream,undefined);
+  }
+});
+
+test('strict exact shortcuts agree across controllers and skip only standalone work',async()=>{
+  const {ask,calls,meeting}=fixture();
+  for(const [prompt,expected] of [
+    ['Decrease 20.50 by 12.5%. Return only the number.','17.9375'],
+    ['Which number is smaller: -2.3100 or -2.302? Answer only.','-2.3100'],
+    ['Which is greater, 9007199254740993 or 9007199254740992? Answer only.','9007199254740993'],
+    ['Convert 2 days and 10 minutes to minutes. Answer only.','2890 minutes'],
+    ['Calculate the yearly cost of 11 accounts at $2.75 per account per month. Answer only.','$363'],
+    ['What does Python print? Reply with only the output.\nprint(sum(range(14, -1, -3)))','40'],
+    ['What does Python print?\nprint(len(range(-2)))','0'],
+    ['What does Python print?\nprint(sum(range(10000000000)))','49999999995000000000']
+  ]){
+    assert.equal(utilities.answer(prompt),expected,prompt);
+    for(const voiceCall of [false,true]){
+      const res=await ask(prompt,{suiteAgent:true,allowActions:true,voiceCall});
+      assert.equal(res.value.text,expected,prompt);
+    }
+    assert.equal(await meeting({question:prompt,entries:[],history:[],spoken:true,signal:AbortSignal.timeout(5000)}),expected,prompt);
+  }
+  assert.equal(calls.length,0);
+  for(const q of ['Increase 80 by 10% and explain. Answer only.','Which is larger, 2.0 or 2? Answer only.',
+    'Convert 1 hour and 3 minutes to hours. Answer only.','What does Python print?\nprint(sum(range(1,2,0)))',
+    'What does Python print?\nprint(sum(range(4)))\nprint(7)','Decrease 500 by 20% then send it. Answer only.',
+    'What is the annual cost of 5 users at $9 per account per month? Answer only.'])
+    assert.equal(utilities.exactRequest(q),undefined,q);
+});
+
+test('automatic effort is conservative and only applies to isolated literal operations',async()=>{
+  const {ask,calls,meeting}=fixture();
+  const q='Convert this text to uppercase: hello world';
+  await ask(q,{automaticEffort:true});
+  assert.equal(calls.at(-1).reasoning.effort,'medium');
+  for(const extra of [{automaticEffort:false},{context:'{"attachments":[{"name":"memo","text":"draft"}]}'},
+    {messages:[{role:'user',content:'test'},{role:'assistant',content:'prior'},{role:'user',content:q}]}]){
+    await ask(q,{automaticEffort:true,...extra});
+    assert.equal(calls.at(-1).reasoning.effort,'xhigh');
+  }
+  await ask('Explain the economic impact of inflation.',{automaticEffort:true});
+  assert.equal(calls.at(-1).reasoning.effort,'xhigh');
+  await ask(q,{reasoningEffort:'low'});
+  assert.equal(calls.at(-1).reasoning.effort,'low');
+  await meeting({question:q,entries:[],history:[],spoken:true,signal:AbortSignal.timeout(5000)});
+  assert.equal(calls.at(-1).reasoning.effort,'medium');
+});
+
+test('independent lookups cannot add writes or bypass scope and client capabilities',async()=>{
+  const question='Find our reports and add 20 + 45.';
+  const options={suiteAgent:true,workspaceSearch:true,batchCalculations:true,parallelChecks:true};
+  const args={queries:['fee','volume'],checks:[{operation:'sum',values:[20,45]}]};
+  const {ask,calls}=fixture(()=>Response.json({output:[{type:'function_call',name:'search_and_check',arguments:JSON.stringify(args)}]}));
+  assert.deepEqual((await ask(question,options)).value.agentStep,{name:'search_and_check',args});
+  assert.equal(calls[0].parallel_tool_calls,false);
+  for(const extra of [{workspaceSearch:false},{parallelChecks:false},{sharedReply:true},{finishCalculations:true}]){
+    assert.equal((await ask(question,{...options,...extra})).status,502);
+  }
+  args.checks[0].operation='create_file';
+  assert.equal((await ask(question,options)).status,502);
+});
+
+test('single-field output preserves the exact identifier and leaves other text alone',()=>{
+  const prompt='Return only the ticket ID from this record. Ticket J-007 starts soon.';
+  assert.equal(requestedFormat(prompt,'Ticket ID: J-007'),'J-007');
+  for(const text of ['Project ID: J-007','Ticket ID: J-07','Ticket ID: J-007 (tentative)'])
+    assert.equal(requestedFormat(prompt,text),text);
+});
+
+test('fresh exact inputs agree with independent traversal, integer cents and decimal ordering',()=>{
+  for(let i=0;i<400;i++){
+    const a=randomInt(-90,91),b=randomInt(-90,91),step=randomInt(1,11)*(i%2?1:-1);
+    let total=0;
+    for(let j=a;step>0?j<b:j>b;j+=step)total+=j;
+    const code='What does Python print?\nprint(sum(range('+[a,b,step].join(', ')+')))';
+    assert.equal(utilities.exactRequest(code),String(total),code);
+    const n=randomInt(1,121),cents=randomInt(1,100000);
+    const monthly=(cents/100).toFixed(2);
+    const fee='Find the annual cost of '+n+' seats at $'+monthly+' per seat per month. Return only the number.';
+    assert.equal(utilities.exactRequest(fee),String(n*cents*12/100),fee);
+    const pct='Reduce '+monthly+' by '+n+' percent. Answer only.';
+    assert.equal(utilities.exactRequest(pct),String((100*cents-n*cents)/10000),pct);
+    const larger='Which is larger, '+a/100+' or '+b/100+'? Answer only.';
+    assert.equal(utilities.exactRequest(larger),a===b?undefined:String(Math.max(a,b)/100),larger);
+    const duration='Convert '+n+' days and '+Math.abs(b)+' minutes to seconds. Return only the number.';
+    assert.equal(utilities.exactRequest(duration),String((n*24*60+Math.abs(b))*60),duration);
+  }
 });
 
 test('hosted accounting cannot hold up verification or drop a correction from usage',async()=>{

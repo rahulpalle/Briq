@@ -1546,7 +1546,9 @@ async function assistantSources(prompt,scope,attached,request) {
     current.text=assistantFileText(scope.item);
   }
   if(sources.length)setAssistantProgress(request,assistantSourceActivity(sources));
-  for (const source of sources) {
+  // Read independent attachments in two lanes. Preserve input order and the
+  // editor version checks used when applying a later change.
+  await scoutUtilities.parallelReads(sources,async source=>{
     if(source.file && source.key && source.file.id!==scope?.item?.id){
       const latest=scoutStoredFile(source.file.id);
       if(!latest)throw Error('I can’t access “'+source.name+'” anymore. Choose an available file.');
@@ -1567,32 +1569,34 @@ async function assistantSources(prompt,scope,attached,request) {
     if(source.file && source.text==null)source.text=assistantFileText(source.file);
     if(source.file?.type==='PDF' && source.file.officeBlob){
       source.text=(await scoutPdf(source.file,request.signal)).text;
-      continue;
+      return;
     }
+    let blob;
     if (!source.text && source.file?.officeBlob) {
       setAssistantProgress(request,'Reading '+source.name);
-      const preview=await officeContext(await savedOfficeBlob(source.file),source.file.type);
+      blob=await savedOfficeBlob(source.file);
+      const preview=await officeContext(blob,source.file.type);
       source.text=preview.officeExcerpt || '';
     }
     if(source.file?.type==='Sheet' && source.file.officeBlob && !source.liveEdits){
-      const blob=await savedOfficeBlob(source.file);
+      blob??=await savedOfficeBlob(source.file);
       if(blob.size<=12*1024*1024){
         try{source.text=await scoutWorkbookExcerpt(blob,!!request.submission?.voice?.live);}
         catch(error){if(!source.text)throw error;}
       }
     }
-  }
+  },request.signal);
   if(sources.length)scoutTimeline.finish(request,assistantSourceActivity(sources).replace(/^Reading /,'Read ').replace(/^Using /,'Used '));
   return sources;
 }
 // Search saved binaries only when a scoped search is requested. Keep their
 // extracted text in this turn. The model receives matching excerpts only.
-async function scoutWorkspaceSearch(getFiles,query,offset,request){
+async function scoutSearchIndex(getFiles,request){
   scoutCheckReading(request);
   const originals=getFiles();
   const binary=originals.filter(f=>!f.trash&&!f.assistantChat&&f.officeBlob&&
     ['Doc','Slide','PDF','Sheet'].includes(f.type));
-  if(!binary.length)return scoutKnowledge.search(originals,query,offset);
+  if(!binary.length)return {current:originals,partial:0};
   const cache=request.searchExcerpts??=new Map();
   await scoutUtilities.parallelReads(binary,async file=>{
     const cached=cache.get(file.id);
@@ -1630,6 +1634,11 @@ async function scoutWorkspaceSearch(getFiles,query,offset,request){
     if(row.partial)partial++;
     return {...file,officeExcerpt:row.text};
   });
+  return {current,partial};
+}
+async function scoutWorkspaceSearch(getFiles,query,offset,request,index){
+  const {current,partial}=await (index||scoutSearchIndex(getFiles,request));
+  scoutCheckReading(request);
   const result=scoutKnowledge.search(current,query,offset);
   if(partial)result.coverage=partial+' saved file'+(partial===1?' was':'s were')+' searched by name and available excerpts only.';
   return result;
@@ -2041,7 +2050,8 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
   const visible=(scope?.item && scope.mode==='page' ? [scope.item] : scope?.items || [])
     .filter(f=>!f.trash && !f.assistantChat);
   let question=history.at(-1).content;
-  const ranked=scoutKnowledge.rank(visible,question,{contents:false}).map(row=>row.file);
+  const ranking=scoutKnowledge.rank(visible,question,{contents:false});
+  const ranked=ranking.map(row=>row.file);
   const fileTargets=new Map();
   const included=new Map();
   let manifestLength=0;
@@ -2151,8 +2161,25 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     steps.push({action,result:result.length>12000?result.slice(0,12000)+' [truncated]':result});
     while(steps.length>1 && JSON.stringify(steps).length>27000)steps.shift();
   };
+  // Only reuse text inside this invocation. A steer, different budget or
+  // changed source must invalidate the excerpt before the next tool round.
+  const excerpts=new WeakMap();
+  function excerpt(source,max){
+    const text=source.text||'';
+    const saved=excerpts.get(source);
+    if(saved&&saved.text===text&&saved.question===question&&saved.max===max)return saved.value;
+    const value=scoutKnowledge.excerpt(text,question,max);
+    excerpts.set(source,{text,question,max,value});
+    return value;
+  }
+  const relevant=new Set(ranking.filter(row=>row.score>0).map(row=>row.file.id));
   function workspaceContext(usedSources){
-    const context={page:scope && {name:(scope.pageLabel || scope.label).slice(0,300),...(scope.pageSnapshot?{availableCharacters:scope.pageSnapshot.length}:{}),text:scoutKnowledge.excerpt(scope.text||'',question,14000)},files:[...included.values()],
+    const standalone=history.length===1&&!steps.length&&!steerCount&&!sources.length&&!selection&&!receipts.length&&
+      !request.run&&!request.checkpoint&&!savedInstructions&&!memories.length&&!completed.length&&!plan;
+    const focused=standalone&&(scoutUtilities.literalTransform(question)||
+      /^(?:what is|solve|evaluate|simplify|calculate|factor|differentiate|integrate)\s+(?=[^?]*\d)[\dxyz+\-*/×÷^=().,%? $]+$/i.test(question));
+    const files=[...included.values()].filter(f=>!focused||f.open||f.current||relevant.has(f.id));
+    const context={page:scope && {name:(scope.pageLabel || scope.label).slice(0,300),...(scope.pageSnapshot?{availableCharacters:scope.pageSnapshot.length}:{}),text:excerpt(scope,14000)},files,
       ...(request.chatCharts?.length?{lastReplyCharts:request.chatCharts.slice(0,8).map(({id,name})=>({id,name}))}:{}),
       ...(lastReplyIds.length && lastReplyIds.length<=8 && lastReplyIds.every(id=>included.has(id))?{lastReplyFileIds:lastReplyIds}:{}),
       ...(completed.length?{completed}:{}),
@@ -2179,7 +2206,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       if(!source.text){if(source.image)usedSources.push(source);continue;}
       const budget=Math.max(0,64000-JSON.stringify(context).length);
       const max=Math.max(0,Math.min(12000,Math.floor(budget/left--)-source.name.length-100));
-      const text=scoutKnowledge.excerpt(source.text,question,max);
+      const text=excerpt(source,max);
       const item={name:source.name,text,...(source.file?{id:source.file.id}:{})};
       while(item.text && JSON.stringify({...context,attachments:[...context.attachments,item]}).length>65000)item.text=item.text.slice(0,Math.floor(item.text.length*.8));
       if(item.text)context.attachments.push(item);
@@ -2221,9 +2248,16 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       });
       if(payload.suiteAgent){
         if(finishCalculations)payload.finishCalculations=true;
-        else payload.batchCalculations=true;
+        else{
+          payload.batchCalculations=true;
+          if(payload.workspaceSearch)payload.parallelChecks=true;
+        }
       }
       if(request.submission?.voice)payload.voiceCall=true;
+      if(request.automaticEffort&&!selection&&!digest&&!briefing&&!webQuery&&!readWeb&&!request.run&&
+         !artifactType&&!request.inlineKind&&!webResearch&&!steps.length&&!sources.length&&!steerCount&&
+         !savedInstructions&&!memories.length&&!context.page?.text&&!context.files.length&&history.length===1)
+        payload.automaticEffort=true;
       // Web search receives only its public query and a fixed format hint,
       // never the private conversation or workspace context.
       if(request.submission?.voice?.live && !selection && !artifactType && !digest)
@@ -2238,9 +2272,14 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
          !(payload.callFormat==='visual' && (scoutVisuals.publicResearch(question) || /\b(?:live|current|today|latest|real[ -]?time|search the web|online|sources?|citations?|returns?|historical)\b/i.test(question))) &&
          (briefing || !allowActions &&
           !artifactType && (!request.inlineKind || request.inlineKind==='answer')))payload.previewText=true;
-      if(allowActions&&!payload.voiceCall&&!request.run&&!readWeb&&!artifactType&&!selection&&
-         !digest&&!briefing&&!webQuery&&!webResearch&&!steps.length&&!sources.length&&!request.inlineKind)
+      if(allowActions&&!request.run&&!readWeb&&!artifactType&&!selection&&
+         !digest&&!briefing&&!webQuery&&!webResearch&&!steps.length&&!sources.length&&!request.inlineKind&&
+         !payload.callFormat&&!payload.optionalViews&&!(payload.voiceCall&&scoutInline.needsMarketSources(question))){
         payload.previewFinalText=true;
+        // The ordinary transcript path paints captions only. Visual leads
+        // and optional views retain their own complete-message policy.
+        if(payload.voiceCall)payload.captionPreview=true;
+      }
       payload.runMetrics=true;
       payload.liveActivity=!request.run;
       let body=JSON.stringify(payload);
@@ -2539,6 +2578,38 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
           await scoutAccountAnswer(prompts[args.source],scope,request);
         scoutTimeline.finish(request,'Checked account '+args.source);
         recordStep(args,answer);
+        continue;
+      }
+      if(name==='search_and_check'){
+        if(finishCalculations||request.attachmentOnly||(!visible.length&&!included.size)||
+           !Array.isArray(args.queries)||!args.queries.length||args.queries.length>3||
+           !Array.isArray(args.checks)||!args.checks.length||args.checks.length>4)throw Error('Invalid independent checks.');
+        const keys=args.queries.map(query=>JSON.stringify(['search_workspace',null,query,null,0,completed.length]));
+        if(keys.some(key=>lookups.has(key)))throw Error('Scout stopped a repeated lookup. Try a more specific query.');
+        setAssistantProgress(request,'Searching files and checking calculations');
+        // One shared snapshot of authorized files. The arithmetic runs while
+        // the index is loading. Commit evidence only after both parts succeed.
+        const index=scoutSearchIndex(scopedFiles,request);
+        const [matches,results]=await Promise.all([
+          Promise.all(args.queries.map(q=>scoutWorkspaceSearch(scopedFiles,q,0,request,index))),
+          Promise.resolve().then(()=>args.checks.map(check=>scoutKnowledge.calculate(check)))
+        ]);
+        scoutCheckReading(request);
+        const current=new Map(scopedFiles().map(f=>[f.id,f]));
+        for(const found of matches)for(const {id,name,type,updated} of found.items){
+          const file=current.get(id);
+          if(!file||file.updated!==updated)throw Error('The workspace changed. Please retry.');
+          included.set(id,{id,name,type});
+          if(scoutEditableFile(file))fileTargets.set(id,file);
+        }
+        keys.forEach(key=>lookups.add(key));
+        matches.forEach((found,i)=>recordStep({query:args.queries[i],offset:0},found));
+        results.forEach((value,i)=>{
+          const check=args.checks[i];
+          calculations.set(JSON.stringify([check.operation,check.values]),value);
+          recordStep('Calculated from supplied values',value);
+        });
+        scoutTimeline.finish(request,'Searched workspace files and checked calculations');
         continue;
       }
       if(name==='inspect_business'||name==='search_workspace'||name==='read_workspace_passage'){
@@ -3809,7 +3880,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   const previous=priorMessages.at(-1);
   const prior=previous?.role==='assistant' && !previous.retryable && previous.replyTo &&
     priorMessages.findLast(m=>m.role==='user' && m.id===previous.replyTo && m.scopeId===selectedScope)?.text;
-  const {model,fallbackModel,reasoningEffort}=assistantRoute(fullPrompt,{attachmentCount:attached.length,prior,hasVisual:attached.some(item=>item.image)});
+  const {model,fallbackModel,reasoningEffort,automatic:automaticEffort}=assistantRoute(fullPrompt,{attachmentCount:attached.length,prior,hasVisual:attached.some(item=>item.image)});
   const skills=chatSkills(assistantThreadId);
   const agent=chatAgent(assistantThreadId);
   const guided=Boolean(agent || skills.length);
@@ -3884,6 +3955,7 @@ async function runAssistantMessage(value,submission,inputError,queued) {
   request.model=model;
   request.fallbackModel=fallbackModel;
   request.reasoningEffort=reasoningEffort;
+  request.automaticEffort=automaticEffort;
   request.scopeMode=readingMode;
   request.dataWorkspace=currentMessagesWorkspace();
   request.scopeProject=selectedScope;

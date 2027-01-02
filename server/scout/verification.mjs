@@ -183,7 +183,7 @@ export function exactCalculation(prompt,plan){
 
 export function planChecks(prompt,context){
   const expected=resultOf(utilities.concise(prompt));
-  const quantity=quantityCheck(prompt);
+  const quantity=utilities.exactRequest(prompt)??quantityCheck(prompt);
   // Only enforce machine-readable output for a direct instruction.
   const json=prompt.split(/(?:\r?\n|[.!?]\s+)/).some(part=>{
     const line=part.trim().replace(/^please\s+/i,'');
