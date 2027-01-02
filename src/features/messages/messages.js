@@ -4,7 +4,6 @@ const unsentMessages=new Map();
 const messageDate=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const messageTime=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'});
 const messageDay=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric'});
-const messageDayWithYear=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'});
 
 function messageListTimestamp(value,now=new Date()){
   const date=new Date(value);
@@ -12,7 +11,7 @@ function messageListTimestamp(value,now=new Date()){
   const yesterday=new Date(now);
   yesterday.setDate(yesterday.getDate()-1);
   if(date.toDateString()===yesterday.toDateString())return 'Yesterday';
-  return (date.getFullYear()===now.getFullYear()?messageDay:messageDayWithYear).format(date);
+  return messageDay.format(date);
 }
 
 

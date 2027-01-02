@@ -1515,12 +1515,17 @@ function showRelatedWork(file){
 function driveFileKind(file) {
   return file.type==='Chat'?(file.assistantChat?'Scout conversation':'Workspace chat'):file.type;
 }
+function isScoutCallChat(file){
+  return file.type==='Chat' && file.assistantChat && Array.isArray(file.content) &&
+    file.content.some(turn=>turn?.role==='user' && turn.scoutCall===true);
+}
 function spaceFileType(file,kind){
-  const glyph=types[file.type]?.[0] || 'doc';
-  const label=file.type || kind;
+  const call=isScoutCallChat(file);
+  const glyph=call?'callScout':types[file.type]?.[0] || 'doc';
+  const label=call?'Call':file.type || kind;
   const type=element('span','','space-file-kind');
   type.title=label;
-  type.append(workspaceTabIcon(file.type,glyph),element('span',label));
+  type.append(workspaceTabIcon(label,glyph),element('span',label));
   return type;
 }
 function spaceFilePreview(file){

@@ -37,9 +37,12 @@ const { chromium } = require('playwright');
         };
       }, theme);
       const now = Date.now();
+      const previousDay=new Date(now);
+      previousDay.setDate(previousDay.getDate()-1);
+      const lastDecember=new Date(new Date(now).getFullYear()-1,11,26,12).getTime();
       const conversation = { id: 'texts', name: 'Aadi Katyal', kind: 'direct', members: ['rahul', 'aadi'], last: 'See you then!', updated: now };
-      const channel = {id:'channel',provider:'slack',name:'design',kind:'channel',members:['rahul','aadi'],last:'Design review at noon',updated:now-86400000,unread:1,tags:[{name:'Design',color:'#a56eff'}]};
-      const group = {id:'group',provider:'Discord.com',name:'Design team',kind:'group',members:['rahul','aadi','sam'],last:'Notes are ready',updated:now-2*86400000};
+      const channel = {id:'channel',provider:'slack',name:'design',kind:'channel',members:['rahul','aadi'],last:'Design review at noon',updated:previousDay.getTime(),unread:1,tags:[{name:'Design',color:'#a56eff'}]};
+      const group = {id:'group',provider:'Discord.com',name:'Design team',kind:'group',members:['rahul','aadi','sam'],last:'Notes are ready',updated:lastDecember};
       const items = [
         { id: '1', author: 'aadi', message: 'Are we still on for the design review?', sent: now - 60000 - 6*3600000 },
         { id: '2', author: 'rahul', message: 'Yes, I’ll send the updated files before we meet.', sent: now - 60000 },
@@ -102,6 +105,13 @@ const { chromium } = require('playwright');
         const shell=await page.locator('.slack-shell').boundingBox();
         assert(inbox && shell && Math.abs(inbox.width-shell.width)<1, JSON.stringify({inbox,shell}));
         assert.equal(conversation,null);
+        const edges=await entries.locator('time').evaluateAll((times,desktop)=>times.map(time=>{
+          const range=document.createRange();
+          range.selectNodeContents(time);
+          const text=range.getBoundingClientRect();
+          return desktop?text.left:text.right;
+        }),width===1280);
+        assert.ok(Math.max(...edges)-Math.min(...edges)<1,JSON.stringify({width,edges}));
         for(const entry of await page.locator('.message-list-entry').all()){
           const time=await entry.locator('time').boundingBox();
           const dots=await entry.locator('button.toolbar-more > svg').boundingBox();
@@ -126,7 +136,10 @@ const { chromium } = require('playwright');
 
       assert.equal(await entries.count(),3);
       const channelMeta=entries.filter({hasText:'Design review at noon'}).locator('.message-list-meta');
+      const currentTime=await page.evaluate(now=>new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'}).format(now),now);
+      assert.equal(await readEntry.locator('time').textContent(),currentTime);
       assert.equal(await channelMeta.textContent(),'Yesterday');
+      assert.equal(await entries.filter({hasText:'Notes are ready'}).locator('time').textContent(),'Dec 26');
       await channelMeta.getByRole('img',{name:'Design',exact:true}).waitFor();
       const lastLabels=await sidebar.locator('[data-nav-group=Messages] > button').allTextContents();
       assert.deepEqual(lastLabels.slice(-4).map(label=>label.trim()),['Invites','Contacts','Archived','Trash']);

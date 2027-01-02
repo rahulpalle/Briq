@@ -167,7 +167,8 @@ async function check(browser,base,mode){
       if(name==='Calls')continue; // The dedicated Calls page is covered in scout-call-page.cjs.
       const trigger=button(rail,name);
       await trigger.hover();
-      await panel.getByRole('heading',{name:name==='Bots'?'Agents':name,exact:true}).waitFor();
+      await panel.getByRole('heading',{name,exact:true}).waitFor();
+      if(name==='Bots')await button(panel,'Agents').waitFor();
       const rows=panel.locator('.rail-flyout-body:visible').locator('button:visible,summary:visible');
       assert.ok(await rows.count(),name);
       const style=await panel.evaluate(el=>{
