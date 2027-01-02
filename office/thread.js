@@ -13,7 +13,7 @@ Module.zetajs.then(bridge => {
     ods: ['scalc', 'calc8'], odp: ['simpress', 'impress8'],
     doc: ['swriter','MS Word 97'], rtf: ['swriter','Rich Text Format'], xls: ['scalc','MS Excel 97'], ppt: ['simpress','MS PowerPoint 97']
   };
-  let model;
+  let model,installedFonts;
   let copiedSlide;
   let functionDescriptions;
   let hasLookupFallbacks=false, checkedLookupRevision=-1;
@@ -1119,87 +1119,6 @@ Module.zetajs.then(bridge => {
       try { math?.dispose(); } finally { if (files.exists(url)) files.kill(url); }
     }
   }
-  // Resolve and validate the entire batch before changing the Office model.
-  function applyStartupEdits(changes){
-    if(!changes?.length || model.isReadonly())throw Error('Read only');
-    const controller=model.getCurrentController(),factory=formats[extension][0];
-    const normalize=value=>value.replace(/\r\n?/g,'\n');
-    const check=ok=>{if(!ok)throw Error('The imported content differs');};
-    const actions=changes.map(change=>{
-      const {original,value,page,index}=change;
-      if(factory==='scalc'){
-        const sheet=change.sheet?model.getSheets().getByName(change.sheet):controller.getActiveSheet();
-        const cell=sheet.getCellByPosition(change.col,change.row);
-        check(!sheet.isProtected() || !cell.getPropertyValue('CellProtection').IsLocked);
-        check(!cell.getIsMerged() && cell.getPropertyValue('Validation').getPropertyValue('Type')===css.sheet.ValidationType.ANY);
-        const formula=cell.getType()===css.table.CellContentType.FORMULA;
-        const numeric=cell.getType()===css.table.CellContentType.VALUE;
-        check(formula ? cell.getPropertyValue('FormulaLocal')===original :
-          normalize(cell.getString())===original || numeric && String(cell.getValue())===original);
-        return ()=>{
-          if(value.startsWith('='))cell.setPropertyValue('FormulaLocal',compatibleFormula(value));
-          else if((numeric || !original) && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && Number.isFinite(Number(value)))cell.setValue(Number(value));
-          else cell.setString(value);
-          return ()=>{controller.setActiveSheet(sheet);controller.select(cell);};
-        };
-      }
-      const writer=factory==='swriter';
-      const draw=writer?null:model.getDrawPages().getByIndex(page);
-      if(draw && index===null)return ()=>{
-        const shape=model.createInstance('com.sun.star.drawing.TextShape');
-        draw.add(shape);
-        const width=draw.getPropertyValue('Width'),height=draw.getPropertyValue('Height');
-        shape.setPosition(new css.awt.Point({X:Math.round(width*change.x),Y:Math.round(height*change.y)}));
-        shape.setSize(new css.awt.Size({Width:Math.max(500,Math.round(width*Math.min(0.55,1-change.x))),Height:1400}));
-        shape.setString(value);
-        return ()=>{controller.setCurrentPage(draw);controller.select(shape);};
-      };
-      let text;
-      if(writer)text=model.getText();
-      else{
-        const matches=[];
-        for(let i=0;i<draw.getCount();i++){
-          const shape=draw.getByIndex(i);
-          if(shape.createTextCursor && normalize(shape.getString())===original)matches.push(shape);
-        }
-        check(matches.length===1);
-        text=matches[0];
-      }
-      check(normalize(text.getString())===original);
-      function range(start,length){
-        const cursor=text.createTextCursor();
-        cursor.gotoStart(false);
-        function move(n,select){
-          while(n>0){const step=Math.min(30000,n);check(cursor.goRight(step,select));n-=step;}
-        }
-        move(start,false);move(length,true);
-        return cursor;
-      }
-      return ()=>{
-        for(const edit of change.edits){
-          const cursor=range(edit.start,edit.remove.length);
-          check(normalize(cursor.getString())===edit.remove);
-          cursor.setString(edit.insert.replace(/\n/g,'\r'));
-        }
-        check(normalize(text.getString())===value);
-        if(writer)return ()=>controller.getViewCursor().gotoRange(range(change.caret ?? value.length,0),false);
-        return ()=>{controller.setCurrentPage(draw);controller.select(text);};
-      };
-    });
-    const undo=model.getUndoManager();
-    const title='Edit during opening';
-    undo.enterUndoContext(title);
-    let focus;
-    try{
-      for(const apply of actions)focus=apply();
-    }catch(error){
-      undo.leaveUndoContext();
-      if(undo.isUndoPossible() && undo.getCurrentUndoActionTitle()===title)undo.undo();
-      throw error;
-    }
-    undo.leaveUndoContext();
-    try{focus();}catch{}
-  }
   function insertContent(mode, value) {
     if (!['symbol','equation'].includes(mode) || typeof value !== 'string' || !value.trim() ||
         value.length > (mode === 'symbol' ? 32 : 2048)) throw Error('Enter a symbol or equation.');
@@ -1396,8 +1315,11 @@ Module.zetajs.then(bridge => {
           }
         });
         model.addDocumentEventListener(saveListener);
-        const fonts=new Set();
-        for (const font of frame.getContainerWindow().getFontDescriptors?.() || []) if (font.Name) fonts.add(font.Name);
+        // Installed fonts belong to the engine, independent of the open file.
+        if(!installedFonts){
+          const descriptors=frame.getContainerWindow().getFontDescriptors?.() || [];
+          installedFonts=[...new Set(descriptors.map(font=>font.Name).filter(Boolean))].sort();
+        }
         let floatingForms=true;
         if(factory==='swriter' || factory==='scalc'){
           const ctx=bridge.getUnoComponentContext();
@@ -1411,7 +1333,7 @@ Module.zetajs.then(bridge => {
         if(data.captureBaseline){
           try { baseline=liveSnapshot(); } catch { /* The normal live poll retries. */ }
         }
-        port.postMessage({ kind: 'ready', module: factory,baseline,fonts:[...fonts].sort(),preserveStructureLock,floatingForms });
+        port.postMessage({ kind: 'ready', module: factory,baseline,fonts:installedFonts,preserveStructureLock,floatingForms });
       } else if(data.kind==='presentation-audio' && extension==='pptx'){
         let output='document.pptx';
         if(model.isModified()){
@@ -2228,13 +2150,6 @@ Module.zetajs.then(bridge => {
         port.postMessage({ kind: 'context', text: contextText(), sheetPreview });
       } else if (data.kind === 'live-view') {
         port.postMessage({kind:data.id?'live-view-result':'live-view',id:data.id,...liveView()});
-      } else if (data.kind === 'startup-text') {
-        try{
-          applyStartupEdits(data.changes);
-          port.postMessage({kind:'startup-result',revision:++revision});
-        }catch{
-          port.postMessage({kind:'startup-result',error:true});
-        }
       } else if (data.kind === 'live-snapshot') {
         port.postMessage({kind:'live-snapshot-result',id:data.id,...liveSnapshot()});
       } else if (data.kind === 'live-apply') {

@@ -578,12 +578,7 @@ const libraryPreviews = (() => {
     return localPage(file,spaceGrid);
   }
 
-  // Opening must never start a second conversion or fetch another file revision.
-  function openingPreview(file) {
-    if (!file.officeBlob) return localPage(file,false);
-    return (revisions.get('space-slide:'+file.officeBlob) || revisions.get(file.officeBlob))?.cloneNode(true) || excerpt(file);
-  }
-  return {openingPreview,relatedPath,picture,openDrawing,card,reset,footer,recordOpen,openedTime,refreshPeople,chatPreviewMessages,sheetPreviewValues,load,packagePage};
+  return {card,reset,footer,recordOpen,openedTime,refreshPeople,chatPreviewMessages,sheetPreviewValues,load,packagePage};
 })();
 
 

@@ -483,7 +483,7 @@ async function boot() {
   // The runtime's built-in XHR throws a network error on WebKit when its frame is removed.
   const wasmUrl=Module.locateFile('soffice.wasm');
   if (parent!==window) runtimeLease=officeRuntimeOwner().acquireOfficeRuntime?.(wasmUrl);
-  const preloads=[['script',asset(runtimeScript)]];
+  const preloads=[['script',asset(runtimeScript)],['fetch',asset('runtime/soffice.data.js.metadata')]];
   if (!runtimeLease) preloads.push(['fetch',wasmUrl]);
   for (const [as,href] of preloads) {
     const link=document.createElement('link');
@@ -492,11 +492,9 @@ async function boot() {
     document.head.append(link);
   }
   const dataUrl=Module.locateFile('soffice.data');
-  const dataProgress={bytes:0};
-  window.officeLoadProgress={core:runtimeLease?.progress,data:dataProgress};
   const dataLoader=officeRuntimeOwner().officeDataBytes;
   const dataDownload=dataLoader
-    ? dataLoader(dataUrl,startupDownloads.signal,dataProgress,window.fetch.bind(window))
+    ? dataLoader(dataUrl,startupDownloads.signal,{},window.fetch.bind(window))
     : fetch(dataUrl,{signal:startupDownloads.signal}).then(response=>{
       if(!response.ok)throw Error('Could not download the Office data package.');
       return response.arrayBuffer();
@@ -515,7 +513,6 @@ async function boot() {
     Module.instantiateWasm=(imports,receive)=>{
       compilation.then(async compiled=>{
         if(editorReleased)return;
-        window.officeLoadProgress.complete=true;
         const localModule=structuredClone(compiled);
         const instance=await WebAssembly.instantiate(localModule,imports);
         if (!editorReleased) receive(instance,localModule);
@@ -523,7 +520,6 @@ async function boot() {
       return {};
     };
   }
-  else window.officeLoadProgress.complete=true;
   Module.getPreloadedPackage=url=>{
     if (url!==dataUrl) return;
     const bytes=packageBytes;packageBytes=undefined;return bytes;
@@ -664,7 +660,7 @@ window.addEventListener('message', function connect(event) {
         notify({kind:'query-view',id:data.id,modified:true});return;
       }
       if (['check-edits','query-view','restore-query-view'].includes(data.kind)) officeThread.postMessage(data);
-      if (['startup-text','context','convert','chart-source','scout-selection','scout-apply','scout-pivot','live-snapshot','live-apply','live-view'].includes(data.kind)) officeThread.postMessage(data);
+      if (['context','convert','chart-source','scout-selection','scout-apply','scout-pivot','live-snapshot','live-apply','live-view'].includes(data.kind)) officeThread.postMessage(data);
     } catch {
       if(data.kind==='chart-source')return notify({kind:'chart-source',id:data.id,error:'Could not read the active worksheet.'});
       if(data.kind==='scout-selection' || data.kind==='scout-apply' || data.kind==='scout-pivot')

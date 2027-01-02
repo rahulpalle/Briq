@@ -66,13 +66,13 @@ async function verify(browser, base, theme) {
     assert.equal(library.current,'Library');
     await shot('Space');
     await file('Project brief');
-    const progress=page.locator('.office-load-status progress');
-    await progress.waitFor();
-    assert.match(await page.locator('.office-readonly-preview').textContent(),/Our plan for the next release/);
+    const progress=page.locator('.office-frame[data-opening]');
+    await progress.waitFor({state:'attached'});
+    assert.equal(await page.locator('.office-readonly-preview,.office-progressive,.office-startup-text,.office-notice:visible').count(),0);
     assert.deepEqual(await sidebar(),library);
     await shot('Opening');
     await page.emulateMedia({reducedMotion:'reduce'});
-    assert.equal(await progress.isVisible(),true);
+    assert.ok(await progress.evaluate(el=>el.inert));
     await page.emulateMedia({reducedMotion:'no-preference'});
     resumeOffice();
     await page.locator('.office-frame:not([data-opening])').waitFor({timeout:90000});
@@ -85,7 +85,7 @@ async function verify(browser, base, theme) {
       const {data}=PNG.sync.read(await canvas.screenshot({scale:'css'}));
       const bg=data[0];
       if(data.some((value,i)=>i%4===0 && Math.abs(value-bg)>80))break;
-      assert.ok(Date.now()<deadline,'The document should paint after the preview disappears');
+      assert.ok(Date.now()<deadline,'The document should paint in the native frame');
       await page.waitForTimeout(120);
     }
     await shot('Ready');
@@ -120,7 +120,7 @@ async function verify(browser, base, theme) {
     await page.locator('#file-path input').waitFor();
     assert.deepEqual(await sidebar(),folder);
     assert.deepEqual(errors,[]);
-    console.log('PASS',theme,'startup, preview, reduced motion, editor, pinned note, starred chat and folder');
+    console.log('PASS',theme,'startup, native opening, reduced motion, editor, pinned note, starred chat and folder');
   }finally{
     resumeShell();resumeOffice();await page.close();
   }
