@@ -7,6 +7,7 @@ const modes=['Fullscreen','Window','Miniplayer'];
 
 async function exercise({page,call,type,pane,cell,wait,shot,proof}){
   page.setDefaultTimeout(45000);
+  let returnedToChat=false;
   const mode=async value=>{
     if(await call.getAttribute('data-view')!==value){
       await call.locator('.voice-options').click();
@@ -16,6 +17,7 @@ async function exercise({page,call,type,pane,cell,wait,shot,proof}){
       const call=document.querySelector('#scout-voice');
       return call.dataset.view===value && (!document.fullscreenEnabled || !!document.fullscreenElement===(value==='Fullscreen'));
     },value);
+    if(value==='Miniplayer')returnedToChat=true;
   };
   const settle=()=>page.evaluate(async()=>{
     await document.fonts.ready;
@@ -32,6 +34,8 @@ async function exercise({page,call,type,pane,cell,wait,shot,proof}){
   await wait();
   await page.waitForFunction(()=>!document.querySelector('iframe[data-scout-view=Charts]').contentWindow.scoutEditorHere()?.dirty());
   const url=page.url();
+  assert.equal(new URL(url).pathname,'/call');
+  const chatUrl=new URL('/chat/'+await page.evaluate(()=>assistantConversation().id),url).href;
   const book=await page.evaluate(async()=>{
     const file=files.find(f=>f.name==='Revenue by month');
     const library=await chartLibrary('workbook');
@@ -134,7 +138,7 @@ async function exercise({page,call,type,pane,cell,wait,shot,proof}){
       return errors;
     },{names,theme,book});
     assert.deepEqual(issues,[],context+': '+issues.join(', '));
-    assert.equal(page.url(),url);
+    assert.equal(page.url(),returnedToChat?chatUrl:url);
     comparisons+=names.length;
   }
   for(let n=1;n<=4;n++){

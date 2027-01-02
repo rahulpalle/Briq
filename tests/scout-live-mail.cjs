@@ -143,7 +143,9 @@ async function test(){
     await live.waitFor();
     await call.locator('.voice-full').click();
     await page.locator('#scout-voice[data-view=Fullscreen]').waitFor();
-    assert.equal(page.url(),base+'/chat/new','Direct Mail navigation should not create a chat turn');
+    assert.equal(page.url(),base+'/call');
+    const chatRoute=()=>page.evaluate(()=>workspaceRoute.hrefFromParams(workspaceNavigation.currentParams()));
+    assert.equal(await chatRoute(),base+'/chat/new','Direct Mail navigation should not create a chat turn');
     // The frame capture can take longer than the short fixture audio.
     const secondRead=page.waitForRequest(req=>req.url()===base+'/api/scout-voice' && req.postDataJSON()?.speak?.includes('Noah Park'),{timeout:45000});
     await say('Hey Scout, go over my recent emails.');
@@ -162,7 +164,9 @@ async function test(){
     await say('Which email mentions the partner kickoff?');
     await caption('Lena sent the kickoff email.');
     const url=page.url();
-    assert.equal(url,base+'/chat/'+await page.evaluate(()=>assistantConversation().id));
+    assert.equal(url,base+'/call');
+    const conversationUrl=base+'/chat/'+await page.evaluate(()=>assistantConversation().id);
+    assert.equal(await chatRoute(),conversationUrl);
     await mail.locator('.mailbox-row.scout-pointed[data-id=mail6]').waitFor();
     assert.equal(await mail.locator('.mailbox-row').count(),1);
     const afterLookup=modelInputs.length;
@@ -498,6 +502,7 @@ async function test(){
     assert.equal(writes.length,5);
     console.log('PASS spoken references and visible sender use the native reader without an external search');
     await call.locator('.end-voice').click();
+    await page.waitForURL(conversationUrl);
     assert.equal(await live.count(),0);
     assert.deepEqual(errors,[]);
     console.log('PASS fullscreen native Mail, microphone turns, both themes, interruptions, read-only preview, reply, approval invalidation, confirmed send, search, star, folders, compose, save and cleanup');

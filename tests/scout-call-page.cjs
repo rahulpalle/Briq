@@ -16,6 +16,8 @@ const {chromium}=require('playwright');
     await page.addInitScript(()=>{
       window.scoutVoiceEnabled=true;
       window.micRequests=0;
+      Object.defineProperty(navigator,'share',{value:async data=>{window.shared=data}});
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{window.copied=value}}});
       navigator.mediaDevices.getUserMedia=async()=>{
         window.micRequests++;
         return new AudioContext().createMediaStreamDestination().stream;
@@ -28,6 +30,7 @@ const {chromium}=require('playwright');
     const original=page.url();
     const idleHome=async()=>{
       await start.waitFor();
+      assert.equal(page.url(),url+'/call');
       assert.equal(await page.locator('.scout-call-page [aria-label^="Back"]').count(),0);
       assert.equal(await page.locator('.global-tab-bar .home-tab-navigation [aria-label="Back"]').count(),1);
     };
@@ -96,7 +99,7 @@ const {chromium}=require('playwright');
     // Give each top tab a different Calls section. Switching tabs must neither
     // reveal its underlying app nor reset the other tab to Brief.
     const bar=page.locator('.global-tab-bar');
-    const first=bar.locator('[data-workspace-selected]').first();
+    const first=bar.locator('[data-workspace-selected]:visible').first();
     const originalTab=await first.elementHandle();
     await page.evaluate(()=>{openSavedWorkspacePage({params:'view=Tasks'});});
     const second=bar.locator('.launcher-tab[title="Tasks"]');
@@ -106,12 +109,14 @@ const {chromium}=require('playwright');
     await originalTab.click();
     assert.equal(await second.getAttribute('aria-label'),'Calls');
     assert.equal(await page.locator('.scout-call-page').count(),0);
+    assert.equal(page.url(),original);
     await shortcut.click();
     await item('Pinned').click();
     for(const [tab,section] of [[second,'Recents'],[second,'Recents'],[originalTab,'Pinned']]){
       await tab.click();
       await page.locator('.scout-call-page').getByRole('heading',{name:section,exact:true}).waitFor();
       assert.equal(await page.title(),'Calls — Briq');
+      assert.equal(page.url(),url+'/call');
       assert.equal(await first.getAttribute('aria-label'),'Calls');
       assert.equal(await item(section).getAttribute('aria-current'),'page');
       assert.equal(await bar.locator('[data-calls-page]').count(),2);
@@ -254,6 +259,7 @@ const {chromium}=require('playwright');
     const expectCalls=async section=>{
       if(section==='Brief')await idleHome();
       else await page.locator('.scout-call-page').getByRole('heading',{name:section,exact:true}).waitFor();
+      assert.equal(page.url(),url+'/call');
       assert.equal(await page.title(),'Calls — Briq');
       assert.equal(await item(section).getAttribute('aria-current'),'page');
       assert.equal(await first.getAttribute('aria-label'),'Calls');
@@ -263,6 +269,7 @@ const {chromium}=require('playwright');
     await expectCalls('Brief');
     for(const group of ['Agents','Calendar','Tasks','Mail','Messages','Meetings','Space','Browse','Home']){
       await app(group);
+      assert.notEqual(new URL(page.url()).pathname,'/call');
       await step('Back');
       await expectCalls('Brief');
       console.log('PASS Calls →',group,'→ Back');
@@ -285,6 +292,9 @@ const {chromium}=require('playwright');
     await start.click({modifiers:['Shift']});
     await page.locator('#scout-voice[open][data-view="Window"]').waitFor();
     await app('Agents');
+    await page.waitForURL(url+'/agents');
+    assert.equal(await call.getAttribute('data-view'),'Miniplayer');
+    assert.equal(await bar.locator('[data-live-scout-tab]:not([data-calls-page])').count(),1);
     await step('Back');
     await expectCalls('Brief');
     assert.equal(await call.getAttribute('data-view'),'Miniplayer');
@@ -352,6 +362,40 @@ const {chromium}=require('playwright');
     assert.equal(await bar.locator('[data-calls-page]').count(),1);
     assert.equal(await page.locator('.scout-call-page').count(),0);
     console.log('PASS reload keeps independent Calls tabs and respects dismissal and hangup');
+    await page.goto(url+'/call',{waitUntil:'domcontentloaded'});
+    await expectCalls('Brief');
+    assert.equal(await call.isVisible(),false);
+    await app('Mail');
+    await page.waitForURL(url+'/mail');
+    await shortcut.click();
+    await item('Scheduled').click();
+    await expectCalls('Scheduled');
+    await reloadCalls('Scheduled');
+    await page.keyboard.press('Escape');
+    await page.waitForURL(url+'/mail');
+    console.log('PASS direct /call and Calls over Mail keep a clean URL and restore the underlying page');
+    for(const path of ['/mail','/chat/new']){
+      await page.goto(url+path,{waitUntil:'domcontentloaded'});
+      await shortcut.click();
+      await expectCalls('Brief');
+      const current=bar.locator('[data-calls-page]:visible').first();
+      const menu=page.locator('.workspace-tab-context:popover-open');
+      const action=name=>menu.getByRole('menuitem',{name,exact:true});
+      await current.click({button:'right'});
+      await action('Copy').click();
+      await action('Copy link').click();
+      assert.equal(await page.evaluate(()=>window.copied),url+'/call');
+      await current.click({button:'right'});
+      await action('Share').click();
+      assert.deepEqual(await page.evaluate(()=>window.shared),{title:'Calls',url:url+'/call'});
+      await page.evaluate(()=>{window.shared=null});
+      await bar.getByRole('button',{name:'Selected tab actions',exact:true}).click();
+      await page.locator('.library-popup:popover-open').getByText('Share',{exact:true}).click();
+      assert.deepEqual(await page.evaluate(()=>window.shared),{title:'Calls',url:url+'/call'});
+      await page.keyboard.press('Escape');
+      assert.equal(page.url(),url+path);
+    }
+    console.log('PASS both Calls menus share only /call without saving an empty chat');
     assert.deepEqual(errors,[]);
   }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

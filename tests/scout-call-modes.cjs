@@ -230,10 +230,11 @@ async function test(){
     });
     const call=page.locator('#scout-voice');
     const pane=name=>call.locator('iframe[data-scout-view="'+name+'"]').contentFrame();
+    const parent=page.url();
     await page.click('#scout-voice-launch');
     await page.click('#scout-call-start');
     await page.locator('#scout-voice[data-state=Listening]').waitFor();
-    const parent=page.url();
+    assert.equal(page.url(),new URL('/call',url).href);
     const type=text=>call.evaluate((d,value)=>{
       const form=d.querySelector('footer form');form.querySelector('input').value=value;form.requestSubmit();
     },text);
@@ -328,6 +329,7 @@ async function test(){
     await page.locator('iframe.live-tab-body:visible').first().waitFor();
     await page.evaluate(()=>synchronousTheme.set('light'));
     await page.setViewportSize({width:820,height:690});
+    const originalUrl=page.url();
     await page.click('#scout-voice-launch');
     await page.click('#scout-call-start');
     await page.locator('#scout-voice[data-state=Listening]').waitFor();
@@ -336,7 +338,7 @@ async function test(){
     await pane('Mail').locator('.mailbox-row').first().waitFor();
     await caption('Here’s your inbox.');
     await shot('light-window');
-    const originalUrl=page.url();
+    assert.equal(page.url(),new URL('/call',url).href);
     await call.locator('.voice-back').click();
     await page.locator('#scout-voice[open][data-view=Miniplayer]').waitFor();
     assert.equal(page.url(),originalUrl);

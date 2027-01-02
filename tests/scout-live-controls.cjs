@@ -106,7 +106,8 @@ async function test(){
     assert.equal(await filter.inputValue(),'Stream');
     await approve('Apply');
     await done();
-    const parent=page.url();
+    assert.equal(page.url(),base+'/call');
+    const parent=base+'/chat/'+await page.evaluate(()=>assistantConversation().id);
     assert.match(new URL(parent).pathname,/^\/chat\/[0-9a-f-]+$/);
     assert.equal(await filter.inputValue(),'Completed');
     assert.match(modelInputs.at(-1).replaceAll('\\"','"'),/"dispatched":"Show tasks","verified":true/);
@@ -133,6 +134,7 @@ async function test(){
     resume();
     await page.waitForFunction(()=>document.querySelector('.voice-caption').textContent==='Finished.');
     assert.equal(await call.getAttribute('data-view'),'Miniplayer');
+    assert.equal(page.url(),parent);
     assert.deepEqual(await visible(),['Calendar','Tasks']);
     await call.locator('.voice-restore').click();
     await call.locator('.voice-full').click();

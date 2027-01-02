@@ -56,7 +56,8 @@ async function test(){
     await page.locator('#scout-voice[data-state=Listening]').waitFor();
     await call.locator('.voice-full').click();
     await page.locator('#scout-voice[data-view=Fullscreen]').waitFor();
-    let parent=page.url();
+    const parent=page.url();
+    assert.equal(new URL(parent).pathname,'/call');
     const type=text=>call.evaluate((d,value)=>{
       const form=d.querySelector('footer form');form.querySelector('input').value=value;form.requestSubmit();
     },text);
@@ -201,7 +202,7 @@ async function test(){
     await reply('432');
     // The first real turn saves /chat/new. View commands must stay on that thread.
     const threadId=await page.evaluate(()=>assistantConversation().id);
-    parent=new URL('/chat/'+threadId,parent).href;
+    assert.equal(await page.evaluate(()=>workspaceNavigation.currentParams().get('chat')),threadId);
     assert.equal(page.url(),parent);
     await type('Double that');
     await reply('864');
@@ -332,6 +333,7 @@ async function test(){
     await call.locator('.voice-caption').filter({hasText:'Entire workspace and current page'}).waitFor();
     assert.equal(await call.locator('.scout-live').count(),0);
     await call.locator('.end-voice').click();
+    await page.waitForURL(new URL('/chat/'+threadId,parent).href);
     assert.equal(await call.locator('.live-picker,[aria-controls="live-picker"]').count(),0);
     assert.deepEqual(errors,[]);
     assert.deepEqual([...geometry],[]);

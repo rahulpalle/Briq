@@ -725,6 +725,9 @@ window.renderToolsNavigation = renderToolsNavigation;
 // chat, unsent draft, tab and split panes when the user chooses to call.
 let callPage=null;
 const callPages=new Set();
+function callsTabLink(tab){
+  return tab && [...callPages].some(page=>page.owns(tab)) ? workspaceRoute.hrefFromParams({calls:1}) : null;
+}
 function syncCallPages(){
   const selected=window.meetingTabButton(window.activeMeetingWorkspaceTab());
   let next=null;
@@ -778,6 +781,8 @@ function showCallPage(launcher,startCall,restoredSection,reloadOwner){
   let collapsed=false;
   function attach(){
     document.body.append(page);
+    // Calls owns the visible address, while the mounted app keeps its tab history.
+    history.replaceState(history.state,'',workspaceRoute.hrefFromParams({calls:1}));
     previousTitle=document.title;
     document.title='Calls — Briq';
     if(contextOverlaysPage())dismissSidebar();
@@ -787,6 +792,10 @@ function showCallPage(launcher,startCall,restoredSection,reloadOwner){
   function detach(){
     collapsed=document.body.classList.contains('context-closed');
     page.remove();
+    if(workspaceRoute.paramsFromLocation().has('calls')){
+      const params=pageNavigation()?.currentParams() || new URLSearchParams('chat=new');
+      history.replaceState(history.state,'',workspaceRoute.hrefFromParams(params));
+    }
     if(document.title==='Calls — Briq')document.title=previousTitle;
     document.body.classList.toggle('context-closed',closed);
     dismissSidebar();
@@ -1254,7 +1263,7 @@ for(const menu of [tabMenu,leftTabMenu,drawerMenu]) menu.panel.addEventListener(
       showSplitPicker(menu,tab);
     })] : [])
   const close=()=>menu.panel.hidePopover();
-  const items=owner?.workspaceTabActions?.(drawer,close) ??
+  const items=owner?.workspaceTabActions?.(drawer,close,null,!settings && callsTabLink(tab)) ??
     (tab && owner?.tabNavigationController ? pageTabActions(tab,owner,close) : []);
   if(!drawer && !settings){
     const saved=readSavedPages();
@@ -1396,7 +1405,8 @@ function openTabContext(event){
   menu.role='menu';
   menu.ariaLabel='Tab actions';
   const close=()=>{if(menu.matches(':popover-open'))menu.hidePopover()};
-  const fileActions=!page && owner.workspaceTabActions(false,close,context);
+  const callLink=callsTabLink(tab);
+  const fileActions=!page && owner.workspaceTabActions(false,close,context,callLink);
   const actions=fileActions || pageTabActions(tab,owner,close,context);
   const byName=new Map(actions.map(node=>[node.textContent,node]));
   const rowAction=(name,icon,run)=>{
@@ -1411,7 +1421,7 @@ function openTabContext(event){
     const node=rowAction(label,icon,()=>{
       // Dialogs live in their document. Bring it forward only for commands
       // that require interaction, never on opening the context menu.
-      if(fileActions && frame?.hidden && !['Pin','Unpin','Copy'].includes(name)){
+      if(fileActions && frame?.hidden && !['Pin','Unpin','Copy'].includes(name) && !(callLink && name==='Share')){
         if(side<0)showBodies(tab);
         else placeInPane(tab,side);
       }
@@ -1420,7 +1430,7 @@ function openTabContext(event){
     node.disabled=!control;
     return node;
   };
-  const title=tab.title || tab.textContent;
+  const title=callLink?'Calls':tab.title || tab.textContent;
   const clipboard=async text=>{
     try{await navigator.clipboard.writeText(text)}catch{workspacePrompt('Copy',text)}
   };
@@ -1474,7 +1484,7 @@ function openTabContext(event){
     previous.prepend(outlineIcon('previous'));
     previous.role='menuitem';
     previous.tabIndex=-1;
-    const link=rowAction('Copy link','link',()=>clipboard(workspaceRoute.hrefFromParams(params)));
+    const link=rowAction('Copy link','link',()=>clipboard(callLink || workspaceRoute.hrefFromParams(params)));
     const items=[previous,line(),link,rowAction('Copy title','copy',()=>clipboard(title))];
     if(byName.has('Copy'))items.push(native('Copy','fileChanges','Make a copy'));
     render(items,link);
@@ -1496,12 +1506,17 @@ function openTabContext(event){
   document.body.append(menu);
   render(main,main.find(node=>node.matches('button:enabled')));
 }
+async function sharePageLink(title,url){
+  if(!navigator.share)return workspacePrompt('Share page link',url);
+  try{await navigator.share({title,url})}catch(error){if(error.name!=='AbortError')workspacePrompt('Share page link',url)}
+}
 // Page tabs have no backing document. Keep their actions separate from file
 // commands, even when the same tab previously displayed a file or chat.
 function pageTabActions(tab,owner,close,context){
   const page=context?.page;
   const params=page?.params ?? owner.tabNavigationController.currentParams().toString();
-  const url=workspaceRoute.hrefFromParams(params);
+  const callLink=callsTabLink(tab);
+  const url=callLink || workspaceRoute.hrefFromParams(params);
   const title=tab.title || owner.workspaceTabLocation().title;
   const saved=readSavedPages();
   const record=saved.find(row=>row.id===tab.dataset.savedPageId && row.params===params);
@@ -1547,10 +1562,7 @@ function pageTabActions(tab,owner,close,context){
       const link={...create('Note',title,url),parent};
       save([...files,link]);
     }))]:[]),
-    action('Share',async()=>{
-      if(!navigator.share)return workspacePrompt('Share page link',url);
-      try{await navigator.share({title,url})}catch(error){if(error.name!=='AbortError')workspacePrompt('Share page link',url)}
-    }),
+    action('Share',()=>sharePageLink(callLink?'Calls':title,url)),
     action(record?.archived?'Unarchive':'Archive',()=>{
       if(storePage({archived:!record?.archived}) && !record?.archived)dismiss();
     }),
@@ -1574,7 +1586,7 @@ function pageTabActions(tab,owner,close,context){
     ]))),
   ];
 }
-window.workspaceTabActions=(inDrawer,close,context)=>{
+window.workspaceTabActions=(inDrawer,close,context,callLink)=>{
   const background=context?.background;
   const id = background?.chatId || assistantThreadId;
   const editorFile = background || inDrawer || !searchPage.hidden ? null : activeEditor?.routeFile;
@@ -1635,7 +1647,8 @@ window.workspaceTabActions=(inDrawer,close,context)=>{
         if(current)change(current,{parent});
       });
     })]:[]),
-    action('Share',item=>manageShare(item)),
+    // Sharing Calls must never create or share the underlying chat or file.
+    callLink?button('Share',()=>{close();sharePageLink('Calls',callLink)}):action('Share',item=>manageShare(item)),
     action('Archive',item=>{
       const existing=files.find(f=>f.archiveFolder&&!f.trash);
       const archive=existing || {...create('Folder','Archive'),archiveFolder:true,parent:null};
@@ -2554,7 +2567,8 @@ function syncParentTabLocation(href, push=false, source=null){
   if(next.origin!==location.origin)return;
   const target=next.pathname+next.search+next.hash;
   const page=frame.contentWindow.workspaceTabLocation?.();
-  if(page?.title && !callPage?.owns(window.meetingTabButton(frame)) && document.title!==page.title+' — Briq')document.title=page.title+' — Briq';
+  if(callPage?.owns(window.meetingTabButton(frame)))return;
+  if(page?.title && document.title!==page.title+' — Briq')document.title=page.title+' — Briq';
   if(location.pathname+location.search+location.hash===target)return;
   const sameRoute=window.workspaceRoute && workspaceRoute.paramsFromLocation(location).toString()===workspaceRoute.paramsFromLocation(next).toString();
   history[sameRoute?'replaceState':'pushState']({...history.state,settingsPage:null},'',target);
@@ -3439,7 +3453,7 @@ if(window.parent===window){
   const entry=performance.getEntriesByType('navigation')[0];
   const launchUrl=new URL(entry?.name || location.href);
   const settingsLaunch=workspaceRoute.paramsFromLocation(launchUrl).has('settings');
-  const launchParams=workspaceRoute.paramsFromLocation(settingsLaunch?location:launchUrl);
+  const launchParams=workspaceRoute.paramsFromLocation(settingsLaunch || workspaceNavigation.initialCalls?location:launchUrl);
   const explicitChat=launchParams.has('chat') || launchParams.get('new')==='Chat';
   const emptyLayout=layout && !layout.top.length && !layout.panes;
   const explicitShared=launchParams.has('shared') || launchParams.has('sharedFile');
@@ -3538,6 +3552,7 @@ if(window.parent===window){
     else createLauncherTab();
   }
   if(settingsLaunch)window.showSettingsPage(workspaceNavigation.initialSettings);
+  if(workspaceNavigation.initialCalls && !callPage)window.restoreCallsPage?.(activeTabFrame()?.contentWindow || window,'');
   if(layout?.scoutDrawer){
     const {overlay,sidebarOpen}=layout.scoutDrawer;
     // On narrow screens the open sidebar positions Scout below the toolbar.

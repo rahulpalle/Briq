@@ -24,6 +24,7 @@ const workspaceRoute = (() => {
     const [first,second,third,fourth] = parts;
     if(first==='meetings' && !third && meetingLinks.decode(second))params.set('meetingCode',second);
     if (first==='settings') { params.set('settings','1'); return params; }
+    if (first==='call' && !second) { params.set('calls','1'); return params; }
     if (first==='browser' || (first==='home' && !second)) { params.set('splitSearch', params.get('q') || ''); params.delete('q'); return params; }
     if(first==='space' && spaceSections.has(second)){
       params.set('view',spaceSectionView(second));
@@ -86,6 +87,7 @@ const workspaceRoute = (() => {
 
   function pathFromParams(params) {
     if (params.has('settings')) return '/settings';
+    if (params.has('calls')) return '/call';
     if (params.has('splitSearch')) return '/home';
     if (params.has('sharedFile')) return '/share/'+encode(params.get('sharedFile'))+'/file';
     if (params.has('shared')) return '/share/'+encode(params.get('shared'));
@@ -129,7 +131,7 @@ const workspaceRoute = (() => {
       url.hash = source.size ? 'workspace?'+source : '';
       return url.href;
     }
-    const used = new Set(['settings','meetingCode']);
+    const used = new Set(['settings','calls','meetingCode']);
     const path = pathFromParams(source);
     url.pathname = path;
     url.hash = '';
@@ -406,18 +408,19 @@ const workspaceNavigation = (() => {
     // A frame and its parent share Chrome's session history. Only the
     // parent should push the destination when navigating out of Settings.
     // A transient call surface must not add entries to the outer tab's history.
-    const push = !window.frameElement?.hasAttribute('data-scout-view') && !replace && !savedDraft && (url!==entry.url || entry.callsSection!=null || !!history.state?.settingsPage) &&
+    const callsVisible=!!document.querySelector('body > .scout-call-page');
+    const push = !callsVisible && !window.frameElement?.hasAttribute('data-scout-view') && !replace && !savedDraft && (url!==entry.url || entry.callsSection!=null || !!history.state?.settingsPage) &&
       !(window!==top && currentSettings());
     const tabOwnsLocation = window.parent===window && document.querySelector('iframe.live-tab-body[data-nav-active]:not([hidden])');
     entry = {...snapshot(),searchReturn:!push && url===entry.url?entry.searchReturn:null,url:tabOwnsLocation?location.href:url,from:push ? entry.url : entry.from,index:entry.index + Number(push)};
-    if (!tabOwnsLocation) history[push?'pushState':'replaceState']({...history.state,settingsPage:null,[key]:entry},'',url);
+    if (!tabOwnsLocation) history[push?'pushState':'replaceState']({...history.state,settingsPage:null,[key]:entry},'',callsVisible?address({calls:1}):url);
     if (window.parent!==window) window.parent.syncWorkspaceTabLocation?.(url, push, window.frameElement);
     if(!tabOwnsLocation)recordPage(replace || savedDraft);
     const fileName = activeEditor && $('file-path').querySelector('input')?.value;
     const chatName = params.has('chat') && (assistantConversation()?.name || 'New chat');
     // Home replaces the page in this slot, but the previous page's crumb stays mounted.
     // The page under Calls still owns the route, but Calls owns the visible title.
-    if(!tabOwnsLocation && !document.querySelector('body > .scout-call-page'))document.title = (params.has('splitSearch') ? 'Home' :
+    if(!tabOwnsLocation && !callsVisible)document.title = (params.has('splitSearch') ? 'Home' :
       fileName || chatName || selectedPlugin?.name || $('crumb').textContent)+' — Briq';
   }
 
@@ -626,6 +629,11 @@ const workspaceNavigation = (() => {
     }catch{return null}
   }
   const reloadLayout=readReloadLayout();
+  // Only the dedicated Calls page owns /call. A floating call, a meeting
+  // or a query parameter on another page must not change that page's route.
+  const initialCalls=window===top && (location.protocol==='file:'
+    ? routeParams(new URL(location.href)).has('calls')
+    : location.pathname==='/call' || location.pathname==='/call/');
   const initialSettings=history.state?.settingsPage;
 
   function initialize() {
@@ -645,9 +653,15 @@ const workspaceNavigation = (() => {
     const native=(panes?.flat() || reloadLayout?.top)?.find(tab=>tab.native);
     const focused=reloadLayout?.focusedPane;
     const selected=panes?panes[focused]?.[reloadLayout.active[focused]]:reloadLayout?.top[reloadLayout.selected];
+    // Restore the private workspace beneath Calls before the shell mounts.
+    // A shared /call link starts on Brief with no prior tab or microphone.
+    if(initialCalls){
+      entry.url=address(new URLSearchParams(selected?.params || 'chat=new'));
+      history.replaceState(history.state,'',entry.url);
+    }
     // A focused split chat owns the URL, not the app in the native pane.
     // Restore that app before the shell rebuilds the two tab strips.
-    if(native && native!==selected && (!panes || (selected && route.has('chat'))))
+    if(native && native!==selected && (!panes || initialCalls || (selected && route.has('chat'))))
       restore(state,true,new URLSearchParams(native.params));
     else if (!state && !location.hash && !route.size && bareHome) {render();commit(true);}
     else restore(state,true);
@@ -671,5 +685,5 @@ const workspaceNavigation = (() => {
     document.querySelector('main').addEventListener('scroll',rememberScroll,{passive:true});
     document.addEventListener('click',remember,true);
   }
-  return {initialize,savedTrail,restoreTrail,rememberTab,rememberCalls,get restoringPosition(){return restoringPosition},initialSettings,recordPage,currentSettings,recordSettings,leaveSettings,step,canStep,layoutKey,reloadLayout,currentParams,setSearchReturn,remember,changed,backToList,scroller,restoreScroll};
+  return {initialize,savedTrail,restoreTrail,rememberTab,rememberCalls,get restoringPosition(){return restoringPosition},initialSettings,initialCalls,recordPage,currentSettings,recordSettings,leaveSettings,step,canStep,layoutKey,reloadLayout,currentParams,setSearchReturn,remember,changed,backToList,scroller,restoreScroll};
 })();

@@ -50,12 +50,14 @@ async function test(exercise){
     });
     const call=page.locator('#scout-voice');
     const pane=name=>call.locator('iframe[data-scout-view="'+name+'"]').contentFrame();
+    const workspace=page.url();
     await page.click('#scout-voice-launch');
     await page.click('#scout-call-start');
     await page.locator('#scout-voice[data-state=Listening]').waitFor();
     await call.locator('.voice-full').click();
     await page.locator('#scout-voice[data-view=Fullscreen]').waitFor();
     const parent=page.url();
+    assert.equal(parent,new URL('/call',workspace).href);
     const type=text=>call.evaluate((d,value)=>{
       const form=d.querySelector('footer form');form.querySelector('input').value=value;form.requestSubmit();
     },text);
@@ -100,7 +102,7 @@ async function test(exercise){
     }
     if(exercise){
       await exercise({page,call,type,voice,pane,shot,show,shown,verifyHeaders});
-      assert.equal(page.url(),parent);
+      assert.equal(page.url(),await page.locator('.scout-call-page').count()?parent:workspace);
       assert.deepEqual(errors,[]);
       assert.deepEqual(writes,[]);
       return;
@@ -332,7 +334,7 @@ async function test(exercise){
     await once('Open calendar','Entire workspace and current page');
     assert.deepEqual(await shown(),[]);
     await call.locator('.end-voice').click();
-    assert.equal(page.url(),parent);
+    assert.equal(page.url(),workspace);
     assert.deepEqual(errors,[]);
     assert.deepEqual(writes,[]);
     console.log('PASS user takeover, stop, revoked access, no account writes or page errors');
