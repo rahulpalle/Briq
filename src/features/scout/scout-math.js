@@ -204,6 +204,7 @@ const scoutMath=(()=>{
   }
   function speech(text){
     if(format.literal(text))return text;
+    text=answerText(text);
     let out='',pos=0;
     for(const m of formulas(text,false,Infinity)){
       out+=text.slice(pos,m.start)+readable(m.tex,true);
@@ -354,6 +355,29 @@ const scoutMath=(()=>{
     return result;
   }
 
+  // Treat a standalone Markdown rule between answer sections as one
+  // paragraph break. Keep prompts, fenced examples and math source intact.
+  const divider=/^ {0,3}-{3,}[ \t]*\r?$/;
+  function answerLines(text){
+    const rows=lines(text);
+    if(!text.includes('---') || !rows.some(row=>divider.test(row)))return rows;
+    const out=[];
+    for(let i=0;i<rows.length;){
+      const code=format.fenced(rows,i);
+      if(code){
+        while(i<=code.end && i<rows.length)out.push(rows[i++]);
+      }else if(divider.test(rows[i])){
+        while(out.length && !out.at(-1).trim())out.pop();
+        i++;
+        while(i<rows.length && !rows[i].trim())i++;
+        if(out.length && i<rows.length)out.push('');
+      }else out.push(rows[i++]);
+    }
+    return out.length?out:rows;
+  }
+  function answerText(text){
+    return text.includes('---')?answerLines(text).join('\n'):text;
+  }
   function formatted(host,rows,write=simple,readOnly=false){
     const render=(el,source)=>{
       if(!append(el,source,write))write(el,source);
@@ -452,7 +476,7 @@ const scoutMath=(()=>{
     if(options.literal||format.literal(text)||options.prompt&&format.exact(options.prompt)||
       options.streaming&&rawData(text))host.textContent=text;
     else {
-      formatted(host,lines(options.streaming?preview(text):text),write,true);
+      formatted(host,answerLines(options.streaming?preview(text):text),write,true);
       if(!options.streaming && host.classList.contains('scout-math-reply'))resultLead(host);
     }
   }
@@ -518,6 +542,6 @@ const scoutMath=(()=>{
     if(compact)gap.before(button);
     else controls.append(button);
   }
-  return {append,show,prompt,lines,formatted,speech,work,formulas,preview,compose,bindComposer};
+  return {append,show,prompt,lines,answerLines,answerText,formatted,speech,work,formulas,preview,compose,bindComposer};
 })();
 if(typeof module!=='undefined')module.exports=scoutMath;

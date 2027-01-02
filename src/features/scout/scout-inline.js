@@ -420,7 +420,7 @@ const scoutInline=(()=>{
       return;
     }
     const layout=typeof scoutMath!=='undefined' && kind!=='draft' && !sources.length;
-    const lines=layout?scoutMath.lines(text):text.split('\n');
+    const lines=layout?scoutMath.answerLines(text):text.split('\n');
     if(layout&&scoutMath.formatted(host,lines,appendScoutMarkdown))return;
     if(kind==='draft' && !/^\s*```/m.test(text)){
       host.append(snippet('draft',text.trim(),context));

@@ -507,7 +507,7 @@ window.installScoutVoice=function(launcher,showCallPage){
     const spoken=scoutMath.speech(body).replace(/(\x60{3}|~{3})[\s\S]*?\1/g,'')
       .replace(/^\s*\|.*\|\s*$/gm,'').replace(/!?\[([^\]]*)\]\([^)]+\)/g,'$1')
       .replace(/^\s*(?:#{1,6}|[-*+])\s+/gm,'').replace(/\s+/g,' ').trim() || 'Your result is ready.'
-    let line=reply.webCitations?.length?spoken:body
+    let line=reply.webCitations?.length?spoken:scoutMath.answerText(body)
     if(!rich && !reply.presentation && !reply.webCitations?.length && /[*_\x60]|~~|\]\(https?:/.test(body) && !/^\s*(?:\x60{3}|~{3})draft\b/im.test(reply.text)){
       line=document.createElement('span')
       scoutMath.show(line,body)

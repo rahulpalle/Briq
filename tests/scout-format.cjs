@@ -29,6 +29,19 @@ test('only a repeated arithmetic result can start closed and the user can always
       math+'\n\nMore context.',math.replace('Then','注意'),math.replace('137,200','137,200 kg')])assert.equal(repeatedCalculation(text,question),false);
 });
 
+test('standalone answer dividers become one paragraph break, preserving markdown data and code',()=>{
+  for(const gap of ['\n---\n','\n\n---\n\n','\n  ----  \n---\n']){
+    const text='The answer is 42.'+gap+'Six groups of seven.';
+    assert.equal(math.answerText(text),'The answer is 42.\n\nSix groups of seven.');
+    assert.equal(math.speech(text),math.answerText(text));
+  }
+  for(const text of ['-7 - 3 = -10','A---B','\x60---\x60','---','A | B\n---|---\n1 | 2',
+    '    ---\n    more code','\\[\nx\n---\ny\n\\]','~~~yaml\n---\nx: 1\n~~~','\x60\x60\x60\n---\nunfinished']){
+    assert.equal(math.answerText(text),text);
+  }
+  assert.equal(math.answerText('Done.\n---\n~~~yaml\n---\nx: 1\n~~~'),'Done.\n\n~~~yaml\n---\nx: 1\n~~~');
+});
+
 test('dense answers get only whitespace changes at sentence boundaries',()=>{
   for(const count of [1,6,45,180]){
     const input=Array.from({length:count},(_,i)=>

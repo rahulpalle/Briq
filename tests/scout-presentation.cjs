@@ -92,6 +92,25 @@ async function run(){
     assert.deepEqual(streamed,[['**as typed** x^2',0],['{"partial":"x^2 **do not style**',0],
       ['Use \\[ then continue.',2],['Answer …',1],['Answerx²',2]]);
     console.log('PASS streaming exact output, JSON, inline code and partial equations');
+    const answer='The answer is **42**.\n\n---\n\n1. **Multiply**\n\\[6\\times7=42.\\]\n\n2. **Check**\n\\[42\\div7=6.\\]';
+    await show('Explain the calculation.',answer);
+    await reply.locator('.scout-equation svg').nth(1).waitFor();
+    assert.equal(await reply.locator('.scout-math-result').innerText(),'The answer is 42.');
+    assert.equal(await reply.locator('.scout-step-title').count(),2);
+    assert.doesNotMatch(await reply.innerText(),/---/);
+    assert.equal(await page.evaluate(()=>assistantConversation().content.at(-1).text),answer);
+    const plain='The answer is 42.\n---\nSix groups of seven.';
+    await show(plain,plain);
+    assert.equal(await reply.locator(':scope > p').textContent(),plain.replace('---',''));
+    assert.match(await user.textContent(),/---/);
+    await show('Respond with plain text.',plain);
+    assert.equal(await reply.locator(':scope > p').textContent(),plain);
+    assert.deepEqual(await page.evaluate(text=>[true,false].map(streaming=>{
+      const el=document.createElement('div');
+      scoutMath.show(el,text,undefined,{streaming});
+      return el.textContent;
+    }),plain),[plain.replace('---',''),plain.replace('---','')]);
+    console.log('PASS answer spacing, streaming, original prompt, saved text and literal replies');
     for(const [text,word,dir] of [
       ['这是**重点**。','重点','ltr'],
       ['これは**重要**です。','重要','ltr'],

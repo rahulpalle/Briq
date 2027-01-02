@@ -893,7 +893,7 @@ function syncAssistantConversation() {
           if(!save(files.map(f=>f===current?{...current,content,updated:Date.now()}:f)))throw Error('Could not save the draft.');
         }
       });
-      else if(role==='assistant')appendScoutText(paragraph,scoutFormat.prose(body));
+      else if(role==='assistant')appendScoutText(paragraph,scoutFormat.prose(scoutMath.answerText(body)));
       else scoutMath.prompt(paragraph,body);
       if(role==='assistant' && !preserve)scoutInline.citationPills(paragraph,citations,raw,message.webCitations);
       const bubble=role==='user'?element('div',null,'scout-user-bubble'):entry;
