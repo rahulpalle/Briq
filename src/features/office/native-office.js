@@ -700,7 +700,8 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
   let closedClean=false;
   let previous = isNew ? undefined : file;
   const readFile = () => ({ ...file, name: name.value.trim(), officeExtension: extension, officeExcerpt: excerpt, officeSheetPreview: sheetPreview });
-  const dirty = () => cellEditing || formulaEditing || formulaRevision !== savedFormulaRevision ||
+  let draft, composing=false, saveDraft=false, applyingDraft=false, finishOpening, settleTimer;
+  const dirty = () => Boolean(draft?.value) || cellEditing || formulaEditing || formulaRevision !== savedFormulaRevision ||
     revision !== savedRevision || name.value.trim() !== file.name || Boolean(pending);
   function display(message) { status.textContent = message; submit.title = 'Save · ' + message; }
   function setBusy() {
@@ -710,6 +711,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     if(insertChart)insertChart.disabled=busy;
   }
   function focusCanvas() {
+    if(!disposed && !ready && document.activeElement===form)draft?.focus({preventScroll:true});
     if (!disposed && ready && document.activeElement===form)
       frame.contentDocument?.querySelector('#qtcanvas')?.focus({preventScroll:true});
   }
@@ -795,6 +797,58 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     }
   }
   let progressTimer,openingDocumentStatus;
+  // Only the current, authorized mount owns this input. Never send draft text
+  // through a preloader or persist it in a shared browser cache.
+  function startupInput(){
+    if(draft)return draft;
+    const field=element('textarea','','office-startup-text');
+    const destination={Doc:'at the start of the document',Sheet:'in column A on a new row',
+      Slide:'in a new text box on the current slide',Drawing:'in a new text box on the current page'}[file.type];
+    field.placeholder='Start typing '+destination+'…';
+    field.setAttribute('aria-label',field.placeholder);
+    field.addEventListener('compositionstart',()=>{composing=true;});
+    field.addEventListener('compositionend',()=>{composing=false;settleDraft();});
+    field.addEventListener('input',()=>{
+      display(field.value?'Unsaved · Waiting for editor':'Opening…');
+      settleDraft();
+    });
+    field.addEventListener('keydown',event=>{
+      if((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==='s'){
+        event.preventDefault();
+        saveDraft=true;
+        display('Saving when the editor is ready…');
+        settleDraft();
+      }
+    });
+    draft=field;
+    return field;
+  }
+  function settleDraft(){
+    if(applyingDraft || draft?.readOnly || !finishOpening || disposed)return;
+    clearTimeout(settleTimer);
+    if(composing)return;
+    if(!draft?.value){finishOpening();return;}
+    // Wait for a pause between keystrokes before moving focus across frames.
+    settleTimer=setTimeout(()=>{
+      if(composing || disposed || !finishOpening)return;
+      if(sharedEditingSessions.get(file.id)?.role==='viewer'){recoverDraft();return;}
+      applyingDraft=true;
+      draft.readOnly=true;
+      port.postMessage({kind:'startup-text',value:draft.value});
+      settleTimer=setTimeout(recoverDraft,15000);
+    },350);
+  }
+  function recoverDraft(){
+    applyingDraft=false;
+    if(disposed || !draft)return;
+    clearTimeout(settleTimer);
+    // A missing acknowledgement is ambiguous. Do not replay an edit twice.
+    const resume=button('Continue to editor',()=>{saveDraft=false;finishOpening?.();});
+    notice.replaceChildren(element('p','Could not confirm insertion. Copy your text before continuing.'),draft,resume);
+    draft.readOnly=true;
+    draft.focus();
+    draft.select();
+  }
   function openingStatus(openingFrame,openingDocument) {
     clearInterval(progressTimer);
     const caption=element('span');
@@ -808,6 +862,10 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     const preview=element('div','','office-readonly-preview');
     preview.inert=true;
     notice.replaceChildren(preview,info);
+    if(!refreshView && sharedEditingSessions.get(file.id)?.role!=='viewer'){
+      notice.prepend(startupInput());
+      queueMicrotask(focusCanvas);
+    }
     notice.hidden=false;
     try {
       const page=!blank && !csv && !drawingSource && libraryPreviews.openingPreview(file);
@@ -835,7 +893,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
         bar.value=bytes;
         label='Loading editor · '+Math.floor(bytes*100/bar.max)+'%';
       } else bar.removeAttribute('value');
-      const text=(preview.firstChild?.tagName==='STRONG'?'':'Read-only preview · ')+label;
+      const text=label;
       if (caption.textContent!==text) caption.textContent=text;
     }
     openingDocumentStatus=()=>{
@@ -850,6 +908,8 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
   function showNative() {
     clearInterval(progressTimer);
     openingDocumentStatus=undefined;
+    if(notice.contains(document.activeElement))form.focus({preventScroll:true});
+    draft=undefined;
     notice.replaceChildren();
     drawLabels();
     frame.inert=false;
@@ -933,7 +993,8 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
       startupFailed=true;
       surface.removeAttribute('aria-busy');
       notice.replaceChildren(element('p', message));
-      notice.append(button('Retry opening',startFrame));
+      if(draft)notice.prepend(draft);
+      notice.append(button('Retry opening',()=>{form.focus({preventScroll:true});startFrame();}));
       if (drawingSource) notice.append(button('Choose another diagram',importDiagram));
       else if (file.officeBlob) notice.append(button('Download saved file', () => downloadSavedOfficeFile(file)));
       notice.hidden = false;
@@ -1120,6 +1181,10 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
   }
   function startFrame() {
     if(disposed || ready)return;
+    clearTimeout(settleTimer);
+    finishOpening=undefined;
+    applyingDraft=false;
+    if(draft)draft.readOnly=false;
     stopFrame();startupFailed=false;
     const target=officeTarget(file,Boolean(isNew && blank && !file.officeBlob));
     const safeToReuse=!drawingSource && !csv && canPrepareOfficeFile(file) && (!isNew || target.blank);
@@ -1132,7 +1197,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     const verified=prior && candidate.opening && shared.user && shared.user===sharedEditingSessions.get(file.id)?.user &&
       prior.user===shared.user && prior.role===shared.role &&
       prior.contentVersion===shared.contentVersion && prior.file.ext===shared.file.ext && prior.file.bytes===shared.file.bytes;
-    const matching=verified ? candidate : safeToReuse ? preparedOfficeEngine(target) : undefined;
+    const matching=draft?.value ? undefined : verified ? candidate : safeToReuse ? preparedOfficeEngine(target) : undefined;
     if(candidate && !verified && candidate.opening)candidate.discard();
     const available=[...idleOfficeEngines].filter(engine=>!engine.opening ||
       (engine.snapshot && !engine.snapshot.sharedId));
@@ -1243,16 +1308,29 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
           if(data.baseline && live && !live.closed)seedOfficeSnapshot(live,data.baseline);
           if(!data.preserveStructureLock)importedStructureLock=undefined;
           clearTimeout(startTimer);
-          ready = true;
-          showNative();
-          display(isNew || dirty() ? 'Unsaved' : 'Saved');
-          setBusy();
-          scheduleSave();
-          if (drawingSource || (file.docLabels && !file.officeBlob)) request('save');
-          if(refreshView){port.postMessage({kind:'restore-query-view',view:refreshView});if(refreshView.focused)frame.focus();refreshView=undefined;}
-          port.postMessage({ kind: 'context' });
+          finishOpening=()=>{
+            finishOpening=undefined;
+            ready=true;
+            showNative();
+            display(isNew || dirty() ? 'Unsaved' : 'Saved');
+            setBusy();
+            scheduleSave();
+            if(saveDraft || drawingSource || (file.docLabels && !file.officeBlob))request('save');
+            saveDraft=false;
+            if(refreshView){port.postMessage({kind:'restore-query-view',view:refreshView});if(refreshView.focused)frame.focus();refreshView=undefined;}
+            port.postMessage({kind:'context'});
+          };
+          settleDraft();
           break;
         }
+        case 'startup-result':
+          if(!applyingDraft)break;
+          clearTimeout(settleTimer);
+          applyingDraft=false;
+          if(data.error){recoverDraft();break;}
+          revision=data.revision;
+          finishOpening();
+          break;
         case 'formula-edit':
         case 'cell-edit':
           if (data.kind === 'formula-edit') {
@@ -1311,7 +1389,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
     acceptAssistantFile(updated) {
       file=previous=updated;name.value=updated.name;
     },
-    busy: () => Boolean(pending),
+    busy: () => applyingDraft || Boolean(pending),
     requestContext, readChartWorksheet, scheduleSave, saveForInsertion,
     readScoutSelection, applyScoutSelection,
     async buildScoutPivot(plan){
@@ -1354,6 +1432,7 @@ function mountOfficeFile(file, isNew, { form, surface, name, actions, submit, do
       document.getElementById('settings-dialog')?.removeEventListener('close',refreshSheetPalette);
       actions.remove();
       clearInterval(progressTimer);
+      clearTimeout(settleTimer);
       disposed = true;insertionWaiter?.(Error('The editor closed before saving.'));
       chartReads.abort(Error('The worksheet closed before the chart data was read.'));
       window.removeEventListener('message',frameListening);

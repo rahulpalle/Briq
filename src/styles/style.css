@@ -908,6 +908,7 @@ main.full-height-editor:has(> .office-frame) > #editor,main.full-height-editor >
 main.full-height-editor > .office-frame{position:relative;min-width:0;min-height:0}
 .office-frame[data-opening]{opacity:0;pointer-events:none}
 .office-notice:not([hidden]){position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;padding:24px;background:var(--bg);color:var(--text-soft)}
+.office-notice textarea.office-startup-text{width:min(100%,816px);min-height:56px;height:clamp(64px,12vh,160px);flex:none;background:var(--surface);color:var(--text);font:inherit;line-height:1.5;padding:14px 18px;resize:vertical}
 .office-readonly-preview{container-type:size;display:grid;place-items:start center;width:min(100%,960px);min-height:0;flex:1;overflow:hidden;padding:1px;color:var(--text)}
 .office-readonly-preview>strong{align-self:center;font-size:20px;overflow-wrap:anywhere}
 .office-readonly-preview>:is(img,svg){max-width:100%;max-height:100%;object-fit:contain}
