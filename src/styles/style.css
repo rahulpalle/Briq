@@ -606,6 +606,11 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .assistant-message{margin-bottom:13px;border-radius:9px;padding:9px 10px;overflow-wrap:anywhere}
 .assistant-message>strong{font-size:12px;font-weight:400;color:var(--muted)}
 .assistant-message p{margin:3px 0 0;white-space:pre-wrap;font-size:13px}
+.assistant-message :is(p.scout-sourced-reply,.scout-sourced-reply>p):not(.scout-math-reply){
+  line-height:1.6;max-width:80ch;text-wrap:pretty;
+}
+/* Keep the main result prominent in older, heavily emphasized web answers. */
+.assistant-message>p.scout-sourced-reply:has(>strong:nth-of-type(3))>strong~strong{font-weight:500}
 .scout-rich-reply{white-space:pre-wrap;font-size:13px;line-height:1.6;min-width:0}
 .scout-rich-reply>p:first-child>strong:only-child,.scout-rich-reply h4{font-weight:600;font-size:15px}
 .scout-rich-reply :is(h3,h4,h5,h6){margin:14px 0 4px;font-weight:600}
@@ -615,6 +620,28 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
 .scout-rich-reply li :is(ol,ul){margin-block:5px 0}
 .scout-rich-reply :is(ol,ul){margin:7px 0 12px;padding-left:1.6em}
 .scout-rich-reply li+li{margin-top:5px}
+/* Keep answer text on the same baseline and line length across mixed blocks.
+   Widgets, drafts and file previews retain their own typography. */
+#assistant-thread .assistant-assistant > :is(p,.scout-rich-reply),
+#scout-voice .voice-content > .scout-rich-reply {
+  line-height:1.58;overflow-wrap:anywhere;text-wrap:pretty;letter-spacing:-.012em;
+}
+#assistant-thread .assistant-assistant > .scout-rich-reply > :is(p,ol,ul,blockquote),
+#scout-voice .voice-content > .scout-rich-reply > :is(p,ol,ul,blockquote) {
+  font-size:inherit;line-height:inherit;max-width:80ch;
+}
+#assistant-thread .assistant-assistant > .scout-rich-reply > :is(h3,h4,h5,h6),
+#scout-voice .voice-content > .scout-rich-reply > :is(h3,h4,h5,h6) {
+  font-size:1.02em;line-height:1.4;font-weight:660;margin:1.2em 0 .32em;letter-spacing:-.02em;
+}
+.assistant-assistant > .scout-rich-reply > :is(ol,ul):not(.scout-local-checks) {padding-inline:1.45em 0}
+.assistant-assistant > .scout-rich-reply > :is(ol,ul) li+li {margin-top:.34em}
+.scout-home-page #assistant-thread .assistant-assistant > :is(p,.scout-rich-reply) {font-size:16px}
+@media(min-width:641px){
+  .scout-home-page #assistant-thread .assistant-assistant > :is(p,.scout-rich-reply) {font-size:17px}
+}
+html.large-chat .scout-home-page #assistant-thread .assistant-assistant > :is(p,.scout-rich-reply) {font-size:18px}
+html.pref-content #assistant-thread .assistant-assistant>.scout-rich-reply {font-size:var(--pref-content)!important}
 .scout-rich-reply .scout-local-checks{list-style:none;padding:0}
 .scout-local-checks label{display:flex;align-items:flex-start;gap:9px;cursor:pointer;line-height:1.65}
 .scout-local-checks input[type=checkbox]{-webkit-appearance:none;appearance:none;position:relative;box-sizing:border-box;border:1px solid var(--line-strong);border-radius:50%;padding:0;background:var(--selected);height:15px;width:15px;flex:none;margin:3px 0 0;cursor:pointer}
@@ -665,7 +692,6 @@ body.workspace-shell.assistant-open{grid-template-columns:var(--sidebar-track) m
   .scout-plot-area svg text{font-size:10px}
   .scout-plot-tip{font-size:11px;gap:3px;padding:8px}
 }
-.scout-web-citation{margin-inline-start:.2em;color:inherit;text-decoration:underline;font-size:.85em;white-space:nowrap}
 .assistant-user{display:flex;flex-direction:column;align-items:flex-end;width:fit-content;max-width:82%;margin-inline-start:auto}
 .scout-user-bubble{max-width:100%;padding:7px 11px;border-radius:14px;background:var(--chrome-selected)}
 .scout-user-bubble p{margin:0}

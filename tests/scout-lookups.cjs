@@ -101,7 +101,7 @@ async function main() {
     await ask(question);
     await page.waitForFunction(count=>document.querySelectorAll('#assistant-thread .assistant-assistant').length>count ||
       (!assistantRequests.size && document.querySelector('#assistant-status').textContent),previousReplies,{timeout:105000});
-    const citations = reply.locator('a.scout-web-citation');
+    const citations = reply.last().locator('.scout-worklog a.st-source');
     assert.ok(await citations.count(),await page.locator('#assistant-status').textContent() || await reply.last().innerText());
     const urls = await citations.evaluateAll(links=>links.map(link=>link.href));
     assert.ok(urls.some(url=>/^(www\.)?iana\.org$/.test(new URL(url).hostname)),JSON.stringify(urls));
@@ -110,11 +110,12 @@ async function main() {
     const thread = await page.evaluate(()=>assistantThreadId);
     await page.reload();
     await page.evaluate(id=>openAssistantThread(id),thread);
-    await citations.first().waitFor();
+    await citations.first().waitFor({state:'attached'});
     if(!process.env.SCOUT_LIVE_LOOKUP_URL){
       const log=reply.last().locator('.scout-worklog details');
       assert.equal(await log.getAttribute('open'),null);
       await log.locator('summary').click();
+      await citations.first().waitFor({state:'visible'});
       assert.equal(await log.locator('.st-source').first().getAttribute('href'),source);
       assert.equal(await log.locator('.st-list .st-query').innerText(),question);
     }

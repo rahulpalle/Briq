@@ -84,27 +84,44 @@ const scoutInline=(()=>{
   // markers so they cannot turn a numeric value into a link or break a plot.
   function callText(reply){
     const body=reply.text || '';
+    const refs=Array.isArray(reply.webCitations)?reply.webCitations:[];
+    if(!refs.length)return body;
     let start=0,text='';
-    for(const cite of Array.isArray(reply.webCitations)?reply.webCitations:[]){
+    for(const cite of refs){
       if(!Number.isInteger(cite?.before) || !Number.isInteger(cite.after) ||
-         cite.before<start || cite.after<cite.before || cite.after>body.length)continue;
-      text+=body.slice(start,cite.before);
+         cite.before<start || cite.after<=cite.before || cite.after>body.length)continue;
+      // A stale span from a revised answer must never delete a fact.
+      const marker=body.slice(cite.before,cite.after).trim();
+      if(!/^(?:\(?\[[^\]\n]+\]\(https?:\/\/[^\s]+\)\)?|cite[^]+|\[\d+\])$/.test(marker))continue;
+      const between=body.slice(start,cite.before);
+      if(!start || !/^[ \t]*[·•][ \t]*$/.test(between))text+=between;
       start=cite.after;
     }
-    return text+body.slice(start);
+    text+=body.slice(start);
+    if(start)text=text.trimEnd();
+    // Some providers also write a Markdown bibliography after each
+    // paragraph. Fold only links already available under Sources. Leave
+    // requested links, code, table cells and literal [numbers] alone.
+    if(!text.includes('](') || !/[·•]/.test(text) || /^\s*(?:\x60{3}|~~~)/m.test(text))return text;
+    const pages=new Set(scoutTimeline.sources(refs).map(item=>item.url.split('#')[0]));
+    return text.replace(/([.!?])([ \t]+\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)(?:[ \t]*[·•][ \t]*\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))+)[ \t]*$/gm,
+      (all,stop,links)=>{
+        for(const [,href] of links.matchAll(/\]\((https?:\/\/[^\s)]+)\)/g)){
+          let url;
+          try{url=new URL(href);}catch{return all;}
+          if(!pages.has(url.href.split('#')[0]))return all;
+        }
+        return stop;
+      });
   }
   function callSources(citations){
-    const sources=element('div','','voice-sources'),seen=new Set();
-    for(const cite of Array.isArray(citations)?citations:[]){
-      let url;
-      try{url=new URL(cite?.url);}catch{continue;}
-      if(!['http:','https:'].includes(url.protocol) || seen.has(url.href))continue;
-      seen.add(url.href);
-      const link=element('a',cite.title || url.hostname);
-      link.href=url.href;
+    const sources=element('div','','voice-sources');
+    for(const cite of scoutTimeline.sources(citations)){
+      const link=element('a',cite.title);
+      link.href=cite.url;
       link.target='_blank';
       link.rel='noopener noreferrer';
-      link.title=url.hostname;
+      link.title=cite.domain;
       sources.append(link);
     }
     return sources;
@@ -211,7 +228,7 @@ const scoutInline=(()=>{
     return line.trim().replace(/^\||(?<!\\)\|$/g,'').split(/(?<!\\)\|/).map(v=>v.trim().replaceAll('\\|','|').replace(/^\*\*(.+)\*\*$/,'$1'));
   }
   function rich(text,kind){
-    return kind==='draft' || text.includes('|') || /^\s*(?:```|>|#{1,6}\s|[-*+]\s|\d+[.)]\s)/m.test(text);
+    return kind==='draft' || text.includes('|') || /^[ \t]*(?:\x60{3}|>|#{1,6}\s|[-*+•]\s|(?:\*\*)?\d+[.)]\s)/m.test(text);
   }
   function snippet(language,source,context){
     if(language.toLowerCase()==='draft' && !context?.previewOnly)return scoutDraftPreview(source,context);
@@ -254,7 +271,9 @@ const scoutInline=(()=>{
       while(sourceIndex<sources.length && sources[sourceIndex].after<cursor)
         host.append(sources[sourceIndex++].link);
     }
-    const lines=text.split('\n');
+    const layout=typeof scoutMath!=='undefined' && kind!=='draft' && !sources.length;
+    const lines=layout?scoutMath.lines(text):text.split('\n');
+    if(layout&&scoutMath.formatted(host,lines,appendScoutMarkdown))return;
     if(kind==='draft' && !/^\s*```/m.test(text)){
       host.append(snippet('draft',text.trim(),context));
       cite(lines.length);
@@ -266,12 +285,12 @@ const scoutInline=(()=>{
       const part=lines.slice(start,end).join('\n').trim();
       if(part){
         const p=element('p');
-        appendScoutText(p,part);
+        appendScoutText(p,scoutFormat.prose(part));
         host.append(p);
       }
       cite(end);
     }
-    const listItem=/^\s*(?:(\d+)[.)]|[-+*])\s+(?:\[([ xX])\]\s+)?(.+)$/;
+    const listItem=/^\s*(?:(\d+)[.)]|[-+*•])\s+(?:\[([ xX])\]\s+)?(.+)$/s;
     for(let i=0;i<lines.length;){
       const line=lines[i],fence=line.match(/^\s*```\s*([^`]*)$/);
       if(fence){

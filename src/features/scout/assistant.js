@@ -850,6 +850,9 @@ function syncAssistantConversation() {
       if (role === 'user') entry.setAttribute('aria-label','You');
       else {
         const prior=messages[index-1];
+        // One disclosure owns all provider references, including citations
+        // retained from earlier tool calls without a position in this text.
+        const citations=scoutTimeline.sources(message.webCitations);
         const start=message.replyTo?sentAt.get(message.replyTo):prior?.role==='user'?prior.at:null;
         const finish=message.agentFinishedAt || message.at;
         const elapsed=message.agentElapsedMs ?? (finish-start);
@@ -872,33 +875,25 @@ function syncAssistantConversation() {
           summary.append(heading,list);
           entry.append(count?summary:element('strong',text));
         }else if(message.worklog&&!message.agentExpired){
-          entry.append(scoutTimeline.view(message.worklog));
+          const work=message.worklog;
+          entry.append(scoutTimeline.view(citations.length?
+            {...work,sources:[...citations,...(Array.isArray(work.sources)?work.sources:[])]}:work));
         }else if(label && (message.agentExpired || elapsed>=3000))
           entry.append(element('strong',label));
+        // Older messages and workflow receipts can lack a timeline.
+        if(citations.length&&!entry.querySelector('.scout-worklog'))
+          entry.append(scoutTimeline.view({sources:citations}));
       }
       if(role==='assistant' && !message.worklog && !message.activity?.steps?.length && Array.isArray(message.milestones) && message.milestones.length>1)
         entry.append(scoutMilestones(message.milestones));
       const panels=role==='assistant' && message.visualPlan && scoutVisuals.restore(message.visualPlan);
-      const body=panels?scoutVisuals.transcript(scoutReplyBody(message),panels):scoutReplyBody(message);
+      const raw=scoutReplyBody(message);
+      const text=role==='assistant'?scoutInline.callText({text:raw,webCitations:message.webCitations}):raw;
+      const body=panels?scoutVisuals.transcript(text,panels):text;
       const rich=role==='assistant' && scoutInline.rich(body,message.inlineKind);
       const paragraph=element(rich?'div':'p','',rich?'scout-rich-reply':'');
-      const sources=[];
-      let offset=0,formatted='';
-      for(const [index,cite] of (Array.isArray(message.webCitations)?message.webCitations:[]).entries()){
-        if(!cite || typeof cite.url!=='string' || !/^https?:\/\//i.test(cite.url))continue;
-        const end=Number.isInteger(cite.after)?Math.min(body.length,Math.max(offset,cite.after)):body.length;
-        const before=Number.isInteger(cite.before) && cite.before>=offset && cite.before<=end?cite.before:end;
-        if(rich)formatted+=body.slice(offset,before);
-        else if(role==='assistant')appendScoutText(paragraph,body.slice(offset,before));
-        else paragraph.append(body.slice(offset,before));
-        const link=element('a','['+(index+1)+']','scout-web-citation');
-        link.href=cite.url;link.target='_blank';link.rel='noopener noreferrer';
-        link.title=cite.title || cite.url;link.setAttribute('aria-label','Source '+(index+1)+': '+link.title);
-        if(rich)sources.push({after:formatted.length,link});
-        else paragraph.append(link);
-        offset=end;
-      }
-      if(rich)scoutInline.append(paragraph,formatted+body.slice(offset),message.inlineKind,sources,{
+      if(role==='assistant' && message.webCitations?.length)paragraph.classList.add('scout-sourced-reply');
+      if(rich)scoutInline.append(paragraph,body,message.inlineKind,[],{
         prompt:messages[index-1]?.role==='user'?messages[index-1].text:'',
         saveBody(before,after){
           const current=assistantConversation(thread.id);
@@ -910,8 +905,8 @@ function syncAssistantConversation() {
           if(!save(files.map(f=>f===current?{...current,content,updated:Date.now()}:f)))throw Error('Could not save the draft.');
         }
       });
-      else if(role==='assistant')appendScoutText(paragraph,body.slice(offset));
-      else if(!scoutMath.append(paragraph,body.slice(offset),(el,value)=>el.append(value)))paragraph.append(body.slice(offset));
+      else if(role==='assistant')appendScoutText(paragraph,scoutFormat.prose(body));
+      else if(!scoutMath.append(paragraph,body,(el,value)=>el.append(value)))paragraph.append(body);
       const bubble=role==='user'?element('div',null,'scout-user-bubble'):entry;
       if(bubble!==entry)entry.append(bubble);
       bubble.append(paragraph);
@@ -3523,11 +3518,13 @@ function createScoutVoiceSession(signal,onReply,onPreview){
     const body=scoutInline.callText({...reply,text:scoutReplyBody(reply)});
     if(reply.generatedMedia && Array.isArray(reply.attachmentNames))
       scoutAttachmentViews.cards(host,id,reply,reply.attachmentNames);
-    if(scoutMath.formulas(body).length || scoutInline.isData(reply.inlineKind) || /^\s*(?:\x60\x60\x60(?:chart|bar|table)\b|\|.*\|)/m.test(body)){
+    const detailed=reply.inlineKind!=='draft' && !/^\s*\x60{3}draft\b/im.test(body) &&
+      (body.length>=480 || scoutInline.rich(body,reply.inlineKind));
+    if(detailed || scoutMath.formulas(body).length || scoutInline.isData(reply.inlineKind) || /^\s*(?:\x60\x60\x60(?:chart|bar|table)\b|\|.*\|)/m.test(body)){
       const content=element('div','','scout-rich-reply');
       scoutInline.append(content,body,reply.inlineKind);
       host.append(content);
-      const answer=content.querySelector(':scope > p.scout-math-reply:only-child');
+      const answer=content.classList.contains('scout-math-reply')?content:content.querySelector(':scope > p.scout-math-reply:only-child');
       if(answer)scoutMath.work(answer,host);
     }
     const group=element('div','','attachment-group');

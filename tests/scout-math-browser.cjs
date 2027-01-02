@@ -10,6 +10,55 @@ const road='Crew A can pave a road in 12 days, and Crew B can pave the same road
 const circle='A circle in the first quadrant is tangent to both the x-axis and the y-axis. It also passes through the point (9, 2). What are the two possible radii of the circle?';
 const days='Crew B needs **8 additional days** to finish the road.\n\nIn 4 days, the crews pave \\(4/12+4/18=5/9\\) of the road. That leaves \\(4/9\\) for Crew B.\n\nDivide the work left by Crew B’s daily rate of \\(1/18\\) of the road.\n\\[\n\\frac{4}{9}\\div\\frac{1}{18}=8\\,\\text{days}\n\\]';
 const radii='The two possible radii are **5 units** and **17 units**.\n\nThe center \\((r,r)\\) is one radius from each axis and from the point \\((9,2)\\).\n\\[\n(9-r)^2+(2-r)^2=r^2\n\\]\nExpand and complete the square to get \\((r-11)^2=36\\).\n\\[r=11\\pm\\sqrt{36}=11\\pm6\\]\nBoth radii are positive, so both circles fit.';
+const valuation=String.raw`The implied enterprise value is **$188.90 million**.
+
+1. Adjust beta. Remove the old leverage and apply the target ratio.
+\[\beta_U=\frac{1.40}{1+(1-0.25)(0.50)}=1.0182,\qquad\beta_{L,\text{new}}=1.7818\]
+
+2. **Calculate terminal value**
+The new discount rate is \(9.8125\%\).
+\[TV_3=\frac{13.7376(1.03)}{0.098125-0.03}=\$207.70\text{M}\].
+
+3. Discount to today. Use year-end cash flows.
+\[
+EV=\frac{12.00}{1.098125}+\frac{12.96}{1.098125^2}
++ \frac{13.7376+207.7024}{1.098125^3}
+=\$188.90\text{M}
+\]`;
+async function checkValuation(reply){
+  await reply.locator('.scout-equation:has(svg)').nth(3).waitFor({timeout:10000});
+  assert.deepEqual(await reply.locator('.scout-step-title').allTextContents(),
+    ['Adjust beta','Calculate terminal value','Discount to today']);
+  assert.deepEqual(await reply.locator('.scout-solution [role=listitem]').evaluateAll(items=>
+    items.map(item=>item.querySelectorAll('.scout-equation').length)),[2,1,1]);
+  assert.doesNotMatch(await reply.innerText(),/[\\{}^]/);
+  assert.match(await reply.locator('.scout-equation').nth(2).textContent(),/207\.70 M\.$/);
+  assert.match(await reply.locator('.scout-equation').last().getAttribute('aria-label'),/188\.90/);
+  assert.ok(await reply.locator('.scout-equation').evaluateAll(equations=>equations.every(el=>
+    el.scrollWidth<=el.clientWidth+1 && el.clientWidth>0 && [...el.querySelectorAll('svg')].every(svg=>svg.getBoundingClientRect().height>5))));
+}
+const longAnswer=[
+  '## Results',
+  Array.from({length:124},(_,i)=>'Trial '+(i+1)+' used \\(x_{'+(i+1)+'}='+i+'\\) as its starting value.').join(' '),
+  ...Array.from({length:40},(_,i)=>[
+    (i+1)+'. **Check trial '+(i+1)+'**',
+    'The next value comes from the same rule.',
+    '- Input for this step is **'+i+'**.',
+    '\\[x_{'+(i+1)+'}+1='+ (i+1)+'\\]'
+  ].join('\n'))
+].join('\n\n');
+async function checkLongAnswer(page,reply){
+  await reply.locator('.scout-math:has(svg)').nth(163).waitFor({state:'attached',timeout:45000});
+  assert.equal(await reply.locator('.scout-step-title').count(),40);
+  assert.equal(await reply.locator('.scout-read-item').count(),40);
+  assert.ok(await reply.locator('.scout-paragraph-break').count()>5);
+  assert.doesNotMatch(await reply.innerText(),/\\[()[\]]|\*\*|##/);
+  for(const theme of ['light','dark']){
+    await page.evaluate(value=>synchronousTheme.set(value),theme);
+    assert.ok(await reply.evaluate(el=>el.scrollWidth<=el.clientWidth+1 &&
+      [...el.querySelectorAll('.scout-math')].every(m=>m.scrollWidth<=m.clientWidth+1)));
+  }
+}
 const proof=process.env.SCOUT_PROOF;
 const shot=async (locator,name)=>{if(proof)await locator.screenshot({path:join(proof,name+'.png'),animations:'disabled'});};
 async function themes(page,locator,name,count){
@@ -141,7 +190,30 @@ async function themes(page,locator,name,count){
       return result;
     });
     assert.deepEqual(edges,['x^2',1,true,false,true,true]);
+    response=valuation;
+    assert.equal(await p.evaluate(async()=>{
+      await sendAssistantMessage('Explain the acquisition valuation in steps.');
+      return assistantConversation().content.at(-1).text;
+    }),valuation);
+    await checkValuation(last);
+    await last.hover();
+    await last.getByRole('button',{name:'Answer only'}).click();
+    assert.equal(await last.locator('.scout-solution:visible').count(),0);
+    await last.hover();
+    await last.getByRole('button',{name:'Show work'}).click();
     await p.setViewportSize({width:1260,height:960});
+    await checkValuation(last);
+    console.log('PASS numbered calculations, mobile wrapping, currencies and work toggle');
+    response=longAnswer;
+    const original=await p.evaluate(async()=>{
+      await sendAssistantMessage('Explain the trials one at a time, with the equations and input for each.');
+      return assistantConversation().content.at(-1).text;
+    });
+    assert.equal(original,longAnswer);
+    await p.setViewportSize({width:375,height:812});
+    await checkLongAnswer(p,last);
+    await p.setViewportSize({width:1260,height:960});
+    console.log('PASS 40 steps, mixed headings and bullets, 164 rendered formulas and original message retention');
     console.log('PASS Chat, mobile, read aloud, work visibility and source preservation');
     response=days;
     await p.click('#scout-voice-launch');
@@ -150,12 +222,23 @@ async function themes(page,locator,name,count){
     await p.click('.voice-key');
     await p.fill('#scout-voice input','Explain the remaining road work in detail');
     const explanation=p.waitForRequest(r=>r.url().endsWith('/api/scout-voice') && r.method()==='POST' && /divided by/.test(r.postDataJSON().speak));
+    // Do not mask a visual assertion with an unhandled rejection on teardown.
+    explanation.catch(()=>{});
     await p.click('#scout-voice form button');
     await themes(p,p.locator('#scout-voice .voice-panel'),'call',4);
     await p.locator('#scout-voice[data-state=Listening]').waitFor();
     await explanation;
     assert.match(spoken.join(' '),/4 over 9 divided by 1 over 18/);
     assert.doesNotMatch(spoken.join(' '),/[\\^{}*]/);
+    response=valuation;
+    await p.fill('#scout-voice input','Explain the acquisition valuation in steps.');
+    await p.click('#scout-voice form button');
+    await checkValuation(p.locator('#scout-voice .voice-panel'));
+    await p.locator('#scout-voice[data-state=Listening]').waitFor();
+    response=longAnswer;
+    await p.fill('#scout-voice input','Explain the trials one at a time with their equations and inputs.');
+    await p.click('#scout-voice form button');
+    await checkLongAnswer(p,p.locator('#scout-voice .voice-panel'));
     await p.close();
     console.log('PASS Voice call visual result and speech request');
     const key=randomUUID(),secret=randomUUID();
@@ -185,6 +268,10 @@ async function themes(page,locator,name,count){
     assert.doesNotMatch(meetingVoice.join(' '),/[\\^{}*]/);
     await guest.evaluate(a=>showMeetingScoutReply(a),days);
     await themes(guest,guest.locator('#scout-reply-text'),'meeting-private',4);
+    await guest.evaluate(a=>showMeetingScoutReply(a),valuation);
+    await checkValuation(guest.locator('#scout-reply-text'));
+    await guest.evaluate(a=>showMeetingScoutReply(a),longAnswer);
+    await checkLongAnswer(guest,guest.locator('#scout-reply-text'));
     assert.deepEqual(errors,[]);
     console.log('PASS Host, guest, private reply, room audio and fallback speech');
   }catch(error){

@@ -47,15 +47,57 @@
 }
 
 .scout-math.scout-wide {
-  display:block;
   overflow-x:auto;
   overflow-y:hidden;
   text-align:center;
-  padding-block:.35em;
-  margin:.55em auto;
+  vertical-align:middle;
   overscroll-behavior-inline:contain;
 }
 .scout-math.scout-wide svg {max-width:none;vertical-align:middle!important}
+.scout-math.scout-wide:not(.scout-equation) {max-width:calc(100% - .65em)}
+.scout-math.scout-equation.scout-wide {padding-block:.16em}
+.scout-math.scout-wrap {
+  display:inline-flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:safe center;
+  row-gap:.38em;
+  vertical-align:middle;
+  max-width:calc(100% - .65em);
+  overflow-x:auto;
+}
+.scout-math.scout-wrap svg {flex:none;max-width:none}
+.scout-math.scout-equation.scout-wrap {display:flex;max-width:100%;padding-block:.12em}
+/* Preserve the usual Scout type scale and give each step a hanging number. */
+.scout-solution {display:block;margin-block:.48em 0;white-space:normal}
+.scout-solution > [role=listitem],.scout-read-item {
+  display:grid;
+  grid-template-columns:var(--step-width,1.4em) minmax(0,1fr);
+  column-gap:.5em;
+  align-items:baseline;
+  line-height:1.55;
+}
+.scout-solution > [role=listitem] + [role=listitem] {margin-top:1.25em}
+.scout-item-label {text-align:end;font-variant-numeric:tabular-nums}
+.scout-item-body {min-width:0;white-space:pre-line;overflow-wrap:anywhere}
+.scout-step-title,.scout-section-title {display:block;font-weight:670;letter-spacing:-.018em;margin-bottom:.18em}
+.scout-section-title:not(:first-child) {margin-top:1.1em}
+.scout-paragraph-break+.scout-section-title {margin-top:.2em}
+.scout-solution+.scout-prose {margin-top:1.05em}
+.scout-read-item+.scout-read-item {margin-top:.22em}
+.scout-prose,.scout-read-quote,.scout-code-block {display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.scout-read-quote {border-inline-start:2px solid currentColor;padding-inline-start:.8em}
+.scout-prose+.scout-read-item,.scout-read-item+.scout-prose,.scout-read-quote,.scout-code-block {margin-block:.5em}
+.scout-code-block {font: .9em/1.55 ui-monospace,monospace;text-align:start}
+.scout-rich-reply:not(.scout-math-reply)>.scout-paragraph-break {display:block;height:.6em;line-height:0;white-space:normal}
+.scout-solution .scout-prose {white-space:pre-line}
+.scout-solution .scout-math.scout-equation {
+  margin:.78em auto;
+  font-size:1.045em;
+  line-height:1.25;
+}
+.scout-solution .scout-equation.scout-trailing {margin-bottom:0}
+#assistant-thread .assistant-message .scout-rich-reply.scout-math-reply {font-size:16px;margin-top:3px}
 .scout-message-actions:has(.scout-work-toggle) {flex-wrap:wrap}
 button.scout-work-toggle,#messages li button.scout-work-toggle {
   width:fit-content;
@@ -83,15 +125,21 @@ button.scout-work-toggle:hover,#messages li button.scout-work-toggle:hover {colo
 }
 #assistant-thread .assistant-user:has(+ .assistant-assistant .scout-math-reply) p {font-size:16px;text-wrap:pretty}
 @media (min-width:641px) {
-  .scout-home-page #assistant-thread .assistant-message p.scout-math-reply {font-size:17px}
-  .scout-home-page #assistant-thread .assistant-message:has(.scout-math-reply) {padding-inline:24px}
+  .scout-home-page #assistant-thread .assistant-message :is(p,.scout-rich-reply).scout-math-reply {font-size:17px}
+  .scout-home-page #assistant-thread .assistant-message:is(.assistant-assistant,:has(.scout-math-reply)) {padding-inline:24px}
 }
 @media (max-width:640px) {
   .scout-math.scout-equation {font-size:1.08em;margin-block:.81em}
+  .scout-solution > [role=listitem] {grid-template-columns:var(--step-width,1.14em) minmax(0,1fr);column-gap:.4em}
+  .scout-solution .scout-math.scout-equation {
+    font-size:1em;
+    margin-inline:calc(-.4em - var(--step-width,1.14em)) 0;
+    max-width:none;
+  }
 }
 @media (max-width:360px) {
   .scout-math.scout-equation {font-size:1em}
 }
 .scout-math.scout-leading {margin-top:0}
 .scout-math.scout-trailing {margin-bottom:0}
-html.large-chat #assistant-thread .assistant-message p.scout-math-reply {font-size:18px}
+html.large-chat #assistant-thread .assistant-message :is(p,.scout-rich-reply).scout-math-reply {font-size:18px}

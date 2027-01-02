@@ -38,6 +38,7 @@ assets.set('/brand-kits.js','text/javascript');
 assets.set('/office-export.js','text/javascript');
 assets.set('/scout-stage.js','text/javascript');
 assets.set('/scout-math.css','text/css');
+assets.set('/scout-format.js','text/javascript');
 assets.set('/scout-math.js','text/javascript');
 assets.set('/scout-timeline.css','text/css');
 assets.set('/scout-timeline.js','text/javascript');

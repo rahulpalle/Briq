@@ -14,9 +14,14 @@ const scoutTimeline=(()=>{
       try{
         const url=new URL(item.url);
         if(!/^https?:$/.test(url.protocol)||url.username||url.password)continue;
+        // Count pages once, but keep the original deep link for navigation.
+        const href=url.href;
         url.hash='';
         const domain=url.hostname.replace(/^www\./,'');
-        seen.set(url.href,{url:url.href,domain,title:short(item.title||item.name)||domain});
+        const previous=seen.get(url.href);
+        const title=short(item.title||item.name)||domain;
+        if(!previous)seen.set(url.href,{url:href,domain,title});
+        else if(previous.title===domain)previous.title=title;
         if(seen.size>=40)break;
       }catch{ /* Unsupported URL. */ }
     }
@@ -125,7 +130,10 @@ const scoutTimeline=(()=>{
       a.title=title;
       a.setAttribute('aria-label',domain+' · '+title);
       a.dataset.interactive='';
-      a.append(mark(domain),node('span','',domain));
+      // Two filings from the same site need distinguishable labels.
+      const repeated=links.some(item=>item.domain===domain&&item.url!==url);
+      const label=repeated&&title!==domain?domain+' · '+title:domain;
+      a.append(mark(domain),node('span','',label));
       row.append(a);
     };
     links.slice(0,3).forEach(add);
@@ -185,7 +193,10 @@ const scoutTimeline=(()=>{
     const summary=details.querySelector('summary')||node('summary');
     summary.dataset.interactive='';
     const main=node('span','st-heading');
-    const name=live?(active&&!transient.test(current.label)?current.label:'Thinking'):'Worked for '+elapsed(Number(work.ms)||0);
+    const countLabel=links.length+(links.length===1?' source':' sources');
+    const sourcesOnly=!live && !Number.isFinite(work.ms) && !steps.length && links.length>0;
+    const name=live?(active&&!transient.test(current.label)?current.label:'Thinking'):
+      sourcesOnly?countLabel:'Worked for '+elapsed(Number(work.ms)||0);
     const label=node('span','st-label',name);
     if(live){
       label.setAttribute('role','status');
@@ -208,11 +219,11 @@ const scoutTimeline=(()=>{
       summary.tabIndex=-1;
       summary.setAttribute('aria-disabled','true');
     }
-    if(!live&&links.length){
+    if(!live&&links.length&&!sourcesOnly){
       const count=node('span','st-count');
       const group=node('span','st-icons');
       [...new Set(links.map(link=>link.domain))].slice(0,2).forEach(domain=>group.append(mark(domain)));
-      count.append(group,links.length+(links.length===1?' source':' sources'));
+      count.append(group,countLabel);
       main.append(count);
     }
     summary.replaceChildren(main);
@@ -250,5 +261,5 @@ const scoutTimeline=(()=>{
     render(host,work);
     return host;
   }
-  return {trace,start,finish,cite,snapshot,render,view};
+  return {trace,start,finish,cite,snapshot,render,view,sources};
 })();

@@ -1,14 +1,17 @@
 // Keep the model's original text for history, copying, citations and exports.
 // Only the presentation and speech paths consume these derived expressions.
 const scoutMath=(()=>{
-  const shields=/\x60\x60\x60[\s\S]*?(?:\x60\x60\x60|$)|\x60[^\x60\n]*\x60|!?\[[^\]\n]*\]\(https?:\/\/[^\s)]+\)|https?:\/\/\S+|\\\$/g;
-  const delimiters=/\\\[([\s\S]{1,2048}?)\\\]|\$\$([\s\S]{1,2048}?)\$\$|\\\(([\s\S]{1,2048}?)\\\)|(?<![\w$])\$(?![\s$])([^\n$]{1,512}?[^\s$]|[^\s$])\$(?![\w$])/g;
+  const shields=/\x60\x60\x60[\s\S]*?(?:\x60\x60\x60|$)|\x60[^\x60\n]*\x60|!?\[[^\]\n]*\]\(https?:\/\/[^\s)]+\)|https?:\/\/\S+/g;
+  // An escaped currency symbol belongs to the enclosing formula. Only
+  // exclude it as a delimiter, otherwise it splits the expression in two.
+  const delimiters=/\\\[([\s\S]{1,2048}?)\\\]|(?<!\\)\$\$([\s\S]{1,2048}?)(?<!\\)\$\$|\\\(([\s\S]{1,2048}?)\\\)|(?<![\\\w$])\$(?![\s$])((?:\\\$|[^\n$]){1,512}?)(?<![\\\s])\$(?![\w$])/g;
   // Unmarked prose is intentionally conservative. Dates, routes, prices and
   // identifiers must not become formulas just because they contain a slash.
   const bare=/(?<![\w./\\^])(?:(?:[a-zA-Z]|\d+|\([^()\n]{1,48}\))\^(?:\{[-+\w/ ]{1,20}\}|\([-+\w/ ]{1,20}\)|1\/2|[+-]?\d+|[a-zA-Z])|sqrt\([\dA-Za-z .+-]{1,40}\)|\\(?:sqrt\{[^{}\n]{1,60}\}|(?:[dt]?frac)\{[^{}\n]{1,60}\}\{[^{}\n]{1,60}\}))(?![\w/])/g;
   const line=/^([0-9A-Za-z+\-−*/÷×=±^(). \t]{1,256})$/gm;
   function normalize(input){
     return input.trim().replace(/−/g,'-').replace(/÷/g,'\\div ').replace(/×/g,'\\times ').replace(/±/g,'\\pm ')
+      .replace(/(\d)%/g,'$1\\%').replace(/(?<!\\)\$(?=\d)/g,'\\$$')
       .replace(/\bsqrt\(([^()\n]+)\)/g,'\\sqrt{$1}')
       .replace(/(?<![\w\\])([a-zA-Z]|\d+|\([^()\n]+\))\^(?:\{1\/2\}|\(1\/2\)|1\/2(?![\d/]))/g,'\\sqrt{$1}')
       .replace(/\^\(([^()\n]{1,32})\)/g,'^{$1}').replace(/\^([+-]?\d{2,}|[+-]\d)/g,'^{$1}')
@@ -18,10 +21,10 @@ const scoutMath=(()=>{
   // code, URL and delimiter exclusions of the display renderer.
   const shorthand=/(?<![\w./\\])(?:[cmk]?m\/s\^(?:\{[23]\}|[23])|(?:\d+[a-zA-Z]|(?<==)[a-z]{2})\^[+-]?\d+|\d+\s*\^\{?\\circ\}?|(?:[α-ωΑ-Ω]|\\[a-zA-Z]+)(?:_(?:\{[a-z0-9]+\}|[a-z0-9]))?)(?![\w/\\])/g;
   const draftBare=new RegExp(shorthand.source+'|'+bare.source,'g');
-  function formulas(text,draft=false){
+  function formulas(text,draft=false,limit=96){
     const items=[];
     function add(start,raw,tex,block=false){
-      if(items.length>=96 || !tex.trim())return;
+      if(items.length>=limit || !tex.trim())return;
       items.push({start,end:start+raw.length,tex:normalize(tex),block});
     }
     function raw(s,offset){
@@ -78,15 +81,15 @@ const scoutMath=(()=>{
         'matrix '+body.split('\\\\').map((s,i)=>'row '+(i+1)+', '+s.replace(/&/g,', ')).join('. ')+'. ');
     value=value.replace(/\\(?:left|right|big|Big|displaystyle|quad|qquad)\b|\\[,;! ]/g,' ')
       .replace(/\\(?:begin|end)\{[\w*]+\}|\\\\|&/g,' ')
-      .replace(/\\(?:text|mathrm|operatorname|mathbf|mathit)\{([^{}]*)\}/g,' $1 ')
       .replace(/\\%/g,spoken?' percent ':'%');
     // Work inside out so nested fractions and grouped exponents stay intact.
     for(let n=0;n<12;n++){
       const before=value;
-      value=value.replace(/\\[td]?frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g,(_,a,b)=>{
-        const group=x=>/^[\w.]+$/.test(x)?x:'('+x+')';
-        return group(a)+(spoken?' over ':'/')+group(b);
-      }).replace(/\\sqrt\{([^{}]+)\}/g,spoken?' square root of ($1)':'√($1)')
+      value=value.replace(/\\(?:text|mathrm|operatorname|mathbf|mathit)\{([^{}]*)\}/g,' $1 ')
+        .replace(/\\[td]?frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g,(_,a,b)=>{
+          const group=x=>/^[\w.]+$/.test(x)?x:'('+x+')';
+          return group(a)+(spoken?' over ':'/')+group(b);
+        }).replace(/\\sqrt\{([^{}]+)\}/g,spoken?' square root of ($1)':'√($1)')
         .replace(/\^(?:\{2\}|2(?!\d))/g,spoken?' squared ':'²')
         .replace(/\^(?:\{3\}|3(?!\d))/g,spoken?' cubed ':'³')
         .replace(/\^(?:\{([^{}]+)\}|(\w))/g,spoken?' to the power of $1$2 ':'^$1$2')
@@ -186,7 +189,7 @@ const scoutMath=(()=>{
   }
   function speech(text){
     let out='',pos=0;
-    for(const m of formulas(text)){
+    for(const m of formulas(text,false,Infinity)){
       out+=text.slice(pos,m.start)+readable(m.tex,true);
       pos=m.end;
     }
@@ -218,6 +221,68 @@ const scoutMath=(()=>{
     svg.setAttribute('focusable','false');
     return svg;
   }
+  // Split a long MathJax row only at top-level operators. Reuse the
+  // typesetter's coordinates, so the pieces line up exactly on wide screens
+  // and can wrap on narrow ones without shrinking fractions or exponents.
+  function wrapEquation(svg){
+    const width=parseFloat(svg.style.width);
+    const group=svg.firstElementChild,math=group?.firstElementChild;
+    const box=svg.viewBox.baseVal;
+    if(width<=10 || !box.width || math?.dataset.mmlNode!=='math' ||
+      svg.childElementCount!==1 || group.childElementCount!==1)return;
+    const nodes=[...math.children],breaks=[{index:0,x:box.x}];
+    let depth=0;
+    for(const [index,el] of nodes.entries()){
+      if(el.dataset.mmlNode!=='mo')continue;
+      const code=el.querySelector('path')?.dataset.c;
+      if(!code)continue;
+      const symbol=String.fromCharCode(parseInt(code,16));
+      if('([{'.includes(symbol))depth++;
+      if(')]}'.includes(symbol))depth--;
+      if(depth || !index || !'=≈≡+−'.includes(symbol))continue;
+      const x=el.transform?.baseVal[0]?.matrix.e;
+      if(!x||x<=breaks.at(-1).x||x>=box.x+box.width)return;
+      breaks.push({index,x});
+    }
+    // Complex expressions keep the original scrollable SVG.
+    if(depth||breaks.length<2||breaks.length>9)return;
+    breaks.push({index:nodes.length,x:box.x+box.width});
+    return breaks.slice(0,-1).map(({index,x},i)=>{
+      const end=breaks[i+1],w=end.x-x;
+      const part=svg.cloneNode(false),g=group.cloneNode(false),row=math.cloneNode(false);
+      row.append(...nodes.slice(index,end.index));
+      g.append(row);
+      part.append(g);
+      part.setAttribute('viewBox',[x,box.y,w,box.height].join(' '));
+      part.style.width=width*w/box.width+'em';
+      return part;
+    });
+  }
+  // Keep the initial render bounded even for large saved conversations.
+  // Every formula starts with a readable fallback. Schedule the rest in
+  // small batches and drop work for responses superseded while streaming.
+  const pending=[];
+  let scheduled=false;
+  async function paint(){
+    try{
+      const batch=[];
+      while(batch.length<24 && pending.length){
+        const item=pending.pop();
+        if(item.span.isConnected)batch.push(item);
+      }
+      const results=await Promise.all(batch.map(item=>drawing(item.m)));
+      // Read each scroll position once before changing any DOM in this batch.
+      const logs=new Set(batch.map(item=>item.span.closest('#assistant-thread,#messages,.voice-panel')));
+      const follow=[...logs].filter(log=>log && log.scrollHeight-log.clientHeight-log.scrollTop<12);
+      for(const [i,{span,plain}] of batch.entries()){
+        if(results[i]&&span.isConnected)draw(span,plain,results[i]);
+      }
+      for(const log of follow)log.scrollTop=log.scrollHeight;
+    }finally{
+      if(pending.length)setTimeout(paint,0);
+      else scheduled=false;
+    }
+  }
   function node(m){
     const span=document.createElement('span');
     span.className='scout-math'+(m.block?' scout-equation':'');
@@ -225,25 +290,28 @@ const scoutMath=(()=>{
     span.setAttribute('aria-label',readable(m.tex,true));
     const plain=readable(m.tex,false)||m.tex;
     span.textContent=plain;
+    pending.push({span,m,plain});
+    if(!scheduled){scheduled=true;queueMicrotask(paint);}
+    return span;
+  }
+  function drawing(m){
     const key=Number(m.block)+m.tex;
     if(!cache.has(key)){
       if(cache.size>=192)cache.delete(cache.keys().next().value);
       cache.set(key,typeset(m.tex,m.block).catch(()=>{cache.delete(key);}));
     }
-    cache.get(key).then(svg=>{
-      if(!svg)return;
-      const log=span.closest('#assistant-thread,#messages,.voice-panel');
-      const follow=log && log.scrollHeight-log.clientHeight-log.scrollTop<12;
-      const copy=svg.cloneNode(true);
-      if(parseFloat(copy.style.width)>14)span.classList.add('scout-wide');
-      // Keep a selectable text representation and a usable plain-text copy.
-      const alt=document.createElement('span');
-      alt.className='scout-math-copy';
-      alt.textContent=plain;
-      span.replaceChildren(alt,copy);
-      if(follow)log.scrollTop=log.scrollHeight;
-    });
-    return span;
+    return cache.get(key);
+  }
+  function draw(span,plain,svg){
+    const copy=svg.cloneNode(true);
+    const parts=wrapEquation(copy);
+    if(parts)span.classList.add('scout-wrap');
+    else if(parseFloat(copy.style.width)>14)span.classList.add('scout-wide');
+    // Keep a selectable text representation and a usable plain-text copy.
+    const alt=document.createElement('span');
+    alt.className='scout-math-copy';
+    alt.textContent=plain;
+    span.replaceChildren(alt,...(parts||[copy]));
   }
   function simple(host,text){
     let pos=0;
@@ -255,8 +323,33 @@ const scoutMath=(()=>{
     }
     host.append(text.slice(pos));
   }
+  // Preserve a whole formula as one logical Markdown line. A continuation
+  // such as "+ \frac{...}" is not a new list item. Keep offsets lossless.
+  function lines(text){
+    if(!text.includes('\n')||!/(?:\\[[(]|\$\$)/.test(text))return text.split('\n');
+    const result=[];
+    const ranges=formulas(text,false,Infinity);
+    let start=0,i=0;
+    for(let end=text.indexOf('\n');end!==-1;end=text.indexOf('\n',end+1)){
+      while(i<ranges.length&&ranges[i].end<=end)i++;
+      if(i<ranges.length&&ranges[i].start<=end)continue;
+      result.push(text.slice(start,end));
+      start=end+1;
+    }
+    result.push(text.slice(start));
+    return result;
+  }
+
+  function formatted(host,rows,write=simple,readOnly=false){
+    const render=(el,source)=>{
+      if(!append(el,source,write))write(el,source);
+    };
+    if(scoutFormat.steps(host,rows,render))return true;
+    if(readOnly)scoutFormat.blocks(host,rows,render);
+    return false;
+  }
   function append(host,text,write=simple){
-    const items=formulas(text);
+    const items=formulas(text,false,Infinity);
     if(!items.length)return false;
     // Protect subscripts and multiplication signs before Markdown parsing.
     let id=0,marker='\uE0000:';
@@ -267,7 +360,12 @@ const scoutMath=(()=>{
       if(m.block)before=before.trimEnd();
       masked+=before+marker+i+';';
       pos=m.end;
-      if(m.block)pos+=text.slice(pos).match(/^\s*/)[0].length;
+      if(m.block){
+        // Keep end punctuation with its equation, never on an empty line.
+        const stop=text.slice(pos).match(/^[ \t]*([.,;:])(?=\s|$)/);
+        if(stop){m.tex+=stop[1];pos+=stop[0].length;}
+        pos+=text.slice(pos).match(/^\s*/)[0].length;
+      }
     }
     const fragment=document.createDocumentFragment();
     write(fragment,masked+text.slice(pos));
@@ -280,7 +378,19 @@ const scoutMath=(()=>{
       if(pieces.length===1)continue;
       part.replaceWith(...pieces.map((v,i)=>{
         if(!(i%2))return v;
-        if(v!==undefined)return node(items[+v]);
+        if(v!==undefined){
+          const m=items[+v];
+          if(m.block && !/\\begin\b/.test(m.tex)){
+            const rows=m.tex.split(/,?\s*\\q?quad\b\s*/);
+            if(rows.length>1&&rows.length<=6&&rows.every(row=>row.includes('=')&&
+              row.split('{').length===row.split('}').length)){
+              const group=document.createDocumentFragment();
+              for(const tex of rows)group.append(node({...m,tex}));
+              return group;
+            }
+          }
+          return node(m);
+        }
         const gap=document.createElement('span');
         gap.className='scout-paragraph-break';
         gap.textContent='\n\n';
@@ -299,7 +409,7 @@ const scoutMath=(()=>{
   function show(host,text){
     host.replaceChildren();
     host.classList.remove('scout-math-reply');
-    if(!append(host,text))simple(host,text);
+    formatted(host,lines(text),simple,true);
   }
   function preview(text){
     // Keep a half-streamed expression off screen until the closing delimiter
@@ -312,7 +422,7 @@ const scoutMath=(()=>{
     return pending<0?text:text.slice(0,pending)+'…';
   }
   function work(host,controls){
-    const gap=host.querySelector('.scout-paragraph-break');
+    const gap=host.querySelector(':scope > .scout-paragraph-break:has(+ .scout-solution)') || host.querySelector('.scout-paragraph-break');
     if(!gap || gap.parentElement!==host || !gap.previousSibling)return;
     const detail=document.createElement('span');
     const button=document.createElement('button');
@@ -329,6 +439,6 @@ const scoutMath=(()=>{
     };
     controls.append(button);
   }
-  return {append,show,speech,work,formulas,preview,compose,bindComposer};
+  return {append,show,lines,formatted,speech,work,formulas,preview,compose,bindComposer};
 })();
 if(typeof module!=='undefined')module.exports=scoutMath;

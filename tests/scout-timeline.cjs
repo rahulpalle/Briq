@@ -8,7 +8,8 @@ const {chromium}=require('playwright');
 const prompt='We need 25 seats. Microsoft 365 quoted us $9 per seat per month and Google Workspace quoted $12. Compare the costs and check the web for billing terms we should watch for.';
 const query='Google Workspace flexible vs annual billing';
 const query2='Microsoft 365 business plans annual commitment';
-const text='At your rates, Microsoft 365 saves **$75 a month** or **$900 a year** for 25 seats.';
+const prose='At your rates, Microsoft 365 saves **$75 a month** or **$900 a year** for 25 seats.';
+const text=prose+' [Plan terms](https://microsoft.com/terms) · [Billing](https://workspace.google.com/plans)';
 const links=['https://microsoft.com/terms','https://workspace.google.com/plans','https://support.google.com/terms',
   'https://example.org/monthly','https://example.org/annual','https://example.org/monthly#same'];
 async function main(){
@@ -31,6 +32,7 @@ async function main(){
       }
       if(body.input===query){
         assert.equal(body.stream,true);
+        assert.match(body.instructions,/Bold only the key result/);
         const stream=new ReadableStream({start(controller){
           push=event=>controller.enqueue(new TextEncoder().encode('data: '+JSON.stringify(event)+'\n\n'));
           finish=()=>{
@@ -51,6 +53,7 @@ async function main(){
     for(const voice of [false,true]){
       const page=await browser.newPage({viewport:{width:1250,height:860},deviceScaleFactor:1.5});
       page.setDefaultTimeout(12000);
+      page.setDefaultNavigationTimeout(90000);
       page.on('pageerror',err=>errors.push(err.message));
       await page.addInitScript(()=>{
         window.scoutVoiceEnabled=true;
@@ -158,7 +161,10 @@ async function main(){
       assert.ok(await detail.locator('.st-source').evaluateAll(links=>links.every(a=>a.rel.includes('noreferrer'))));
       if(voice)await page.locator('.end-voice').click();
       const reply=page.locator('#assistant-thread .assistant-assistant').last();
-      assert.equal(await reply.locator('a.scout-web-citation').first().getAttribute('href'),links[0]);
+      assert.equal(await reply.locator('.scout-worklog a.st-source').first().getAttribute('href'),links[0]);
+      assert.equal(await reply.locator('.st-count').innerText(),'5 sources');
+      assert.equal(await reply.locator(':scope > p').innerText(),prose.replaceAll('**',''));
+      assert.equal(await reply.locator(':scope > p a').count(),0);
       await page.setViewportSize({width:390,height:750});
       await page.emulateMedia({reducedMotion:'reduce'});
       const saved=reply.locator('.scout-worklog');
@@ -171,6 +177,30 @@ async function main(){
       ]}).querySelectorAll('a').length);
       assert.equal(unsafe,0);
       if(!voice){
+        const cases=await page.evaluate(()=>{
+          const one='https://example.org/first',two='https://example.org/second';
+          const links=[{url:one+'#section',title:'Quarterly report'},{url:two,title:'Price history'},{url:one}];
+          const log=scoutTimeline.view({sources:links});
+          const marker='[Report]('+one+')',second='[History]('+two+')';
+          const lead='Total **$12**. ';
+          const text=lead+marker+' · '+second;
+          const format=(text,webCitations=links)=>scoutInline.callText({text,webCitations});
+          const table='| Row | Value |\n| --- | --- |\n| A | 12 |';
+          return {
+            count:log.querySelector('summary').textContent,
+            pages:[...log.querySelectorAll('a')].map(link=>[link.href,link.textContent]),
+            bare:format(text),
+            positioned:format(text,[{url:one,before:lead.length,after:lead.length+marker.length},
+              {url:two,before:text.length-second.length,after:text.length}]),
+            preserved:['See '+marker+'.',text.replace(two,'https://example.org/uncited'),
+              'Example \x60items[1]\x60. [4]',table,'\x60\x60\x60md\n'+text+'\n\x60\x60\x60'].every(s=>format(s)===s),
+            stale:format('Cost $12.',[{url:one,before:5,after:8}])
+          };
+        });
+        assert.deepEqual(cases,{count:'2 sources',
+          pages:[['https://example.org/first#section','example.org · Quarterly report'],
+            ['https://example.org/second','example.org · Price history']],
+          bare:'Total **$12**.',positioned:'Total **$12**.',preserved:true,stale:'Cost $12.'});
         await page.evaluate(()=>openAssistantThread(null));
         await field.fill(prompt);
         await field.press('Enter');

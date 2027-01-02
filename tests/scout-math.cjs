@@ -25,6 +25,28 @@ test('code, prose, links, file paths, dates, dollar amounts and escaped dollars 
   assert.equal(math.speech(text),text);
   assert.equal(math.formulas(text+'\n\\(x_i*y_i\\)').length,1);
 });
+test('currency and percentages stay inside equations, and outside prices and code stay plain',()=>{
+  const equation=String.raw`\[
+  \mathrm{EV}=\frac{12}{1.098125}
+  + \frac{12.96}{1.098125^2}
+  + \frac{13.7376+207.7024}{1.098125^3}
+  \approx\mathbf{\$188.90\,\text{million}}
+\]`;
+  const before='From $12.96M to $13.7376M, not \\$0. Keep \x60\\$5\x60.';
+  const source=before+'\n'+equation+'\nNext step.';
+  const items=math.formulas(source);
+  assert.equal(items.length,1);
+  assert.equal(items[0].block,true);
+  assert.equal(source.slice(items[0].start,items[0].end),equation);
+  assert.deepEqual(math.lines(source),[before,equation,'Next step.']);
+  assert.match(math.speech(source),/approximately \$188\.90 million/);
+  assert.doesNotMatch(math.speech(equation),/mathbf|frac|text|[\\{}]/);
+  for(const value of ['\\(x=\\$7\\)','$$x=\\$7$$','$x=\\$7$','\\[x=$7\\]'])
+    assert.deepEqual(math.formulas(value).map(m=>m.tex),['x=\\$7']);
+  assert.equal(math.formulas('\\[7.5%(1-0.25)=5.625\\%\\]')[0].tex,'7.5\\%(1-0.25)=5.625\\%');
+  assert.deepEqual(math.formulas('\\$7 or \\$9. \\$ and $12.99.'),[]);
+  assert.equal(math.formulas('$1 + 2$')[0].tex,'1 + 2');
+});
 test('streaming math hides unfinished commands and a completed expression comes back intact',()=>{
   assert.equal(math.preview('Answer \\[\\frac{x}'),'Answer …');
   assert.equal(math.preview('Answer \\[x^2\\]'),'Answer \\[x^2\\]');

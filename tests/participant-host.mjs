@@ -17,7 +17,7 @@ try{
   const get=path=>fetch(base+path);
   assert.equal((await (await get('/api/meeting-settings')).json()).participant,true);
   assert.match(await (await get('/call.html')).text(),/participant.js/);
-  for(const asset of ['/scout-stage.js','/participant.js','/participant.css','/scout-math.js','/scout-math.css','/vendor/math/load-renderer.js','/vendor/math/tex-svg-3.2.2.js'])assert.equal((await get(asset)).status,200);
+  for(const asset of ['/scout-stage.js','/participant.js','/participant.css','/scout-format.js','/scout-math.js','/scout-math.css','/vendor/math/load-renderer.js','/vendor/math/tex-svg-3.2.2.js'])assert.equal((await get(asset)).status,200);
   const post=(action,data,headers={})=>fetch(base+'/api/meetings/'+room+'/'+action,{method:'POST',
     headers:{'content-type':'application/json',...headers},body:JSON.stringify(data)});
   const auth={'x-synchronous-meeting-proxy':proxy,'x-meeting-archive':secret};

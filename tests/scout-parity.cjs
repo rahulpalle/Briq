@@ -183,7 +183,7 @@ async function main(){
       await go('/chat/new');
       for(const submit of [p=>typed(page,p),voice]){
         assert.match(await submit('Search the public web for Oak inventory.'),/inventory is twelve/);
-        assert.equal(await page.locator('.assistant-assistant').last().locator('a.scout-web-citation').first().getAttribute('href'),link);
+        assert.equal(await page.locator('.assistant-assistant').last().locator('.scout-worklog a.st-source').first().getAttribute('href'),link);
       }
       assert.deepEqual(queries,['Oak inventory','Oak inventory']);
     });
@@ -192,7 +192,7 @@ async function main(){
       for(const submit of [p=>typed(page,p),voice]){
         const result=await submit('Read paragraph 1 of '+link);
         assert.match(result,/Oak release has seven/);
-        assert.equal(await page.locator('.assistant-assistant').last().locator('a.scout-web-citation').first().getAttribute('href'),link);
+        assert.equal(await page.locator('.assistant-assistant').last().locator('.scout-worklog a.st-source').first().getAttribute('href'),link);
         assert.match(await submit('Read '+link+' and try a different address'),/other address was blocked/);
       }
       assert.deepEqual(fetches,[link,link]);
@@ -204,7 +204,7 @@ async function main(){
         await page.evaluate(()=>setWorkspacePreference('assistantContext','workspace'));
         const result=await submit('Read '+link+' and double the update count.');
         assert.match(result,/doubled is 14/);
-        const citations=page.locator('.assistant-assistant').last().locator('a.scout-web-citation');
+        const citations=page.locator('.assistant-assistant').last().locator('.scout-worklog a.st-source');
         assert.deepEqual(await citations.evaluateAll(nodes=>nodes.map(a=>a.href)),[link]);
         const log=page.locator('.assistant-assistant').last().locator('.st-list');
         assert.match(await log.textContent(),/Checked the calculation/);
