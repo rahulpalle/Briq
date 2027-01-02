@@ -22,15 +22,15 @@ async function run(){
     await page.mouse.move(0,0);
     const log=page.locator('#assistant-thread');
     const user=log.locator('.scout-user-bubble').last(),reply=log.locator('.assistant-assistant').last();
-    async function show(prompt,text,worklog,webCitations,activity){
-      await page.evaluate(({prompt,text,worklog,webCitations,activity})=>{
+    async function show(prompt,text,worklog,webCitations,activity,ms=53000){
+      await page.evaluate(({prompt,text,worklog,webCitations,activity,ms})=>{
         const now=Date.now(),id=crypto.randomUUID();
         const thread={...create('Chat','Presentation check'),assistantChat:true,content:[
-          {id,role:'user',text:prompt,at:now-53000},
+          {id,role:'user',text:prompt,at:now-ms},
           {id:crypto.randomUUID(),role:'assistant',replyTo:id,text,worklog,webCitations,activity,at:now}
         ]};
         save([...files,thread]);openAssistantThread(thread.id);
-      },{prompt,text,worklog,webCitations,activity});
+      },{prompt,text,worklog,webCitations,activity,ms});
       await reply.waitFor();
     }
     async function shot(theme,name){
@@ -92,6 +92,22 @@ async function run(){
     assert.deepEqual(streamed,[['**as typed** x^2',0],['{"partial":"x^2 **do not style**',0],
       ['Use \\[ then continue.',2],['Answer …',1],['Answerx²',2]]);
     console.log('PASS streaming exact output, JSON, inline code and partial equations');
+    // The initial paint cannot depend on a timeout, the first provider
+    // callback or a fake activity. Keep it stable across direct text chunks.
+    const instant=await page.evaluate(()=>{
+      const thread=document.createElement('div');
+      const request={timeline:{started:Date.now(),steps:[]}};
+      renderAssistantProgress(thread,request);
+      const status=thread.querySelector('[role=status]');
+      request.preview='Hello';
+      renderAssistantProgress(thread,request);
+      const state={label:status?.textContent,same:status===thread.querySelector('[role=status]'),
+        timers:thread.querySelectorAll('.st-clock,.st-up,.st-spin').length,
+        streamed:thread.querySelector('.scout-live-answer')?.textContent,steps:request.timeline.steps};
+      renderAssistantProgress(thread,null);
+      return {...state,remaining:thread.childElementCount};
+    });
+    assert.deepEqual(instant,{label:'Thinking',same:true,timers:0,streamed:'Hello',steps:[],remaining:0});
     // Activity stays separate as text arrives, including a query the user hid.
     const streamingLog=await page.evaluate(()=>{
       const thread=document.createElement('div');
@@ -115,12 +131,54 @@ async function run(){
     });
     assert.deepEqual(streamingLog,{same:true,expanded:'false',text:'Plan A costs less.',bold:'Plan A',remaining:0});
     await show('What is 15% of 200?', '30', {ms:6000,steps:[],sources:[]});
-    assert.equal(await reply.locator('.scout-worklog, :scope > strong').count(),0);
+    assert.equal(await reply.locator('.scout-chat-log').innerText(),'Worked for 6s');
+    assert.equal(await reply.locator('.scout-chat-log :is(details,summary,button,svg)').count(),0);
     assert.equal(await reply.locator(':scope > p').innerText(),'30');
     await show('Give a short answer.', 'Yes.', undefined, undefined, {ms:4100,steps:[]});
-    assert.equal(await reply.locator('.scout-worklog, :scope > strong').count(),0);
+    assert.equal(await reply.locator('.scout-chat-log').innerText(),'Worked for 4s');
     assert.equal(await reply.locator(':scope > p').innerText(),'Yes.');
-    console.log('PASS streamed text keeps activity separate and direct replies have no empty timer');
+    for(const [ms,duration] of [[0,'<1s'],[999,'<1s'],[1000,'1s'],[61010,'1m 1s']]){
+      await show('Just say hello.','Hello!',undefined,undefined,undefined,ms);
+      assert.equal(await reply.locator('.scout-chat-log').innerText(),'Worked for '+duration);
+      assert.equal(await reply.locator('.scout-chat-log :is(details,summary,button,svg,.st-context)').count(),0);
+      assert.equal(await reply.locator(':scope > p').innerText(),'Hello!');
+    }
+    await show('Just say hello.','Hello!',undefined,undefined,undefined,-100);
+    assert.equal(await reply.locator('.scout-chat-log').count(),0);
+    console.log('PASS streaming keeps activity separate and direct replies show elapsed time without a dropdown');
+    const checked={ms:9000,steps:[{label:'Checked the calculation',status:'done'}]};
+    const bakery='The bakery makes **$210**.\n\n84 remain. That makes 15 boxes of 8. At $14 per box, that’s \\(15 \\times \\$14 = \\$210\\).';
+    await show('What does the bakery make?',bakery,checked);
+    await reply.locator('.scout-chat-log summary').click();
+    assert.match(await reply.locator('.st-context').innerText(),/full boxes.*price per box/);
+    assert.equal(await reply.locator('.st-text').innerText(),'Calculated 15 boxes × $14 per box');
+    assert.deepEqual(await page.evaluate(()=>assistantConversation().content.at(-1).worklog),checked);
+    assert.equal(await page.evaluate(()=>assistantConversation().content.at(-1).text),bakery);
+    for(const theme of ['light','dark']){
+      await page.evaluate(theme=>synchronousTheme.set(theme),theme);
+      await page.waitForFunction(theme=>{
+        const node=document.querySelector('#assistant-thread .assistant-assistant');
+        const color=selector=>getComputedStyle(node.querySelector(selector)).color;
+        const body=color(':scope > :is(p,.scout-rich-reply)');
+        return body===(theme==='dark'?'rgb(222, 222, 222)':'rgb(48, 48, 51)') &&
+          color('strong')===(theme==='dark'?'rgb(255, 255, 255)':'rgb(20, 20, 20)') && color('.st-heading')!==body;
+      },theme,{timeout:3000});
+    }
+    await show('Check the ticket sales.','We sold 26 tickets at $9 per ticket. 26 × $9 = $234.',checked);
+    await reply.locator('.scout-chat-log summary').click();
+    assert.equal(await reply.locator('.st-text').innerText(),'Calculated 26 tickets × $9 per ticket');
+    await show('Add the two counts.','17 + 29 = 46.',checked);
+    await reply.locator('.scout-chat-log summary').click();
+    assert.equal(await reply.locator('.st-text').innerText(),'Calculated 17 + 29');
+    await show('What is 2 + 2?','2 + 2 = 4.');
+    assert.equal(await reply.locator('details,.st-context').count(),0);
+    for(const text of ['15 × 14 = 250','15 × 14 = 210 and 3 × 4 = 12','No equation shown.']){
+      await show('Check my math.',text,checked);
+      await reply.locator('.scout-chat-log summary').click();
+      assert.equal(await reply.locator('.st-text').innerText(),'Checked the calculation');
+      assert.doesNotMatch(await reply.locator('.st-context').innerText(),/I checked the calculation/);
+    }
+    console.log('PASS contextual math receipts use only verifiable visible arithmetic and preserve the reply');
     const answer='The answer is **42**.\n\n---\n\n1. **Multiply**\n\\[6\\times7=42.\\]\n\n2. **Check**\n\\[42\\div7=6.\\]';
     await show('Explain the calculation.',answer);
     await reply.locator('.scout-equation svg').nth(1).waitFor();

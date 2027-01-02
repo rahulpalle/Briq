@@ -853,9 +853,10 @@ function syncAssistantConversation() {
         {tray:citations,keepLinks:preserve,showNamed:true,keepList:/\b(?:sources?|references?|bibliography|citations?)\b/i.test(prompt)}):raw;
       if (role === 'user') entry.setAttribute('aria-label','You');
       else {
-        const start=message.replyTo?questions.get(message.replyTo)?.at:prior?.role==='user'?prior.at:null;
+        const question=message.replyTo?questions.get(message.replyTo):prior?.role==='user'?prior:null;
+        const start=question?.at;
         const finish=message.agentFinishedAt || message.at;
-        const elapsed=message.agentElapsedMs ?? (finish-start);
+        const elapsed=message.agentElapsedMs ?? (Number.isFinite(start)&&Number.isFinite(finish)?finish-start:undefined);
         const label=message.agentExpired?'Worker timed out':scoutWorkLabel(0,elapsed);
         if(message.backgroundId && !message.scoutJob){
           const progress=element('strong');
@@ -872,12 +873,23 @@ function syncAssistantConversation() {
         }else if((message.worklog||citations.length)&&!message.agentExpired){
           const work=message.worklog||{};
           const ms=work.ms??(Number.isFinite(elapsed)&&elapsed>=0?elapsed:undefined);
-          if(citations.length||scoutTimeline.hasActivity(work))entry.append(scoutTimeline.chatView({...work,ms,sources:citations},thread,message.replyTo));
+          if(citations.length||scoutTimeline.hasActivity(work))entry.append(scoutTimeline.chatView({...work,ms,sources:citations},thread,message.replyTo,literal?'':text));
         }else if(label && (message.agentExpired || (message.scoutJob && elapsed>=3000)))
           entry.append(element('strong',label));
         // Older messages and workflow receipts can lack a timeline.
         if(citations.length&&!entry.querySelector('.scout-worklog'))
           entry.append(scoutTimeline.view({sources:citations}));
+        // A direct answer has a duration, but no public steps to expand.
+        // Older quick turns only have a timestamp on the question and reply.
+        if(!entry.firstChild && raw && !message.retryable && !message.checkpoint && !message.scoutJob &&
+            !question?.scoutCall && message.agentOrigin!=='voice'){
+          const duration=scoutWorkLabel(0,message.worklog?.ms??message.activity?.ms??elapsed);
+          if(duration){
+            const receipt=element('div','','scout-worklog scout-chat-log');
+            receipt.append(element('span',duration,'st-heading'));
+            entry.append(receipt);
+          }
+        }
       }
       if(role==='assistant' && !message.worklog && !message.activity?.steps?.length && Array.isArray(message.milestones) && message.milestones.length>1)
         entry.append(scoutMilestones(message.milestones));
@@ -1156,6 +1168,13 @@ function scoutMilestones(steps){
 }
 
 function renderAssistantProgress(history,request) {
+  // Model discovery and attachment reads can precede the actual request.
+  // Reuse the live indicator without adding a step to the saved conversation.
+  if(!request && history===$('assistant-thread')){
+    const pending=assistantSubmitting.get(assistantThreadId);
+    if(pending&&!pending.voice&&!pending.cancelled)
+      request={timeline:{started:performance.timeOrigin+pending.dispatchAt,steps:[]}};
+  }
   const running=scoutRuns.render(history,request);
   let work=history.querySelector(':scope > .scout-chat-work');
   let line=history.querySelector(':scope > .scout-live-answer');
@@ -1172,7 +1191,8 @@ function renderAssistantProgress(history,request) {
     return;
   }
   const paused=!!request?.pauseGate;
-  const text=!running && (paused || request?.preview || request?.progress || request?.run);
+  const waiting=request?.timeline && !request.submission?.voice && !request.signal?.aborted && !request.outcome;
+  const text=!running && (paused || request?.preview || request?.progress || request?.run || waiting);
   const keep=!running && !request?.run && request?.timeline?.steps.some(step=>step.queries || step.status);
   if(!text&&!keep){
     work?.remove();
@@ -1182,7 +1202,7 @@ function renderAssistantProgress(history,request) {
   const follow=history.scrollHeight-history.scrollTop-history.clientHeight<40;
   // Keep public activity above the existing streaming answer until it settles.
   const streaming=request.preview&&!paused;
-  if(!streaming||scoutTimeline.hasActivity(request.timeline)){
+  if(waiting||!streaming||scoutTimeline.hasActivity(request.timeline)){
     if(!work){
       work=element('div','','scout-worklog scout-chat-work');
       history.insertBefore(work,line);
@@ -2266,7 +2286,9 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       (selection ? 'Reviewing the selection' : '');
     const views=usedSources.length&&activity===assistantSourceActivity(usedSources)?
       scoutAttachmentViews.viewRefs(request,usedSources):undefined;
-    setAssistantProgress(request,activity || (request.run?'Thinking':''),{query:webQuery,views});
+    const thinking=!activity && !plan?.remaining.length;
+    const immediate=request.run || (thinking && !request.submission?.voice);
+    setAssistantProgress(request,activity || (immediate?'Thinking':''),{query:webQuery,views});
     const customAgent=!webQuery && !selection && !artifactType && request.thread?.id?chatAgent(request.thread.id):null;
     const pages=!webQuery && !selection && !digest && !briefing?
       [...(request.webCitations || []),...(assistantConversation(request.thread.id)?.content || []).slice(-20)
@@ -2277,7 +2299,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     // Each attempt has its own deadline. A slow provider must not abort
     // the conversation or consume the next attempt's entire time budget.
     const budget=reasoningEffort || readWeb ? 95000 : 45000;
-    const thinking=activity || plan?.remaining.length ? null : setTimeout(()=>setAssistantProgress(request,'Thinking'),220);
+    const voiceTimer=thinking && request.submission?.voice ? setTimeout(()=>setAssistantProgress(request,'Thinking'),220) : null;
     try {
       const payload=digest || briefing?{
         model,timeZone,mailDigest:Boolean(digest),mailBrief:briefing,messages:[{role:'user',content:question}],
@@ -2425,7 +2447,7 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
       if((result.actions || result.draft) && !allowActions && !artifactType)throw Error('Ask Scout directly to make this change.');
       return result;
     }finally{
-      clearTimeout(thinking);
+      clearTimeout(voiceTimer);
       setAssistantProgress(request,'');
     }
   }
@@ -3836,6 +3858,7 @@ async function sendAssistantMessage(value,queued=null) {
   if(assistantQueues.has(thread))renderAssistantQueue();
   updateAssistantSend();
   try {
+    if(!submission.voice)renderAssistantProgress($('assistant-thread'));
     let inputError=submission.inputError;
     if(upload){
       $('assistant-status').textContent='Reading your attachments before sending…';
@@ -3872,6 +3895,8 @@ async function sendAssistantMessage(value,queued=null) {
     if(assistantThreadId===thread)$('assistant-status').textContent=scoutErrorMessage(error);
   }finally{
     if(assistantSubmitting.get(thread)===submission)assistantSubmitting.delete(thread);
+    if(!submission.voice && thread===assistantThreadId && !assistantRequests.has(thread))
+      renderAssistantProgress($('assistant-thread'));
     // Restore an unsaved submission without overwriting a newer draft.
     if(!submission.voice && !submission.saved && (submission.prompt || submission.attachments.size) && assistantOpenTabs.has(thread)){
       const here=assistantThreadId===thread;

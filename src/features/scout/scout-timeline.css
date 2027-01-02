@@ -162,6 +162,10 @@ html[data-theme=dark] .scout-worklog .st-sources img[data-site="finance.yahoo.co
   --st-secondary:color-mix(in srgb,var(--text) 62%,var(--bg));
 }
 .scout-chat-work .st-track>summary[hidden] {display:none}
+.scout-chat-log > .st-heading {color:var(--st-secondary)}
+.scout-worklog.scout-chat-work .st-live:not([open]) .st-label {
+  --st-glow:color-mix(in srgb,var(--text) 90%,var(--bg));
+}
 :is(.scout-chat-work,.scout-chat-log) .st-list {
   padding:12px 0 2px;max-height:none;overflow:visible;
   display:grid;grid-template-columns:minmax(0,1fr);gap:6px;

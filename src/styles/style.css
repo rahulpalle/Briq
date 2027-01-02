@@ -630,6 +630,10 @@ html[data-theme=dark] :is(.assistant-assistant,#scout-voice,.scout-output-inline
 /* Keep answer text on the same baseline and line length across mixed blocks.
    Widgets, drafts and file previews retain their own typography. */
 #assistant-thread .assistant-assistant > :is(p,.scout-rich-reply),
+#assistant-thread > .scout-live-answer {color:var(--text-soft)}
+#assistant-thread .assistant-assistant > :is(p,.scout-rich-reply) :is(b,strong,h1,h2,h3,h4,h5,h6),
+#assistant-thread > .scout-live-answer :is(b,strong,h1,h2,h3,h4,h5,h6) {color:var(--text)}
+#assistant-thread .assistant-assistant > :is(p,.scout-rich-reply),
 #scout-voice .voice-content > .scout-rich-reply {
   line-height:1.58;overflow-wrap:anywhere;text-wrap:pretty;
 }

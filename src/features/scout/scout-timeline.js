@@ -301,9 +301,38 @@ const scoutTimeline=(()=>{
     if(items.every(item=>item.type==='Image'))return 'image';
     return items.some(item=>item.type==='Image')?'attachment':'file';
   }
+  // Describe a single, explicit equality in the displayed answer. Never
+  // reconstruct operands from a prompt, a tool payload or private reasoning.
+  function calculationSummary(answer){
+    if(!answer || answer.length>6000 || answer.includes('\x60'))return;
+    const plain=answer.replace(/\\(?:times|cdot)\b/g,'×').replace(/\\div\b/g,'÷')
+      .replace(/\\\$/g,'$').replace(/\*\*/g,'');
+    const equations=[...plain.matchAll(/(?<![\w.,$£€+−-])([$£€]?)(\d{1,10}(?:\.\d{1,4})?)\s*([×÷+−-])\s*([$£€]?)(\d{1,10}(?:\.\d{1,4})?)\s*=\s*([$£€]?)(\d{1,12}(?:\.\d{1,4})?)(?![\w%]|[.,]\d)/g)];
+    if(equations.length!==1)return;
+    const [equation]=equations;
+    const [,left,a,op,right,b,total,c]=equation;
+    const result=op==='×'?a*b:op==='÷'?a/b:op==='+'?Number(a)+Number(b):a-b;
+    if(!Number.isFinite(result)||Math.abs(result-Number(c))>1e-7 || new Set([left,right,total].filter(Boolean)).size>1)return;
+    if(op==='×'&&!left&&right&&right===total&&Number.isInteger(+a)&&+a>1){
+      const before=plain.slice(Math.max(0,equation.index-240),equation.index);
+      const price=[...before.matchAll(/([$£€]\d+(?:\.\d+)?)\s+per\s+([a-z]{2,20})\b/gi)].find(match=>match[1]===right+b);
+      const quantity=price&&[...before.matchAll(/\b(\d+)\s+(?:full\s+)?([a-z]{2,22})\b/gi)]
+        .find(match=>match[1]===a && [price[2]+'s',price[2]+'es'].includes(match[2]));
+      if(quantity){
+        const units=quantity[2],unit=price[2];
+        const full=before.includes(quantity[0]+' of ')||quantity[0].includes(' full ')?'full ':'';
+        return {context:'I counted the '+full+units+' and multiplied by the price per '+unit+' to get the total.',
+          title:'Calculated '+a+' '+units+' × '+right+b+' per '+unit};
+      }
+    }
+    const operation=op==='×'?'multiplied the two values':op==='÷'?'divided the first value by the second':
+      op==='+'?'added the two amounts':'worked out the difference between the two values';
+    return {context:'I '+operation+' and got '+total+c+'.',
+      title:'Calculated '+left+a+' '+op+' '+right+b};
+  }
   // Summarize only recorded public events. A citation isn't proof that
   // Scout opened a page, and a failed attempt isn't a completed action.
-  function chatContext(steps,links,completed,live,items){
+  function chatContext(steps,links,completed,live,items,calculation){
     const count=links.length;
     const sources=count+(count===1?' source':' sources');
     const done=steps.filter(s=>s.status==='done').map(s=>s.label);
@@ -318,26 +347,36 @@ const scoutTimeline=(()=>{
     if(live){
       if(steps.some(s=>s.label==='Searching the web'&&!s.status))return 'I’m looking for relevant sources on the web.';
       if(steps.some(s=>s.label==='Reading web results'&&!s.status))return 'I’m checking the pages I found.';
-      const first=steps[0];
-      if(steps.length===1&&!first.status&&!transient.test(first.label))return openingContext(first);
+      const current=steps.at(-1);
+      if(current&&!current.status&&!transient.test(current.label))return openingContext(current);
     }
-    if(completed.length)return 'I completed '+completed.length+(completed.length===1?' step':' steps')+
-      (count?' and included '+sources:'')+'.';
-    if(count)return (searched&&!checked?'I searched the web and found ':'I found ')+sources+
-      (checked?' and checked the calculation':'')+'.';
     if(steps.some(s=>s.status==='failed'))return 'Some steps didn’t succeed. You can see which ones below.';
-    if(checked&&done.some(t=>/^Read /.test(t)))return 'I reviewed the material and checked the calculation.';
-    if(searched)return 'I searched the web for information related to your question.';
-    if(done.length===1&&/^(?:Read|Reviewed|Searched|Checked|Saved|Verified|Used|Tested|Created|Edited|Prepared|Summarized) /.test(done[0])){
-      const action=done[0][0].toLowerCase()+done[0].slice(1);
-      if(action.length<100)return 'I '+action+(/[.!?]$/.test(action)?'':'.');
+    if(calculation)return calculation.context;
+    if(count){
+      const sites=[...new Set(links.map(link=>link.domain))];
+      const where=sites.length<=2&&sites.join('').length<56?' from '+sites.join(' and '):'';
+      if(checked)return 'I checked the numbers and included '+sources+where+' so you can verify them.';
+      return (searched?'I searched the web and found ':'I included ')+sources+where+'.';
     }
-    if(done.length>1)return 'I completed '+done.length+' steps while preparing this answer.';
+    if(checked)return done.some(t=>/^Read /.test(t))?'I went through the material and checked the numbers used in the answer.':
+      'I ran the numbers to check the result.';
+    if(searched)return 'I looked for sources that address your question.';
+    if(completed.length)return 'Here’s what I finished for this request.';
+    if(/^(Created|Edited|Saved|Updated) /.test(done[0]))return 'Here’s what I changed for you.';
+    if(/^(Read|Reviewed|Checked|Used|Searched) /.test(done[0])){
+      switch(chatGlyph(done[0])){
+        case 'mail':return 'I looked through the email for the details you asked about.';
+        case 'calendar':return 'I checked the dates and times on your calendar.';
+        case 'sheet':return 'I looked through the spreadsheet for the relevant rows.';
+        case 'message':return 'I checked the conversation for the details you asked about.';
+        case 'file':case 'book':return 'I went through the material to find the details you asked for.';
+      }
+    }
     return live?'':'Here’s the activity behind this answer.';
   }
   // Group repeated provider calls, but keep failures and different files
   // visible. This only changes presentation, never the saved evidence.
-  function activities(visible,links,current,previous,complete,chat,previews){
+  function activities(visible,links,current,previous,complete,chat,previews,calculation){
     const body=node('div','st-list');
     const queries=new Set();
     const rows=[];
@@ -382,6 +421,7 @@ const scoutTimeline=(()=>{
       const items=previews.get(step)||[];
       const noun=previewKind(items);
       let title=short(step.label);
+      if(calculation&&step===calculation.step)title=calculation.title;
       if(items.length&&!(items.length===1&&items[0].excerpt)&&!/^(Using |Used |Reading charts in )/.test(title)){
         title=(running?'Viewing ':'Viewed ')+items.length+' '+noun+(items.length===1?'':'s');
       }
@@ -476,7 +516,7 @@ const scoutTimeline=(()=>{
     }
     if(!clocks.size){clearInterval(interval);interval=null;}
   }
-  function render(host,work,thread,promptId){
+  function render(host,work,thread,promptId,answer){
     if(!work){
       if(!host.firstChild)return;
       host.replaceChildren();
@@ -554,7 +594,10 @@ const scoutTimeline=(()=>{
       }
       if(work.views?.length&&!previews.has(rows[0]))rows.shift();
     }
-    const body=activities(rows,links,active?current:null,previous,!live,chat,previews);
+    const check=chat&&!live&&answer&&rows.find(step=>step.label==='Checked the calculation'&&step.status==='done'&&!step.detail&&!step.views);
+    const calculation=check&&calculationSummary(answer);
+    if(calculation)calculation.step=check;
+    const body=activities(rows,links,active?current:null,previous,!live,chat,previews,calculation);
     if(completed.length){
       const list=node('ul','st-completed-steps');
       list.setAttribute('role','list');
@@ -563,7 +606,7 @@ const scoutTimeline=(()=>{
       body.prepend(list);
     }
     if(chat&&expandable&&!sourcesOnly&&!work.paused){
-      const context=chatContext(visible,links,completed,live,previews.get(visible[0]));
+      const context=chatContext(visible,links,completed,live,previews.get(visible[0]),calculation);
       if(context)body.prepend(node('div','st-context',context));
     }
     if(!old){
@@ -578,10 +621,10 @@ const scoutTimeline=(()=>{
     }
     host.dataset.timeline=live?'live':'complete';
   }
-  function view(work,chat=false,thread,promptId){
+  function view(work,chat=false,thread,promptId,answer){
     const host=node('div',chat?'scout-worklog scout-chat-log':'scout-worklog');
-    render(host,work,thread,promptId);
+    render(host,work,thread,promptId,answer);
     return host;
   }
-  return {trace,start,finish,cite,snapshot,render,view,chatView:(work,thread,promptId)=>view(work,true,thread,promptId),hasActivity,sources,mark,planStep};
+  return {trace,start,finish,cite,snapshot,render,view,chatView:(work,thread,promptId,answer)=>view(work,true,thread,promptId,answer),hasActivity,sources,mark,planStep};
 })();
