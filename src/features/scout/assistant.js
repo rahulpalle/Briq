@@ -868,12 +868,13 @@ function syncAssistantConversation() {
         }else if(message.activity && !message.worklog && !message.retryable && !message.checkpoint){
           if(citations.length||message.activity.steps?.length)entry.append(scoutTimeline.chatView({
             ms:message.activity.ms,completedSteps:message.activity.steps,stepDetails:message.activity.stepDetails,
-            views:message.activity.views,sources:citations
-          },thread,message.replyTo));
+            views:message.activity.views,sources:citations,title:message.activity.title
+          },thread,message.replyTo,{prompt}));
         }else if((message.worklog||citations.length)&&!message.agentExpired){
           const work=message.worklog||{};
           const ms=work.ms??(Number.isFinite(elapsed)&&elapsed>=0?elapsed:undefined);
-          if(citations.length||scoutTimeline.hasActivity(work))entry.append(scoutTimeline.chatView({...work,ms,sources:citations},thread,message.replyTo,literal?'':text));
+          if(citations.length||scoutTimeline.hasActivity(work))entry.append(scoutTimeline.chatView({...work,ms,sources:citations},thread,message.replyTo,
+            {prompt,answer:literal?'':text}));
         }else if(label && (message.agentExpired || (message.scoutJob && elapsed>=3000)))
           entry.append(element('strong',label));
         // Older messages and workflow receipts can lack a timeline.
@@ -1208,7 +1209,7 @@ function renderAssistantProgress(history,request) {
       history.insertBefore(work,line);
     }
     scoutTimeline.render(work,paused?{...request.timeline,paused:request.run?.failed?'Interrupted · Resume to retry':'Paused'}:request.timeline,
-      request.thread&&assistantConversation(request.thread.id),request.promptId);
+      request.thread&&assistantConversation(request.thread.id),request.promptId,{prompt:request.prompt});
   }else work?.remove();
   if(streaming){
     if(!line){
@@ -2209,10 +2210,12 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
     if(action==='Completed workspace actions')milestone('Saved workspace changes');
     if(action==='Completed edit')milestone('Saved the edit');
     if(action==='Mailbox page')milestone('Checked mail');
-    if(action?.source==='messages')milestone('Checked Messages');
-    if(action?.source==='usage')milestone('Checked account usage');
-    if(['calendar','google','microsoft'].includes(action?.source))milestone('Checked calendar');
-    if(action?.source==='meeting_materials')milestone('Reviewed meeting materials');
+    if(request.submission?.voice){
+      if(action?.source==='messages')milestone('Checked Messages');
+      if(action?.source==='usage')milestone('Checked account usage');
+      if(['calendar','google','microsoft'].includes(action?.source))milestone('Checked calendar');
+      if(action?.source==='meeting_materials')milestone('Reviewed meeting materials');
+    }
     const result=JSON.stringify(value);
     if(saved || (typeof action==='string' && action.startsWith('Completed '))){
       completed.push({action:typeof action==='string'?action:action.operation,summary:result.slice(0,450)});
@@ -2829,7 +2832,18 @@ async function assistantModelReply({model,artifactType,history,scope,sources,req
         meeting_materials:'meeting materials',usage:'account usage'})[result.inspect.source]||'workspace';
       setAssistantProgress(request,'Checking '+name);
       const value=await scoutInspect(result.inspect,request,scope);
-      scoutTimeline.finish(request,'Checked '+name,!!value?.error);
+      // Use the actual inspection result for both the timeline and its
+      // milestone. No event titles or message contents go into the label.
+      let label='Checked '+name;
+      if(!request.submission?.voice&&!value?.error){
+        if(name==='calendar'&&Array.isArray(value))
+          label=value.length?'Reviewed '+value.length+(value.length===1?' event':' events'):'Found no events';
+        if(name==='messages'&&Array.isArray(value)&&value.length&&value.every(row=>typeof row?.message==='string'))
+          label='Reviewed '+value.length+(value.length===1?' message':' messages');
+        if(name==='meeting materials')label='Reviewed meeting materials';
+      }
+      scoutTimeline.finish(request,label,!!value?.error);
+      if(!request.submission?.voice&&!value?.error&&name!=='workspace')milestone(label);
       if(result.inspect.source==='messages' && Array.isArray(value) && value.some(row=>row.message?.trim?.()))hasReviewMaterial=true;
       if(result.inspect.source==='meeting_materials' && (value.transcript?.length || value.notes?.some(n=>n?.trim?.())))hasReviewMaterial=true;
       recordStep(result.inspect,value);

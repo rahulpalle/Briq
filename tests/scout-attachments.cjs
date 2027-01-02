@@ -333,7 +333,7 @@ async function main(){
     await send('Compare the wordmarks and the report.');
     await work.locator('.st-track > summary').click();
     assert.equal(await work.locator('.st-action').first().innerText(),'Viewed 2 attachments');
-    assert.equal(await work.locator('.st-context').innerText(),'I reviewed the attachments you shared.');
+    assert.equal(await work.locator('.st-context').innerText(),'I reviewed the image and the document to compare them side by side.');
     assert.deepEqual(await previews.locator('.st-preview-caption > :last-child').allTextContents(),['Wordmarks.png','Q2 Report.pdf']);
     await previews.first().locator('img').waitFor();
     await previews.last().locator('canvas').waitFor();

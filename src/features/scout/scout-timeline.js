@@ -212,7 +212,11 @@ const scoutTimeline=(()=>{
     return 'work';
   }
   function chatGlyph(label){
-    if(/\b(?:e?mail|inbox|gmail)\b/i.test(label))return 'mail';
+    if(/^Reviewed \d+ events?$|^Found no events$/.test(label))return 'calendar';
+    if(/^Viewed .+\.(?:xlsx?|csv|docx?|pptx?|pdf|txt|md)$/i.test(label))return 'file';
+    if(/(?:recomput|stated constraints|dated figures)/i.test(label))return 'math';
+    if(/(?:syntax|javascript|supplied examples?)/i.test(label))return 'code';
+    if(/\b(?:e?mails?|inbox|gmail)\b/i.test(label))return 'mail';
     if(/\bcalendar\b/i.test(label))return 'calendar';
     if(/\bmessages?\b/i.test(label))return 'message';
     if(/\b(?:spreadsheet|sheet|csv|xlsx)\b/i.test(label))return 'sheet';
@@ -278,24 +282,6 @@ const scoutTimeline=(()=>{
     button.onclick=e=>{e.stopPropagation();expand(content.hidden);};
     row.append(button,content);
   }
-  // At the first tool event we don't yet know how long the turn will be.
-  // Use only the action already in progress, without echoing raw details.
-  function openingContext(step){
-    const label=short(step.label);
-    if(/^(?:Building|Creating|Generating|Drawing|Rendering)\b/.test(label))return 'I’ll put together what you requested.';
-    if(/^(?:Saving|Editing|Applying|Uploading)\b/.test(label))return 'I’m making the requested update.';
-    switch(chatGlyph(label+' '+short(step.detail))){
-      case 'sheet':return 'I’ll look for the relevant rows in the spreadsheet.';
-      case 'mail':return 'I’ll check the email for the details you need.';
-      case 'calendar':return 'I’ll check the dates and times on your calendar.';
-      case 'message':return 'I’ll look through the conversation for the relevant details.';
-      case 'math':return 'I’ll check the numbers before giving you the result.';
-      case 'image':return 'I’ll look closely at the image for the details you asked about.';
-      case 'file':case 'book':return 'I’ll go through the material to find what you need.';
-      case 'search':return 'I’ll look for matches to your request.';
-    }
-    return 'I’m working on your request.';
-  }
   function previewKind(items){
     if(!items?.length)return;
     if(items.every(item=>item.type==='Image'))return 'image';
@@ -321,7 +307,9 @@ const scoutTimeline=(()=>{
       if(quantity){
         const units=quantity[2],unit=price[2];
         const full=before.includes(quantity[0]+' of ')||quantity[0].includes(' full ')?'full ':'';
-        return {context:'I counted the '+full+units+' and multiplied by the price per '+unit+' to get the total.',
+        const seller=plain.match(/\b[Tt]he ([a-z]{3,20}) (?:makes|made|earned|sold)\b/)?.[1];
+        const subject=seller?'the '+seller+' could sell':'there were';
+        return {context:'I worked out how many '+full+units+' '+subject+', then multiplied that by the price per '+unit+'.',
           title:'Calculated '+a+' '+units+' × '+right+b+' per '+unit};
       }
     }
@@ -330,53 +318,149 @@ const scoutTimeline=(()=>{
     return {context:'I '+operation+' and got '+total+c+'.',
       title:'Calculated '+left+a+' '+op+' '+right+b};
   }
-  // Summarize only recorded public events. A citation isn't proof that
-  // Scout opened a page, and a failed attempt isn't a completed action.
-  function chatContext(steps,links,completed,live,items,calculation){
+  // The prompt describes a goal, never evidence that a step happened.
+  // Match only bounded intent cues. Do not repeat prompts, tool arguments,
+  // message bodies or private notes in a progress update.
+  function readingGoal(prompt){
+    if(/\b(?:follow[- ]?ups?|action items?|next steps?|to[- ]?dos?)\b/i.test(prompt))return 'to pick out the next steps';
+    if(/\bdeadlines?|due dates?\b/i.test(prompt))return 'to find the due dates';
+    if(/\b(?:summari[sz]e|summary|highlights?|recap|briefing)\b/i.test(prompt))return 'to pull out the main points';
+    if(/\b(?:compar\w*|differences?|changed)\b/i.test(prompt))return 'to compare the details side by side';
+    if(/\b(?:unanswered|reply|respond|response)\b/i.test(prompt))return 'to see what needs a reply';
+    if(/\b(?:decisions?|decided|agreed)\b/i.test(prompt))return 'to find what was agreed';
+    return '';
+  }
+  function researchContext({prompt,answer,links,queries,opened,search,reading,current}){
     const count=links.length;
     const sources=count+(count===1?' source':' sources');
-    const done=steps.filter(s=>s.status==='done').map(s=>s.label);
-    const checked=done.includes('Checked the calculation');
-    const searched=done.includes('Searched the web');
-    const kind=previewKind(items);
-    if(kind&&(items.length>1||kind==='image')&&items.every(item=>!item.excerpt)&&steps.length===1&&!completed.length&&!count){
-      const subject='the '+kind+(items.length===1?'':'s');
-      if(live&&!steps[0].status)return 'I’ll look through '+subject+' for the details you asked about.';
-      if(done.length)return 'I reviewed '+subject+' you shared.';
+    const sites=[...new Set(links.map(link=>link.domain))];
+    const evidence=[...queries,...links.map(link=>link.title)].join(' ');
+    const prices=/\b(?:prices?|pricing|costs?|billing|subscription rates?)\b/i;
+    const discounts=/\b(?:discounts?|volume pricing|bulk pricing)\b/i;
+    const annual=/\b(?:annual(?:ly)?|yearly|per year)\b/i;
+    const comparing=/\b(?:compar\w*|vs\.?|versus|both|cheaper|difference)\b/i.test(prompt);
+    const priceCheck=prices.test(evidence);
+    const yearly=annual.test(evidence);
+    const volume=discounts.test(evidence)&&/\b(?:teams?|seats?|users?)\b/i.test(prompt+' '+evidence);
+    const pricing=(yearly?'annual ':'')+'pricing'+(volume?' and discounts for larger teams':'');
+    if(current&&(current===search||current===reading)){
+      if(current===reading)return priceCheck?'I’m checking the published plans for '+pricing+'.':
+        'I’m reading the pages I found to check what the sources say.';
+      return priceCheck?'I’m looking up '+pricing+'.':comparing?'I’m looking for sources that cover both sides of the comparison.':
+        'I’m looking for sources I can check directly.';
     }
-    if(live){
-      if(steps.some(s=>s.label==='Searching the web'&&!s.status))return 'I’m looking for relevant sources on the web.';
-      if(steps.some(s=>s.label==='Reading web results'&&!s.status))return 'I’m checking the pages I found.';
-      const current=steps.at(-1);
-      if(current&&!current.status&&!transient.test(current.label))return openingContext(current);
+    if(opened>=2&&opened===count&&reading?.status==='done'&&sites.length>=2&&comparing&&priceCheck&&prices.test(answer)
+        &&!/\b(?:cannot|unable|couldn’t|couldn't|can’t|can't|didn't|didn’t|not able to)\b/i.test(answer)){
+      if(yearly&&volume&&discounts.test(answer)&&annual.test(answer))
+        return 'I compared the providers’ annual pricing and checked whether larger teams qualify for discounts.';
+      return 'I reviewed the published '+(yearly?'annual ':'')+'prices to compare the plans.';
     }
-    if(steps.some(s=>s.status==='failed'))return 'Some steps didn’t succeed. You can see which ones below.';
-    if(calculation)return calculation.context;
     if(count){
-      const sites=[...new Set(links.map(link=>link.domain))];
       const where=sites.length<=2&&sites.join('').length<56?' from '+sites.join(' and '):'';
-      if(checked)return 'I checked the numbers and included '+sources+where+' so you can verify them.';
-      return (searched?'I searched the web and found ':'I included ')+sources+where+'.';
+      if(!search&&!opened)return 'I included '+sources+where+' so you can check the references.';
+      const topic=priceCheck?' on '+pricing:where;
+      return 'I found '+sources+topic+'.';
     }
-    if(checked)return done.some(t=>/^Read /.test(t))?'I went through the material and checked the numbers used in the answer.':
-      'I ran the numbers to check the result.';
-    if(searched)return 'I looked for sources that address your question.';
-    if(completed.length)return 'Here’s what I finished for this request.';
-    if(/^(Created|Edited|Saved|Updated) /.test(done[0]))return 'Here’s what I changed for you.';
-    if(/^(Read|Reviewed|Checked|Used|Searched) /.test(done[0])){
-      switch(chatGlyph(done[0])){
-        case 'mail':return 'I looked through the email for the details you asked about.';
-        case 'calendar':return 'I checked the dates and times on your calendar.';
-        case 'sheet':return 'I looked through the spreadsheet for the relevant rows.';
-        case 'message':return 'I checked the conversation for the details you asked about.';
-        case 'file':case 'book':return 'I went through the material to find the details you asked for.';
-      }
+    if(search)return priceCheck?'I searched for '+pricing+'.':'I searched the web for sources to support the answer.';
+    return '';
+  }
+  function taskContext(step,items,prompt,running,calculation){
+    const label=short(step.label),goal=readingGoal(prompt);
+    const read=(subject,purpose)=>'I'+(running?'’m reviewing ':' reviewed ')+subject+(purpose?' '+purpose:'')+'.';
+    const kind=previewKind(items);
+    if(step.status==='failed'){
+      if(/^(?:Checked|Checking) calendar$/i.test(label))return 'I couldn’t verify your availability.';
+      if(/^Tested .+ · \d+ of \d+ passed$/.test(label))return 'I ran the tests and found that some cases didn’t pass.';
+      if(/source|web|dated figure/i.test(label))return 'I couldn’t confirm this against the sources.';
+      if(/calculat|arithmetic|equation/i.test(label))return 'I couldn’t verify the result.';
+      return 'I couldn’t finish this step.';
     }
-    return live?'':'Here’s the activity behind this answer.';
+    if(step===calculation?.step)return calculation.context;
+    // An interrupted operation can survive in an older log with no outcome.
+    if(!running&&!step.status&&!items&&/ing\b/.test(label.split(' ')[0]))return '';
+    if(label==='Found no events')return 'I didn’t find any events in the time range I checked.';
+    if(/^(?:Checking|Checked) calendar$|^Reviewed \d+ events?$/.test(label)){
+      const period=prompt.match(/\b(morning|afternoon|evening)\b/i)?.[0].toLowerCase();
+      const availability=/\b(?:free|available|availability|open(?:ing)?|slot|fit|find (?:a |some )?time|schedule a|book|meet)\b/i.test(prompt);
+      const purpose=availability?' to find a time around your existing meetings':goal?' '+goal:'';
+      return 'I'+(running?'’m checking':' checked')+' your '+(period?period+' ':'')+'schedule'+purpose+'.';
+    }
+    if(/^(?:(?:Checking|Checked) the calculation|Checked explicit arithmetic|Checking equations|Applied the stated constraints|Recomput(?:ing|ed) the result)$/i.test(label)){
+      if(calculation)return '';
+      if(/\b(?:per (?:seat|user|month)|(?:yearly|annual) (?:pricing|prices?|fees?|costs?|rates?))\b/i.test(prompt))
+        return running?'I’m checking how the rates affect the total cost.':'I checked the numbers behind the cost estimate.';
+      return running?'I’m checking the numbers before giving you the result.':'I ran the numbers to check the result.';
+    }
+    if(/^(?:Checking source references|Matched named references|Matched \d+ dated figures?|Comparing dated figures|Found matching same-date figures|Checking figures against the sources)\b/i.test(label))
+      return read('the references','to check the claims in the answer');
+    if(/(?:Checking JSON|Parsed the JSON response)/.test(label))
+      return running?'I’m checking that the response is valid JSON.':'I checked that the response parses as JSON.';
+    if(/^(?:Checking syntax|Checked block syntax)$/.test(label))return running?'I’m checking the code for syntax errors.':'I checked the code for syntax errors.';
+    if(/^(?:Running the supplied examples|Passed \d+ supplied examples?|Testing .+|Tested .+ · \d+ of \d+ passed)$/.test(label))
+      return running?'I’m testing the code against the example inputs.':'I compared the code’s output with the expected results.';
+    if(/^(?:Ran JavaScript in isolation|Checking the code)$/.test(label))
+      return running?'I’m running the code to check how it behaves.':'I ran the code to check how it behaved.';
+    if(label==='Verified the saved file')return 'I checked that the saved copy matches the file in your workspace.';
+    if(label==='Checking the saved file')return 'I’m checking the saved copy against the original.';
+    const scope=label.match(/^(?:Checking|Checked|Reading|Read|Reviewing|Reviewed) (?:the )?(workspace records|current page|public page|selection)$/i);
+    if(scope)return read('the '+scope[1],goal||'for details relevant to your question');
+    if(label==='Saved workspace changes')return 'I saved the updates in your workspace.';
+    if(label==='Saved the edit')return 'I applied the edit to the original file.';
+    if(/^(?:Saved|Created) .+\.(?:png|jpe?g|webp|pdf|xlsx?|docx?|pptx?|csv|md|txt)$/i.test(label)){
+      const subject=/\.(?:png|jpe?g|webp)$/i.test(label)?'image':'file';
+      return 'I '+(label.startsWith('Saved ')?'saved':'created')+' the '+subject+' you requested.';
+    }
+    if(running&&/^(?:Building|Creating|Writing) /.test(label)){
+      if(/chart|dashboard/i.test(label))return 'I’m arranging the figures so you can compare them visually.';
+      if(/spreadsheet/i.test(label))return 'I’m organizing the data into rows and columns you can edit.';
+      if(/slide deck/i.test(label))return 'I’m breaking the material into slides for the presentation.';
+      if(/folder/i.test(label))return 'I’m organizing the files together in your workspace.';
+      return 'I’m preparing a new file for your workspace.';
+    }
+    if(running&&/^(?:Applying|Editing) /.test(label))return 'I’m applying your changes to the original content.';
+    if(/^(?:Drawing|Generating|Rendering)\b/i.test(label)&&running)
+      return /video/i.test(label)?'I’m turning your description into a video preview.':'I’m using your description to create the visual.';
+    if(/board update/i.test(label))return running?'I’m applying the changes to the board.':'I worked on the board update.';
+    if(/(?:uploading|preparing attachments)/i.test(label)&&running)return 'I’m getting the files ready to include with your message.';
+    if(/checking (?:the )?time|checked (?:the )?time/i.test(label))return running?'I’m checking the local time for the location you asked about.':'I checked the local time for the location you asked about.';
+    if(/^(Reading|Read) a connected app/.test(label))return read('the connected app',goal||'for the information you requested');
+    if(label==='Working in the connected app')return 'I’m carrying out your request in the connected app.';
+    if(label==='Connected app action')return 'I used the connected app for this step.';
+    if(/^(Checking|Checked) (plugins|connected accounts|account connections)$/.test(label))return running?'I’m checking which connected tools are available.':'I checked the connected tools for this task.';
+    if(/^(Checking|Checked) account files$/.test(label))return running?'I’m counting the files in your workspace.':'I checked how many files are in your workspace.';
+    if(/^(?:Reviewing|Reviewed) page \d+ of /.test(label))return read('the page',goal||'to check its contents');
+    if(/^(?:Checking|Checked) workspace$/.test(label))return read('your workspace',goal||'for matching records');
+    if(!kind&&!/^(?:Check(?:ing|ed)|Read(?:ing)?|Review(?:ing|ed)|Search(?:ing|ed)|View(?:ing|ed)|Us(?:ing|ed))\b/.test(label))return '';
+    const type=chatGlyph(label+' '+short(step.detail));
+    if(!kind&&type==='mail')return read('your email',goal||'to find the messages that match your request');
+    if(!kind&&type==='message')return read(/^Reviewed \d+ messages?$/.test(label)?'the conversation':'your conversations',goal||'to find the messages you asked about');
+    if(/^(?:Checking|Checked|Reviewed) meeting materials$/.test(label))return read('the meeting materials',goal||'to check what was discussed');
+    if(/^(?:Checking|Checked) account usage$/.test(label))return running?'I’m checking how much of your plan you’ve used.':'I checked the usage recorded for your account.';
+    if(/^(?:Searching|Searched) (?:workspace )?files/.test(label))return running?'I’m looking for matching files in your workspace.':'I searched your workspace for files that match your request.';
+    const sheet=type==='sheet'||items?.length===1&&items[0].type==='Sheet';
+    if(sheet&&(!items||items.length===1)){
+      if(/\b(?:budget|spend\w*|expenses?|costs?)\b/i.test(prompt+' '+label)&&
+        /\b(?:overspent|over (?:the )?budget|overruns?|exceed\w*|above|higher than)\b/i.test(prompt))
+        return read('your budget spreadsheet','to see where spending exceeded the estimates');
+      const days=prompt.match(/\b(\d{1,4})[- ]days?\b/i)?.[1];
+      if(days&&/\binactive\b/i.test(prompt)&&/\bseats?\b/i.test(prompt))
+        return read('the spreadsheet','to find seats inactive for '+days+' days');
+      return read('the spreadsheet',goal||'to find the relevant rows');
+    }
+    if(kind){
+      const subject=items.length===1?'the '+kind:'the '+kind+'s';
+      if(kind==='attachment'&&goal.includes('compare')&&items.length===2)
+        return read('the image and the document','to compare them side by side');
+      return read(subject,goal||'you shared');
+    }
+    if(type==='image')return read('the image',goal||'you shared');
+    if(type==='file'||type==='book')return read('the material',goal||'you shared');
+    if(type==='search')return running?'I’m looking for matches in the selected source.':'I checked the selected source for matches.';
+    return '';
   }
   // Group repeated provider calls, but keep failures and different files
   // visible. This only changes presentation, never the saved evidence.
-  function activities(visible,links,current,previous,complete,chat,previews,calculation){
+  function activities(visible,links,current,previous,complete,chat,previews,context){
     const body=node('div','st-list');
     const queries=new Set();
     const rows=[];
@@ -421,10 +505,13 @@ const scoutTimeline=(()=>{
       const items=previews.get(step)||[];
       const noun=previewKind(items);
       let title=short(step.label);
-      if(calculation&&step===calculation.step)title=calculation.title;
+      if(step===context?.calculation?.step)title=context.calculation.title;
       if(items.length&&!(items.length===1&&items[0].excerpt)&&!/^(Using |Used |Reading charts in )/.test(title)){
-        title=(running?'Viewing ':'Viewed ')+items.length+' '+noun+(items.length===1?'':'s');
+        const file=items.length===1&&noun==='file'&&short(items[0].name);
+        title=(running?'Viewing ':'Viewed ')+(file||items.length+' '+noun+(items.length===1?'':'s'));
       }
+      if(chat&&!items.length&&step.status==='done'&&/^Read .+\.(?:xlsx?|csv|docx?|pptx?|pdf|txt|md)$/i.test(title))
+        title='Viewed '+title.slice(5);
       if(isSearch&&!chat)title=searchName(title,[...queries],running);
       if(step===reading){
         if(running)title='Reading web results';
@@ -494,8 +581,20 @@ const scoutTimeline=(()=>{
       }
       return row;
     }
+    // Introduce a new phase where it happened. Several queries, pages or
+    // repeated reads belong to one update. A transient status has no story.
+    const updates=new Set();
     for(const [index,step] of rows.entries()){
       if(report&&step.label===report&&step.status!=='failed'&&reading)continue;
+      if(context&&!transient.test(step.label)){
+        const web=step===search||step===reading;
+        const line=web?researchContext({...context,links,queries,opened,search,reading,current}):
+          taskContext(step,previews.get(step),context.prompt,step===current,context.calculation);
+        if(line&&!updates.has(line)){
+          updates.add(line);
+          body.append(node('div','st-context',line));
+        }
+      }
       body.append(rowFor(step,index));
       if(step===reading&&note){
         const update=node('div','st-note',note);
@@ -516,7 +615,7 @@ const scoutTimeline=(()=>{
     }
     if(!clocks.size){clearInterval(interval);interval=null;}
   }
-  function render(host,work,thread,promptId,answer){
+  function render(host,work,thread,promptId,{prompt='',answer=''}={}){
     if(!work){
       if(!host.firstChild)return;
       host.replaceChildren();
@@ -529,7 +628,8 @@ const scoutTimeline=(()=>{
     const steps=(Array.isArray(work.steps)?work.steps:[]).filter(step=>short(step?.label)).slice(-24);
     const links=sources(work.sources);
     const completed=Array.isArray(work.completedSteps)?work.completedSteps.filter(step=>typeof step==='string'&&step.trim()):[];
-    const key=JSON.stringify([work.started,work.ms,steps,links,work.failed,work.paused,completed,work.stepDetails,work.views]);
+    prompt=short(prompt,1200);
+    const key=JSON.stringify([work.started,work.ms,steps,links,work.failed,work.paused,completed,work.stepDetails,work.views,work.title,prompt]);
     if(host.scoutKey===key&&host.firstChild)return;
     host.scoutKey=key;
     const old=host.querySelector(':scope > .st-track');
@@ -594,10 +694,13 @@ const scoutTimeline=(()=>{
       }
       if(work.views?.length&&!previews.has(rows[0]))rows.shift();
     }
-    const check=chat&&!live&&answer&&rows.find(step=>step.label==='Checked the calculation'&&step.status==='done'&&!step.detail&&!step.views);
+    const check=chat&&!live&&answer&&rows.find(step=>/^(?:Checked the calculation|Checked explicit arithmetic|Recomputed the result)$/.test(step.label)
+      &&step.status==='done'&&!step.detail&&!step.views);
     const calculation=check&&calculationSummary(answer);
     if(calculation)calculation.step=check;
-    const body=activities(rows,links,active?current:null,previous,!live,chat,previews,calculation);
+    const describe=chat&&expandable&&!sourcesOnly&&!work.paused;
+    const context=describe?{prompt,answer:short(answer,1800),calculation}:null;
+    const body=activities(rows,links,active?current:null,previous,!live,chat,previews,context);
     if(completed.length){
       const list=node('ul','st-completed-steps');
       list.setAttribute('role','list');
@@ -605,9 +708,11 @@ const scoutTimeline=(()=>{
       completed.forEach((text,i)=>list.append(planStep(text,'complete',work.stepDetails?.[i],chat)));
       body.prepend(list);
     }
-    if(chat&&expandable&&!sourcesOnly&&!work.paused){
-      const context=chatContext(visible,links,completed,live,previews.get(visible[0]),calculation);
-      if(context)body.prepend(node('div','st-context',context));
+    if(describe&&completed.length){
+      const title=short(work.title,90);
+      const line=title?'I worked through the steps in “'+title+'”.':
+        'I finished '+completed.length+(completed.length===1?' part':' parts')+' of the plan.';
+      body.prepend(node('div','st-context',line));
     }
     if(!old){
       details.append(summary,body);
@@ -621,10 +726,10 @@ const scoutTimeline=(()=>{
     }
     host.dataset.timeline=live?'live':'complete';
   }
-  function view(work,chat=false,thread,promptId,answer){
+  function view(work,chat=false,thread,promptId,context){
     const host=node('div',chat?'scout-worklog scout-chat-log':'scout-worklog');
-    render(host,work,thread,promptId,answer);
+    render(host,work,thread,promptId,context);
     return host;
   }
-  return {trace,start,finish,cite,snapshot,render,view,chatView:(work,thread,promptId,answer)=>view(work,true,thread,promptId,answer),hasActivity,sources,mark,planStep};
+  return {trace,start,finish,cite,snapshot,render,view,chatView:(work,thread,promptId,context)=>view(work,true,thread,promptId,context),hasActivity,sources,mark,planStep};
 })();

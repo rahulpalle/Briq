@@ -127,6 +127,9 @@ async function main(){
     await ask('Move our sync to 11');
     assert.equal(await page.evaluate(id=>workspaceRecords.find(r=>r.id===id).end,meeting.id),'2030-01-02T11:45');
     const receipt=page.locator('#assistant-thread .assistant-assistant').last();
+    assert.equal(await receipt.locator('.st-list .st-text').filter({hasText:/^Reviewed 1 event$/}).count(),1);
+    assert.equal(await receipt.locator('.st-list .st-calendar').count(),1);
+    assert.equal(await receipt.locator('.st-list').getByText('Checked calendar',{exact:true}).count(),0);
     await receipt.getByRole('button',{name:'Undo',exact:true}).click();
     await receipt.getByText('Undone',{exact:true}).waitFor();
     assert.equal(await page.evaluate(id=>workspaceRecords.find(r=>r.id===id).when,meeting.id),'2030-01-02T09:00');
