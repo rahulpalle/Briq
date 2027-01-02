@@ -27,6 +27,7 @@
   --toolbar-inset:8px;
   --page-inset:16px;
   --account-icon-inset:11px;
+  --list-time-inset:153.64px;
   /* Shared right-hand space for the timestamp and menu in two-line lists. */
   --compact-row-end:76px;
   --toolbar-gap:4px;
@@ -179,8 +180,7 @@ body.workspace-shell{padding-right:0}
   --space-tool-width:var(--toolbar-size);
   --space-tool-gap:var(--toolbar-gap);
   --space-tool-icon:16px;
-  --space-time-inset:153.64px;
-  --space-time-width:calc(var(--space-time-inset) - var(--space-end) - var(--space-tool-width) - var(--space-tool-gap));
+  --space-time-width:calc(var(--list-time-inset) - var(--space-end) - var(--space-tool-width) - var(--space-tool-gap));
   height:100dvh;overflow:auto;scrollbar-width:none;
 }
 .workspace-shell:not(.tab-body-split) > main:has(.space-accounts-path) > .workspace-page-header{position:sticky;top:0;z-index:12}

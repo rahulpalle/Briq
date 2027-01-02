@@ -72,6 +72,7 @@ function createCallsPage(page,{start,leave,refresh,dismissSidebar,buttonFor,sign
   }
   function fileRow(file,icon,open=()=>openFile(file)){
     const line=row(file.name,icon,messageListTimestamp(libraryFileTime(file)),open);
+    line.classList.add('calls-file-row');
     if(file.trash)return;
     const actions=[];
     for(const [field,label] of [['tabPinned','Pin'],['starred','Star']]){
@@ -109,9 +110,8 @@ function createCallsPage(page,{start,leave,refresh,dismissSidebar,buttonFor,sign
     content.replaceChildren(element('h2',section));
     content.scrollTop=0;
     const archive=new Set(files.filter(f=>f.archiveFolder && !f.trash).map(f=>f.id));
-    const chats=recentNavFiles(files.filter(f=>f.type==='Chat' && f.assistantChat &&
-      (section==='Deleted'?f.trash?.root===f.id:!f.trash && archive.has(f.parent)===(section==='Archived')) &&
-      Array.isArray(f.content) && f.content.some(m=>m.role==='user' && m.scoutCall===true)));
+    const chats=recentNavFiles(files.filter(f=>isScoutCallChat(f) &&
+      (section==='Deleted'?f.trash?.root===f.id:!f.trash && archive.has(f.parent)===(section==='Archived'))));
     if(section==='Scheduled'){
       for(const item of localRecordsFor('Scheduled').filter(r=>r.scoutCall===true)){
         const {date,time}=scheduleTimeParts(item);

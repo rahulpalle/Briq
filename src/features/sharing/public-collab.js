@@ -1316,7 +1316,7 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         }
         meta.append(markers);
         if(Number.isFinite(item.updated)){
-          const time=element('time',conversationTimestamp(item.updated,now));
+          const time=element('time',messageListTimestamp(item.updated,now));
           time.title=messageDate.format(item.updated);
           time.dateTime=new Date(item.updated).toISOString();
           meta.append(time);
@@ -1518,7 +1518,10 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
         const activityBreak=previous && gap>=6*60*60*1000;
         if(chatLayout && activityBreak){
           const separator=element('li','','slack-activity-time');
-          const time=element('time',conversationTimestamp(date));
+          const label=date.toDateString()===new Date().toDateString()
+            ? messageTime.format(date)
+            : messageListTimestamp(m.sent)+' · '+messageTime.format(date);
+          const time=element('time',label);
           time.dateTime=date.toISOString();
           separator.append(time);
           entries.push(separator);
