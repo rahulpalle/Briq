@@ -336,6 +336,29 @@ test('ranked plural choices can return several labels without triggering a long 
   }
 });
 
+test('brief revisions keep the source and formatting rules, without reusing private text as instructions',async()=>{
+  const first='Rewrite in active voice. Return only the sentence. The train was stopped by Alex.';
+  const reply='Alex stopped the train.';
+  const prompt='Make it future tense. Only the sentence.';
+  const history=[{role:'user',content:first},{role:'assistant',content:reply}];
+  for(const profile of ['qwen35-9b-q6','qwen36-27b-q3']){
+    const start=await classify(first,reply,[],profile);
+    const revision=await classify(prompt,'Alex will stop the train.',history,profile);
+    const system=revision.sent.messages[0].content;
+    assert.equal(system,start.sent.messages[0].content);
+    assert.match(system,/Preserve names/);
+    assert.doesNotMatch(system,/Alex/);
+    assert.deepEqual(revision.sent.messages.slice(1,-1),history);
+    assert.equal(revision.sent.messages.at(-1).content,prompt);
+    assert.equal(revision.sent.cache_prompt,true);
+    const sensitive=await classify(prompt,reply,[{role:'user',content:'Rewrite this medical advice.'},history[1]],profile);
+    assert.match(sensitive.sent.messages[0].content,/professional should verify/);
+    const counter=await classify('Give a counterexample in one sentence.','No fragrant violets.',history,profile);
+    assert.match(counter.sent.messages[0].content,/zero qualifying/);
+    assert.doesNotMatch(counter.sent.messages[0].content,/Preserve names/);
+  }
+});
+
 test('compact math respects profile, format and action boundaries',async()=>{
   const prompt='The shop packed 8 crates, 7 bottles each. How many bottles are there?';
   const query=(input,profile='qwen35-9b-q6')=>classify(input,'8 * 7 = 56\nAnswer: 56',undefined,profile);

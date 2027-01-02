@@ -110,3 +110,21 @@ test('local numeric answers extract only an exact final equation for standalone 
   const last='Difference: 40 - 3 = 37';
   assert.equal(await askModel(last,story+' Explain your work.'),'Calculation\n'+last);
 });
+
+test('a literal last print follows aliases and copies while unsupported output stays with reasoning',
+    {skip:!literalPythonAvailable},async()=>{
+  const printed=src=>literalPython('In Python, what does this print? Output only.\n'+src);
+  for(const binding of ['a','a.copy()','a[:]','list(a)']){
+    const src='a = [8, 9]\nb = '+binding+'\nb.append(10)\nprint(len(a))';
+    assert.equal(await printed(src),binding==='a'?'3':'2',binding);
+  }
+  assert.equal(await printed('print("hello")'),'hello');
+  assert.equal(await printed('n=8\nn+=3\nprint(n)'),'11');
+  assert.equal(await printed('print(n)'),undefined);
+  for(const src of ['print("x", "y")','print("x",end="")','print(3)\nprint(4)',
+    'print = 3\nprint(4)','print(input())','import sys\nprint(sys.version)','print(1/0)',
+    'print(list(range(99999)))','print(" spaced ")','a=evil()\nprint(2)']){
+    assert.equal(await printed(src),undefined,src);
+  }
+  assert.equal(await literalPython('In Python, what does this print? Explain.\nprint(5)'),undefined);
+});

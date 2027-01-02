@@ -82,8 +82,15 @@ export async function literalPython(prompt,signal){
   // Normal return-value questions shouldn't require knowing Python's repr
   // terminology. Keep explanations and print formatting with the model.
   const simple=/^what (?:does|will|would) (?:this|the following) (?:python )?(?:function|code|snippet|call) return[?.:]?$/i.test(question);
-  if(!explicit && !simple)return;
+  const printed=/^(?:in python,? what (?:does|will) (?:this|the following)(?: code| snippet)? print|what (?:does|will) (?:this |the following )?python(?: code| snippet)? print|(?:predict|what is) the (?:exact )?python output)[?:.]\s*(?:(?:reply|respond|return|give)(?: with)? )?(?:output only|only (?:the )?output)[.!:]?$/i.test(question);
+  if(!explicit && !simple && !printed)return;
   const source=prompt.slice(line+1).trim().replace(/^\x60{3}(?:python|py)?\s*\n([\s\S]+)\n\x60{3}$/i,'$1');
+  if(printed){
+    // Reduce only a final single-value print in a separate bounded scope.
+    // Retain normal model reasoning for unsupported syntax and explanations.
+    if(!source||/^[ \t]/.test(prompt.slice(line+1))||/^(?:\x60{3})/m.test(source))return;
+    return reduceLiteral({printed:source},signal);
+  }
   // The reducer validates any leading assignments as immutable constants.
   if(!/^(?:[a-z_]\w*[ \t]*=[^\n]+\n\s*){0,8}def [a-z_]\w*\(/i.test(source))return;
   // Only the fixed, isolated reducer runs. Send the snippet as data on stdin.
@@ -494,6 +501,31 @@ export function localReasoning(port, key, query=fetch, profile=process.env.SCOUT
          (evidenceHint?evidenceHint+' ':'')+'Lead with a clear answer in the user’s language. Match their audience, length and tone. Address each requested part. Follow explicit output constraints first. Keep simple answers short. Use headings for distinct topics, numbered steps for procedures, bullets for short lists and tables for comparisons where useful. Prefer a middle dot (·) for label and value pairs. Separate evidence from assumptions. For code, keep the original function names and API, check syntax and give verification steps. For word problems, work in consistent units, distinguish available resources from protected ones and net changes from totals. Check signs, integer constraints and independent capacity limits before stating the result. Verify it by substitution. For a launch or strategy, identify the buyer, channel, experiment and success metric. For financial or health questions, do not invent current prices, personal recommendations or diagnoses. State key risks and what a professional should verify. '+focus);
       const question=req.meetingQuestion||prompt;
       const plan=planChecks(question);
+      // A constrained reply doesn't need instructions for unrelated output
+      // types. Retain the complete history, safety boundary, subject checks,
+      // evidence hints and the same verification/retry path below.
+      if(knownProfile&&!transcript&&!labels.length&&!choice&&!factOnly&&!worked&&!numeric&&!representation&&
+         !terse&&!plan.spec&&!plan.expected&&!notes.length&&prompt.length<=600){
+        const specific=/\b(?:one (?:short )?(?:sentence|word)|(?:return|reply|give|output)(?: with)? only (?:the )?(?:name|owner|word|sentence|symbol|date|city|title|label|code|id)|only the (?:name|word|sentence|symbol|date|city|title|label|code|id)|(?:under|at most|within|fewer than) \d{1,2} words|(?:one|two|[12]) sentences? at most)\b/i.test(prompt);
+        const sensitive=/\b(?:legal|medical|health|drug|medication|treat\w*|diagnos\w*|prescri\w*|dos(?:e|age)|symptom\w*|investment|financial|security|safety|contract|emergency|tax|advice|recommend\w*|mortgage|publish|send|delete|share|password|payment|transfer)\b/i;
+        if((specific||plan.json||binary)&&!sensitive.test(prompt)&&!previous.some(m=>sensitive.test(m.content))){
+          // Keep a stable prefix between the original and follow-ups for
+          // token reuse. Each turn still has its own history and checks.
+          const concise='You are Scout. No tools or workspace access. Never claim actions. Ask if facts are missing. Check prior answers. Follow the latest request, corrections, language and exact format. Be brief. No preamble. When explaining include the key reason.';
+          // A terse revision of the previous draft still needs the writer's
+          // instruction to preserve names and figures. Reuse only that role,
+          // never the previous message's evidence or other directives.
+          const revise=previous.length&&!focus&&specific&&
+            /^(?:please )?(?:make (?:it|that|this)|(?:rewrite|rephrase|revise|shorten|lengthen|translate) (?:it|that|this)|change (?:it|that|this) to)\b/i.test(prompt);
+          const writer=revise?specialists(previous.at(-2).content).find(s=>s.name==='Writer')?.goal:'';
+          // An explanation subject to additional reasoning checks needs
+          // the full instruction about verifying earlier answers.
+          const guarded=plan.reasoning.length&&!binary
+            ?[instruction,'Follow the requested format exactly. Use the supplied facts and latest corrections. Answer in the user’s language. Omit preambles and extra labels. Keep the decisive reason when asked to explain.']
+            :[concise];
+          system=[...guarded,evidenceHint,focus||writer].filter(Boolean).join(' ');
+        }
+      }
       const learning=feedback(req.meetingQuestion?req.feedbackScope:req.workspaceAccount||'local',profile,question);
       const events=[];
       const activity=(kind,detail)=>{

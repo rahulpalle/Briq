@@ -198,6 +198,9 @@ export function planChecks(prompt,context){
   const sources=normalizeSources(context);
   const report=sources.length>1?evidenceReport(sources):undefined;
   const reasoning=[];
+  if(/\bcounter[- ]?example\b/i.test(prompt)){
+    reasoning.push('Give a concrete situation satisfying ALL premises while making the exact proposed conclusion false. To disprove existence show zero qualifying cases, not just one exception. To disprove universality one exception suffices.');
+  }
   const task=utilities.taskKind(prompt);
   if(task==='knowledge'){
     reasoning.push('Check the exact entity, place, date and role requested. Separate the original work from its publication, translation or later attribution. Prefer a primary source when available. If you cannot substantiate a specific detail, identify the uncertainty rather than inventing a name, citation or date.');

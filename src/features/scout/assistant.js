@@ -1404,6 +1404,18 @@ async function scoutReasonLocally(prompt,signal,history=[],request){
   throw Error('Scout received an empty or incomplete local reply. Please retry.');
 }
 
+// Keep the source sentence in a rewrite request out of workspace action
+// parsing. A follow-up such as "move it" needs both an explicit request
+// for revised wording and a matching draft in the permitted history.
+function scoutLocalRewrite(text,request){
+  if(text.length>4000)return false;
+  const supplied=/^(?:please )?(?:rewrite|rephrase|reword) (?:this|the following)(?: sentence| text| message| request)? (?:as|into|in|to be) (?:an? )?(?:(?:more |less )?(?:polite|formal|friendly|professional|concise|direct|casual|clear|short|neutral|active|passive) ){0,2}(?:tone|voice|sentence|message|request|email|note)(?: (?:in )?(?:under |at most |fewer than )?\d{1,3} words)?[.:]\s+\S/i;
+  if(supplied.test(text))return true;
+  if(!/\b(?:just (?:give|show|return)|(?:give|show|return) only|only) (?:the )?(?:revised|updated|rewritten) (?:request|message|draft|text|sentence|wording|version|email|note)[.!]?$/i.test(text))return false;
+  const earlier=scoutLocalHistory(request).at(-2);
+  return earlier?.role==='user'&&supplied.test(earlier.content);
+}
+
 function scoutStandaloneQuestion(text){
   return localReasoningAvailable && text.length<=4000 &&
     !/^(?:(?:please|can you|could you|would you|scout)[, ]+)*(?:send|post|share|create|schedule|delete|archive|move|open|edit|update|cancel|approve|forward|invite|publish|upload|run|book|rename|save|call|email|message)\b/i.test(text) &&
@@ -4023,9 +4035,10 @@ async function runAssistantMessage(value,submission,inputError,queued) {
         return;
       }
     }
-    // A quoted option or a line of source code is data, never an action.
+    // Quoted options, rewrite inputs and source code are data.
     if(model==='local' && standalone &&
-       (/^(?:(?:give|show|return|what is) (?:the )?)?python repr(?:esentation)? of\s+/i.test(fullPrompt) ||
+       (scoutLocalRewrite(fullPrompt,request) ||
+        /^(?:(?:give|show|return|what is) (?:the )?)?python repr(?:esentation)? of\s+/i.test(fullPrompt) ||
         /\n(?:choices|options):\s*\n\(A\) [\s\S]+\n\(B\) /i.test(fullPrompt) ||
         /^(?:please )?(?:(?:put|rewrite|change|convert) (?:this|the following)(?: sentence)? (?:in|into|to) (?:the )?(?:active|passive) voice(?:,? (?:keeping|preserving) the meaning)?|(?:edit|correct|fix) (?:only )?(?:the )?(?:verb(?: to agree with the subject)?|grammar|spelling|punctuation)):\s+\S/i.test(fullPrompt) ||
         /^(?:in (?:js|javascript),? )?what (?:does|will) this (?:javascript|js) (?:expression|snippet|code) (?:return|evaluate to)\?\s*\S/i.test(fullPrompt) ||

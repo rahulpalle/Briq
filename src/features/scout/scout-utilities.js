@@ -2198,14 +2198,22 @@ const scoutUtilities=(()=>{
     if(text.length>480||!text.includes('range('))return;
     const [question,...lines]=text.split(/\r?\n/);
     if(!/^(?:what (?:does (?:this )?python(?: code)? print|is the output of (?:this )?python(?: code)?)|predict the python output)[?:](?: (?:reply|respond|return)(?: with)? only (?:the )?output[.!]?)?$/i.test(question))return;
-    const match=lines.join('\n').match(/^(?:\x60{3}(?:python|py)?\n)?print\(\s*(sum|len)\(\s*range\(([-+\d, \t]+)\)\s*\)\s*\)(?:\n\x60{3})?$/);
-    if(!match)return;
-    const fields=match[2].split(',').map(s=>s.trim());
+    const match=lines.join('\n').match(/^(?:(\x60{3})(?:python|py)?\n)?print\(\s*(sum|len)\(\s*range\(([-+\d, \t]+)\)\s*\)\s*\)(?:\n(\x60{3}))?$/);
+    if(!match||match[1]!==match[4])return;
+    const fields=match[3].split(',').map(s=>s.trim());
     if(fields.length>3||fields.some(v=>!/^[-+]?(?:0|[1-9]\d{0,11})$/.test(v)))return;
     const [a,b,c='1']=fields;
-    const bounds=rangeBounds(b===undefined?'0':a,b??a,c);
+    return rangeResult(match[2],BigInt(b===undefined?'0':a),BigInt(b??a),BigInt(c));
+  }
+  function rangeResult(operation,start,stop,step){
+    const bounds=rangeBounds(start,stop,step);
     if(!bounds)return;
-    return String(match[1]==='sum'?(bounds.first+bounds.last)*bounds.size/2n:bounds.size);
+    const {first,last,size}=bounds;
+    const value=String(operation==='sum'?(first+last)*size/2n:size);
+    const reason=!size?'The start is already at or past the exclusive stop in the direction of the step, so the range is empty and the result is 0.':
+      'Python excludes the stop value '+stop+', so stepping by '+step+' from '+first+' ends at '+last+
+      ' after '+size+(size===1n?' term':' terms')+(operation==='sum'?', giving '+size+' × ('+first+' + '+last+') ÷ 2 = '+value:'')+'.';
+    return {kind:'range',operation,start,stop,step,value,reason};
   }
 
   // Preserve decimal precision and refuse ambiguous units or custom formats.
@@ -2223,7 +2231,11 @@ const scoutUtilities=(()=>{
       const digits=s=>BigInt(s.replace('.',''));
       const places=scale(pct[3])+2;
       const factor=10n**BigInt(places)+(/^(increase|raise)$/.test(pct[1])?1n:-1n)*digits(pct[3]);
-      return decimal(digits(pct[2])*factor,scale(pct[2])+places);
+      const add=/^(increase|raise)$/.test(pct[1]);
+      const change=decimal(digits(pct[2])*digits(pct[3]),scale(pct[2])+places);
+      const value=decimal(digits(pct[2])*factor,scale(pct[2])+places);
+      return {kind:'percentage',base:pct[2],rate:pct[3],add,value,
+        reason:pct[3]+'% of '+pct[2]+' is '+change+', so '+pct[2]+(add?' + ':' − ')+change+' = '+value+'.'};
     }
     const cmp=q.match(/^which(?: (?:number|value))? is (larger|greater|higher|smaller|lower|less)[,:]? (-?\d+(?:\.\d+)?) (?:or|and) (-?\d+(?:\.\d+)?)$/);
     if(cmp){
@@ -2231,28 +2243,88 @@ const scoutUtilities=(()=>{
       const places=Math.max(...[a,b].map(v=>v.split('.')[1]?.length||0));
       const fixed=v=>BigInt(v.split('.')[0]+(v.split('.')[1]||'').padEnd(places,'0'));
       const diff=fixed(a)-fixed(b);
-      if(diff!==0n)return (diff>0n)===/^(larger|greater|higher)$/.test(cmp[1])?a:b;
+      if(diff!==0n)return {value:(diff>0n)===/^(larger|greater|higher)$/.test(cmp[1])?a:b};
     }
     const time=q.match(/^(?:convert |what is )?(\d+) (day|hour|minute)s?(?:,| and)? (\d+) (hour|minute|second)s? (?:in|to) (hours|minutes|seconds)$/);
     if(time){
       const seconds={day:86400n,hour:3600n,minute:60n,second:1n};
       const [first,second,target]=[seconds[time[2]],seconds[time[4]],seconds[time[5].slice(0,-1)]];
       const total=BigInt(time[1])*first+BigInt(time[3])*second;
-      if(first>second&&total%target===0n)return String(total/target)+(numeric?'':' '+time[5]);
+      if(first>second&&total%target===0n){
+        const amount=total/target;
+        const unit=amount===1n?time[5].slice(0,-1):time[5];
+        const reason=second===target?
+          'Each '+time[2]+' has '+first/target+' '+time[5]+', so '+time[1]+' × '+first/target+' + '+time[3]+' = '+amount+' '+unit+'.':
+          '('+time[1]+' × '+first+' + '+time[3]+' × '+second+') ÷ '+target+' = '+amount+' '+unit+'.';
+        return {kind:'duration',total,target,unit,value:String(amount)+(numeric?'':' '+unit),reason};
+      }
     }
     const price=q.match(/^(?:what is|calculate|find) (?:the )?(annual|yearly|monthly) (?:cost|price) (?:of|for) (\d{1,9}) (seat|user|license|subscription|account|member)s? at \$(\d{1,10}(?:\.\d{1,2})?) per \3 per month$/);
     if(price){
       const [whole,fraction='']=price[4].split('.');
-      const cents=BigInt(whole+fraction.padEnd(2,'0'))*BigInt(price[2])*(price[1]==='monthly'?1n:12n);
-      return (numeric?'':'$')+decimal(cents,2);
+      const months=price[1]==='monthly'?1:12;
+      const cents=BigInt(whole+fraction.padEnd(2,'0'))*BigInt(price[2])*BigInt(months);
+      const amount=decimal(cents,2);
+      return {kind:'cost',period:price[1],unit:price[3],count:price[2],rate:price[4],value:(numeric?'':'$')+amount,
+        reason:'At $'+price[4]+' per '+price[3]+' per month, '+price[2]+' '+price[3]+(price[2]==='1'?' costs ':'s cost ')+
+          '$'+amount+(months===1?' a month.':' a year ('+price[2]+' × $'+price[4]+' × 12 months).')};
     }
   }
 
-  function exactRequest(prompt){
+  // A single product, one period and explicit, complete costs. Do not
+  // extrapolate partial projections, taxes, fees or volume discounts.
+  function unitEconomics(text,numeric){
+    if(text.length>400||!/fixed cost/i.test(text))return;
+    const parts=text.toLowerCase().trim().replace(/[.?]$/,'').split(/[.;] +/);
+    const ask=parts.pop().match(/^(?:(?:what is|find|calculate|compute) (?:the )?)?((?:net )?profit|(?:total )?revenue|break[ -]even (?:point in units|volume|quantity))$/);
+    if(!ask||parts.length!==3)return;
+    const money='\\$((?:0|[1-9]\\d{0,9})(?:\\.\\d{1,2})?)';
+    const cents=s=>BigInt(s.split('.')[0]+(s.split('.')[1]||'').padEnd(2,'0'));
+    let price,units,variable,fixed;
+    for(const part of parts){
+      const sale=part.match(new RegExp('^(?:(?:(?:a|the) (?:store|shop|company|business|firm) (?:sells|sold)|we (?:sell|sold)) )?(\\d{1,9}) units? (?:at|for) '+money+' (?:each|per unit)$'));
+      const cost=part.match(new RegExp('^(?:each unit costs|(?:the )?(?:variable cost per unit|unit cost) is) '+money+'(?: to (?:make|produce))?$'));
+      const overhead=part.match(new RegExp('^(?:total )?fixed costs (?:are|total) '+money+'$'));
+      if(sale){units=BigInt(sale[1]);price=cents(sale[2]);}
+      else if(cost)variable=cents(cost[1]);
+      else if(overhead)fixed=cents(overhead[1]);
+      else return;
+    }
+    if([price,variable,units,fixed].includes(undefined))return;
+    return costResult({price,units,variable,fixed},ask[1],numeric);
+  }
+
+  function costResult(inputs,metric,numeric){
+    const {price,units,variable,fixed}=inputs;
+    const margin=price-variable;
+    const dollars=n=>(n<0n?'−':'')+'$'+(n<0n?-n:n)/100n+(n%100n?'.'+String(n<0n?-n%100n:n%100n).padStart(2,'0'):'');
+    const facts={kind:'economics',units,price,variable,fixed};
+    if(/^break/.test(metric)){
+      if(margin<=0n)return;
+      const count=(fixed+margin-1n)/margin;
+      const rounded=fixed%margin!==0n;
+      return {...facts,metric:'break-even',value:String(count)+(numeric?'':count===1n?' unit':' units'),
+        reason:'Each unit contributes '+dollars(price)+' − '+dollars(variable)+' = '+dollars(margin)+
+          ', so covering '+dollars(fixed)+' in fixed costs requires '+(rounded?'rounding up to ':'')+count+(count===1n?' unit.':' units.')};
+    }
+    const profit=metric.endsWith('profit');
+    const amount=profit?units*margin-fixed:units*price;
+    return {...facts,metric:profit?'profit':'revenue',value:dollars(amount).replace('−','-').replace('$',numeric?'':'$'),
+      reason:profit?'Profit is revenue minus variable and fixed costs, or '+units+' × ('+dollars(price)+' − '+dollars(variable)+') − '+dollars(fixed)+' = '+dollars(amount)+'.':
+        'Revenue is '+units+' × '+dollars(price)+' = '+dollars(amount)+'.'};
+  }
+
+  function exactDetails(prompt){
     if(prompt.length>480)return;
     const short=concise(prompt);
-    return rangeAggregate(short)??(short!==prompt.trim()?
-      exactShortAnswer(short,/\b(?:number|(?:no|without) units?)\b/i.test(prompt.trim().slice(short.length))):undefined);
+    if(short.includes('range('))return rangeAggregate(short);
+    if(short===prompt.trim())return;
+    const numeric=/\b(?:number|(?:no|without) units?)\b/i.test(prompt.trim().slice(short.length));
+    return exactShortAnswer(short,numeric)??unitEconomics(short,numeric);
+  }
+
+  function exactRequest(prompt){
+    return exactDetails(prompt)?.value;
   }
 
   function answer(prompt){
@@ -2788,6 +2860,176 @@ const scoutUtilities=(()=>{
     const more=q.match(new RegExp("^(?:what(?: is|'s) )?"+target+" (plus|minus|times|divided by) (-?\\d+(?:\\.\\d+)?)$"));
     if(more)return expression(base+' '+more[1]+' '+more[2]);
   }
+  // Derive a short calculation history from the actual, permission-scoped
+  // exchanges. No global answer cache. Unknown, edited or mismatched replies
+  // break the chain rather than letting an older number leak into a new task.
+  function listDetails(operation,values){
+    if(operation==='average')operation='mean';
+    if(values.length<2||values.length>32||values.some(n=>!Number.isSafeInteger(n)))return;
+    const sorted=values.slice().sort((a,b)=>a-b),mid=Math.floor(values.length/2);
+    const sum=statistic('sum',values);
+    if(sum===undefined)return;
+    const median=statistic('median',values);
+    const mean=Number(sum)%values.length===0?String(Number(sum)/values.length):undefined;
+    const value={median,mean,sum,range:statistic('range',values),minimum:String(sorted[0]),maximum:String(sorted.at(-1))}[operation];
+    if(value===undefined)return;
+    const reason={
+      median:sorted.length%2?'The middle value in the sorted list is '+median+'.':
+        'The two middle values are '+sorted[mid-1]+' and '+sorted[mid]+', so their average is '+median+'.',
+      mean:'The '+values.length+' values sum to '+sum+', so the mean is '+sum+' ÷ '+values.length+' = '+mean+'.',
+      sum:'Adding the '+values.length+' values gives '+sum+'.',
+      range:'The maximum minus the minimum is '+sorted.at(-1)+' − '+sorted[0]+' = '+value+'.',
+      minimum:'Sorting in ascending order puts '+value+' first.',
+      maximum:'Sorting in descending order puts '+value+' first.'
+    }[operation];
+    return {kind:'list',operation,values,value,mean,median,reason};
+  }
+
+  function recallCalculation(input){
+    if(input.length>480)return;
+    const details=exactDetails(input);
+    if(details)return details;
+    const text=concise(input).trim().toLowerCase().replace(/[.?!]$/,'');
+    const list=text.match(/^(?:(?:what is|find|calculate|compute) (?:the )?)?(average|mean|sum|median|range|minimum|maximum) (?:of|for) (-?\d{1,9}(?:(?:, +(?:and )?| and )-?\d{1,9})+)$/);
+    if(list)return listDetails(list[1],list[2].split(/, +(?:and )?| and /).map(Number));
+    const linear=text.match(/^solve for ([a-z]): *(-?\d{1,8})\1 *([+-]) *(\d{1,8}) *= *(-?\d{1,8})$/);
+    if(linear){
+      const [,variable,coefficient,sign,term,rhs]=linear;
+      const n=linearEquation(text.split(':')[1],variable)?.n;
+      const residual=Number(rhs)+(sign==='+'?-Number(term):Number(term));
+      if(!Number.isSafeInteger(n)||Number(coefficient)*n!==residual)return;
+      const reason=(sign==='+'?'Subtract ':'Add ')+term+' on both sides to get \\('+coefficient+variable+'='+residual+
+        '\\), then divide by '+coefficient+' to get \\('+variable+'='+n+'\\).';
+      const check='Substitution confirms \\('+coefficient+'('+n+')'+sign+term+'='+rhs+'\\).';
+      return {kind:'linear',value:String(n),reason,check};
+    }
+  }
+
+  function continueCalculation(input,state){
+    if(!state||input.length>200||/[\r\n]/.test(input))return;
+    const bare=concise(input);
+    const numeric=/\b(?:number|(?:no|without) units?)\b/i.test(input.trim().slice(bare.length));
+    const q=bare.toLowerCase().replace(/[.?!]$/,'').replace(/^(?:(?:please|and|now|then|actually|instead|ok|so)[, ]+)+/,'').trim();
+    const short=q.replace(/(?:[.?!,]? (?:in )?(?:one(?: short)? sentence|a single sentence|briefly|brief|simple terms))$/,'');
+    if(bare===input.trim()&&state.reason&&!state.depth){
+      if(state.kind==='economics'&&/^explain (?:the|that|this) (break[ -]even(?: point)?|profit|revenue)(?: calculation)?$/.test(short)&&
+        short.replace('break even','break-even').includes(state.metric))return {...state,value:state.reason};
+      if(/^(?:why|how|explain(?: that| this| it| the (?:answer|result|calculation)| why)?|(?:explain|show) how you got (?:it|that|this|the answer)|how did you get (?:it|that|this|the answer)|show (?:the |your )?(?:work|steps|calculation))$/.test(short)){
+        if(state.kind==='linear'&&short===q)return {...state,value:state.reason+' '+state.check};
+        return {...state,value:state.reason};
+      }
+      if(state.kind==='linear'&&/^(?:show (?:your |the )?(?:steps|work) and )?(?:verify|check)(?: it| the answer)? by substitution(?:\. keep it brief)?$/.test(q))
+        return {...state,value:state.reason+' '+state.check};
+      if(state.kind==='range'&&state.operation==='sum'&&/^(?:explain|show)(?: why)?(?: in one sentence)?,? (?:including|with|and include) the last (?:value|number|term)(?: added)?$/.test(q))
+        return {...state,value:state.reason};
+      if(state.kind==='duration'&&state.priorReason&&/^(?:explain|show) both (?:steps|conversions)$/.test(short)&&!q.includes('sentence'))
+        return {...state,value:state.priorReason+' '+state.reason};
+      if(state.kind==='list'&&short==='why are they different'&&state.compare&&state.mean!==undefined&&state.median!==undefined&&state.mean!==state.median){
+        const reason='The median ('+state.median+') marks the middle of the sorted list, while the mean ('+state.mean+
+          ') is '+(Number(state.mean)>Number(state.median)?'higher because values above the median outweigh those below it.':'lower because values below the median outweigh those above it.');
+        return {...state,value:reason};
+      }
+    }
+    const change=q.replace(/^(?:what if (?:we |i )?(?:use |have )?|what about |how about |use |make (?:it|that) |i meant )/,'').replace(/ instead$/,'');
+    if(state.kind==='cost'){
+      const count=change.match(/^(\d{1,9}) (seat|user|license|subscription|account|member)s?$/);
+      const rate=change.match(/^\$(\d{1,10}(?:\.\d{1,2})?) per (seat|user|license|subscription|account|member)(?: per month)?$/);
+      const period=change.match(/^(?:the )?(monthly|annual|yearly)(?: cost| price)?$/);
+      if(count?.[2]!==state.unit&&rate?.[2]!==state.unit&&!period)return;
+      return exactShortAnswer('calculate the '+(period?.[1]??state.period)+' cost of '+(count?.[1]??state.count)+' '+state.unit+
+        's at $'+(rate?.[1]??state.rate)+' per '+state.unit+' per month',numeric);
+    }
+    if(state.kind==='economics'){
+      // A correction changes exactly one named input. Carry forward the
+      // verified metric, retaining cents even for a negative result.
+      const money=change.match(/^(?:the )?(fixed costs|unit cost|variable cost per unit|selling price per unit) (?:are |is |to )?\$(\d{1,10})(?:\.(\d{1,2}))?$/);
+      const volume=change.match(/^(\d{1,9}) units?$/);
+      if(money){
+        const key=money[1]==='fixed costs'?'fixed':money[1]==='selling price per unit'?'price':'variable';
+        return costResult({...state,[key]:BigInt(money[2]+(money[3]||'').padEnd(2,'0'))},state.metric,numeric);
+      }
+      if(volume&&state.metric!=='break-even')return costResult({...state,units:BigInt(volume[1])},state.metric,numeric);
+      if(/^(?:how many (?:whole )?units (?:would|to|do (?:we|i) need to) break even|(?:what is )?(?:the )?break[ -]even (?:volume|quantity|point in units))$/.test(q))
+        return costResult(state,'break-even',numeric);
+      const ask=q.match(/^(?:what (?:about|is) |calculate |find )?(?:the )?((?:net )?profit|(?:total )?revenue)$/);
+      if(ask)return costResult(state,ask[1],numeric);
+    }
+    if(state.kind==='percentage'){
+      const delta=change.match(/^(increase|decrease|raise|reduce) (?:the )?(original|starting|initial) (?:number|value|amount|price|quantity) by (\d+(?:\.\d+)?)(?:%| percent)$/);
+      const rate=change.match(/^(\d+(?:\.\d+)?)(?:%| percent)(?: (increase|decrease))?$/);
+      if(rate&&!rate[2]&&change===q)return;
+      if(!delta&&!rate)return;
+      const action=delta?.[1]??rate?.[2]??(state.add?'increase':'decrease');
+      return exactShortAnswer(action+' '+state.base+' by '+(delta?.[3]??rate[1])+'%',true);
+    }
+    if(state.kind==='range'){
+      const operation=q.replace(/\. (?:return|give|output)(?: only)? (?:the )?(?:new )?(sum|length|count|result)(?: only)?$/, (suffix,term)=>term==='result'||(term==='sum')===(state.operation==='sum')?'':suffix);
+      const swap=/^(?:reverse|swap|switch) (?:the )?(?:bounds|start and stop) and (?:negate|reverse) (?:the )?step$/.test(operation);
+      const field=change.match(/^(?:the )?(start|stop|step)(?: of| to| is| =)? ([-+]?\d{1,12})$/);
+      if(swap||field){
+        const {start,stop,step}=field?{...state,[field[1]]:BigInt(field[2])}:{start:state.stop,stop:state.start,step:-state.step};
+        return rangeResult(state.operation,start,stop,step);
+      }
+    }
+    if(state.kind==='duration'){
+      const target=q.match(/^(?:how many (seconds|minutes|hours|days) is (?:that|it|this)|(?:convert (?:it|that|this) to|in|what is (?:that|it) in) (seconds|minutes|hours|days))$/);
+      if(!target)return;
+      const unit=target[1]||target[2],factor={seconds:1n,minutes:60n,hours:3600n,days:86400n}[unit];
+      if(state.total%factor!==0n)return;
+      const amount=state.total/factor,label=amount===1n?unit.slice(0,-1):unit;
+      if(factor===state.target)return;
+      const op=state.target>factor?' × '+state.target/factor:' ÷ '+factor/state.target;
+      const from=state.unit.replace(/s$/,'');
+      const rule=state.target>factor?'Each '+from+' has '+state.target/factor+' '+unit:
+        'Each '+unit.slice(0,-1)+' has '+factor/state.target+' '+from+'s';
+      return {kind:'duration',total:state.total,target:factor,unit:label,value:String(amount)+(numeric?'':' '+label),
+        priorReason:state.reason,reason:rule+', so '+state.total/state.target+op+' = '+amount+' '+label+'.'};
+    }
+    if(state.kind==='list'){
+      const next=q.match(/^(?:(?:what is|calculate|find|how about|what about) )?(?:the )?(median|mean|average|sum|range|minimum|maximum)(?: (?:of|for) (?:those|these|the)(?: same)? (?:numbers|values|data|list))?$/);
+      if(!next)return;
+      const result=listDetails(next[1],state.values);
+      if(result)return {...result,compare:['mean','median'].includes(state.operation)&&['mean','median'].includes(result.operation)&&state.operation!==result.operation};
+    }
+  }
+
+  function calculationFollowUp(prompt,history){
+    if(prompt.length>200||!history.length||history.length%2)return;
+    let state;
+    for(let i=Math.max(0,history.length-6);i<history.length;i+=2){
+      const question=history[i],reply=history[i+1];
+      if(question?.role!=='user'||reply?.role!=='assistant'||typeof question.content!=='string'||typeof reply.content!=='string')return;
+      const last=state;
+      const initial=recallCalculation(question.content);
+      state=initial??continueCalculation(question.content,state);
+      if(state?.value!==reply.content.trim())state=undefined;
+      else if(!initial&&last&&state.reason===last.reason)state.depth=true;
+    }
+    return continueCalculation(prompt,state)?.value;
+  }
+
+  // A literal edit of a flat JSON reply can preserve every unrelated byte.
+  // Reject duplicate keys, ambiguous numbers, nesting and additional work.
+  function editJsonInteger(prompt,previous){
+    if(typeof previous!=='string'||previous.length>4000||prompt.length>240||!previous.trimStart().startsWith('{'))return;
+    const match=prompt.trim().match(/^(?:(?:keep|use) (?:the )?(?:same |previous )?json (?:but |and )?)?(increment|decrement|increase|decrease) (?:the )?("?[a-z_]\w{0,47}"?) by ([a-z]+|\d{1,12})[.,] (?:return (?:only )?json(?: only)?|json only)[.!]?$/i);
+    if(!match)return;
+    const [,operation,field,amount]=match;
+    if(field.startsWith('"')!==field.endsWith('"')||previous.includes('\\'))return;
+    const key=field.replaceAll('"','');
+    const digits=spokenNumbers(amount.toLowerCase());
+    if(!/^\d+$/.test(digits))return;
+    let object;
+    try{object=JSON.parse(previous);}catch{return;}
+    const fields=Array.from(previous.matchAll(/"([a-zA-Z_]\w*)"\s*:/g),m=>m[1]);
+    if(Object.values(object).some(v=>v!==null&&typeof v==='object')||fields.length!==Object.keys(object).length||
+       new Set(fields).size!==fields.length||!Object.hasOwn(object,key)||!Number.isSafeInteger(object[key]))return;
+    const value=object[key]+(/^(?:increase|increment)$/i.test(operation)?1:-1)*Number(digits);
+    if(!Number.isSafeInteger(value))return;
+    const pattern=new RegExp('("'+key+'"\\s*:\\s*)-?\\d{1,14}(?=\\s*[,}])');
+    if(pattern.test(previous))return previous.replace(pattern,(_,prefix)=>prefix+value);
+  }
+
   // Callers supply only a continuous, permitted conversation. Never read
   // application state or infer an action from a calculation.
   function answerTurn(prompt,history=[]){
@@ -2795,7 +3037,7 @@ const scoutUtilities=(()=>{
     if(direct!==undefined)return direct;
     const question=history.at(-2),reply=history.at(-1);
     if(question?.role==='user' && reply?.role==='assistant')
-      return followUp(prompt,reply.content,question.content);
+      return followUp(prompt,reply.content,question.content)??calculationFollowUp(prompt,history)??editJsonInteger(prompt,reply.content);
   }
   function routeOptions(model,options,complex,reasoningLevelsByModel,busyUntil=new Map(),task='general'){
     const provider=id=>/^claude-/.test(id)?'anthropic':/^gemini-/.test(id)?'google':

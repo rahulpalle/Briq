@@ -159,6 +159,12 @@ async function run(){
         await turn(page,'hello',voice,next);
         await turn(page,'Explain resonance',!voice,next);
         assert.equal(packets.at(-1).messages.length,2);
+        const draft='Rewrite this as a friendly note in under 18 words. Send the 7 packages by Friday.';
+        const edit='Move it to Monday. Just give the revised note.';
+        assert.equal(await turn(page,draft,voice,{requireReply:true}),'A shorter explanation');
+        assert.equal(await turn(page,edit,voice,{followUp:true,requireReply:true}),'A shorter explanation');
+        assert.deepEqual(packets.at(-1).messages.slice(1).map(m=>m.content),[draft,'A shorter explanation',edit]);
+        assert.equal(await page.evaluate(()=>scoutLocalRewrite('Move the files to Projects.',{})),false);
       }
       for(const voice of [false,true]){
         const question='Which release first supported custom colors? Just the answer. Do not guess.';

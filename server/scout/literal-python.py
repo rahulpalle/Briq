@@ -349,9 +349,30 @@ class Reducer:
                 raise ValueError()
 
     def solve(self, source):
+        printed = type(source) is dict and set(source) == {'printed'}
+        if printed:
+            source = source['printed']
+        require(type(source) is str)
         require(len(source) <= 4000)
         tree = ast.parse(source)
         require(sum(1 for _ in ast.walk(tree)) <= 400)
+        if printed:
+            # Use the same allowlisted AST operations as function bodies.
+            # No execution, imports, multiple outputs, or custom formatting.
+            *prefix, last = tree.body
+            require(len(prefix) <= 24 and isinstance(last, ast.Expr))
+            call = last.value
+            require(isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+                    and call.func.id == 'print' and not call.keywords and len(call.args) == 1)
+            require(all(isinstance(s, (ast.Assign, ast.AugAssign, ast.Expr)) for s in prefix))
+            require(not any(isinstance(n, ast.Name) and n.id == 'print'
+                            for s in prefix for n in ast.walk(s)))
+            self.block(prefix)
+            value = self.value(call.args[0])
+            check(value)
+            output = str(value)
+            require(output and output.strip() == output and output.isprintable())
+            return output
         if len(tree.body) == 1 and isinstance(tree.body[0], ast.Expr):
             return repr(self.value(tree.body[0].value))
         *prefix, definition, statement = tree.body
