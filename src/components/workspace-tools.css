@@ -242,9 +242,9 @@ main:has(>#workspace-content:not([hidden]) :is(.tool-page,.crm-page))>.workspace
 .agents-entry>.automation-icon{grid-area:1/4}
 .agents-entry>.tool-action,.agents-bar>.tool-action{background:var(--chrome-selected,var(--hover));white-space:nowrap}
 .agents-face{display:flex;justify-content:center;gap:13%;align-items:center;border-radius:50%;aspect-ratio:1;background:var(--face-dark)}
-.agents-face::before,.agents-face::after{content:'';width:14%;aspect-ratio:1;border-radius:50%;background:#000;transform:translateY(-70%)}
+.agents-face::before,.agents-face::after{content:'';width:14%;aspect-ratio:1;border-radius:50%;background:var(--face-eyes,#000);transform:translateY(-70%)}
 html[data-theme=light] .agents-face{background:var(--face-light)}
-html[data-theme=light] .agents-face::before,html[data-theme=light] .agents-face::after{background:white}
+html[data-theme=light] .agents-face::before,html[data-theme=light] .agents-face::after{background:var(--face-eyes,white)}
 .agents-choice{position:relative;min-width:0}
 .agents-choice .agents-face{width:17px;flex:none}
 .agents-choice span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

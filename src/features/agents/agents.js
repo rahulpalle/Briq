@@ -107,8 +107,18 @@ const agentTools=(()=>{
   // Presets have stable chat identities but never register as scheduled jobs.
   // Alternate color families, including across the end of the cycle.
   const botColors=[
-    '5295F8','FF914D','9675F5','8DBF45','EE79B6','2DBBA9',
-    'BC83F6','EFB62E','36B9DF','F86E68','829FBE','36BF86'
+    {body:'9BC7FF',eyes:'102E56'},
+    {body:'FFC995',eyes:'563210'},
+    {body:'BBADFF',eyes:'1C1056'},
+    {body:'CDEB92',eyes:'384D0F'},
+    {body:'FFA7D5',eyes:'561034'},
+    {body:'83E0D2',eyes:'0E4940'},
+    {body:'EAC3FF',eyes:'40115A'},
+    {body:'FFE99F',eyes:'514210'},
+    {body:'B1EFFF',eyes:'104451'},
+    {body:'FFACA2',eyes:'561710'},
+    {body:'C3CBDA',eyes:'293956'},
+    {body:'ACFAD0',eyes:'0F4D2C'}
   ];
   const presets=[
     ['executive','Executive assistant','Coordinate your calendar, inbox and priorities.',
@@ -148,7 +158,7 @@ const agentTools=(()=>{
       'Find recent news on a topic and summarize the important changes with dated links.',
       'Search the web for recent primary reporting, deduplicate stories, distinguish event dates from publication dates and flag unverified claims.',[],true]
   ].map(([key,name,description,task,instructions,access=[],ask],index)=>({
-    id:'general-'+key,name,description,dark:botColors[index],light:botColors[index],task,instructions:instructions+' Ask for missing inputs instead of inventing results. Get confirmation before external or destructive actions.',
+    id:'general-'+key,name,description,dark:botColors[index].body,light:botColors[index].body,task,instructions:instructions+' Ask for missing inputs instead of inventing results. Get confirmation before external or destructive actions.',
     skills:[],source:['research','news','inbox'].includes(key)?'':'workspace',access,ask
   }));
   const presetById=id=>presets.find(row=>row.id===id);
@@ -2097,9 +2107,10 @@ const agentTools=(()=>{
     return avatar;
   }
   function paintFace(avatar,index){
-    const color='#'+botColors[index];
-    avatar.style.setProperty('--face-dark',color);
-    avatar.style.setProperty('--face-light',color);
+    const {body,eyes}=botColors[index];
+    avatar.style.setProperty('--face-dark','#'+body);
+    avatar.style.setProperty('--face-light','#'+body);
+    avatar.style.setProperty('--face-eyes','#'+eyes);
   }
   // Filtering or sorting can bring two related shades together.
   function separateBotColors(list){
