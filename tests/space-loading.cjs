@@ -66,18 +66,18 @@ async function verify(browser, base, theme) {
     assert.equal(library.current,'Library');
     await shot('Space');
     await file('Project brief');
-    const ring=page.locator('.office-notice .briq-loading-ring');
-    await ring.waitFor();
-    await moving(false);
+    const progress=page.locator('.office-load-status progress');
+    await progress.waitFor();
+    assert.match(await page.locator('.office-readonly-preview').textContent(),/Our plan for the next release/);
     assert.deepEqual(await sidebar(),library);
     await shot('Opening');
     await page.emulateMedia({reducedMotion:'reduce'});
-    assert.equal(await ring.evaluate(el=>getComputedStyle(el).animationName),'none');
+    assert.equal(await progress.isVisible(),true);
     await page.emulateMedia({reducedMotion:'no-preference'});
     resumeOffice();
     await page.locator('.office-frame:not([data-opening])').waitFor({timeout:90000});
     assert.deepEqual(await sidebar(),library);
-    assert.equal(await ring.isVisible(),false);
+    assert.equal(await progress.isVisible(),false);
     // Editor chrome can precede the first painted page by a few frames.
     const canvas=page.frameLocator('.office-frame').locator('#qtcanvas');
     const deadline=Date.now()+12000;
@@ -85,7 +85,7 @@ async function verify(browser, base, theme) {
       const {data}=PNG.sync.read(await canvas.screenshot({scale:'css'}));
       const bg=data[0];
       if(data.some((value,i)=>i%4===0 && Math.abs(value-bg)>80))break;
-      assert.ok(Date.now()<deadline,'The document should paint after the ring disappears');
+      assert.ok(Date.now()<deadline,'The document should paint after the preview disappears');
       await page.waitForTimeout(120);
     }
     await shot('Ready');
@@ -120,7 +120,7 @@ async function verify(browser, base, theme) {
     await page.locator('#file-path input').waitFor();
     assert.deepEqual(await sidebar(),folder);
     assert.deepEqual(errors,[]);
-    console.log('PASS',theme,'startup, spinner, reduced motion, editor, pinned note, starred chat and folder');
+    console.log('PASS',theme,'startup, preview, reduced motion, editor, pinned note, starred chat and folder');
   }finally{
     resumeShell();resumeOffice();await page.close();
   }

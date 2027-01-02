@@ -20,16 +20,20 @@ async function verify(browser, base, mode) {
   const prev=async path=>{await back.click();await check(path)};
   const next=async path=>{await forward.click();await check(path)};
   await page.goto(base+'/home');
+  await frame.locator('.hub-customize').waitFor();
+  await frame.locator('#search-toggle').evaluate(el=>el.click());
   for(const value of ['weekly','team']){
     await input.fill(value);
     await input.press('Enter');
     await check('/home?submitted=1&q='+value);
   }
   await rail('Meetings');
-  for(const name of ['Past','Recordings'])await page.getByRole('button',{name,exact:true}).click();
+  await page.getByRole('button',{name:'Upcoming',exact:true}).click();
+  await page.getByRole('button',{name:'Past',exact:true}).click();
+  await frame.locator('.call-hub').evaluate(el=>el.navigation.period('recordings'));
   await rail('Messages');
   await check('/messages');
-  for(const label of ['No saved recordings.','No past meetings','No upcoming meetings']){
+  for(const label of ['No saved recordings.','No past meetings','No upcoming meetings','No meetings yet']){
     await prev('/meetings');
     await frame.getByText(label,{exact:true}).waitFor();
   }
@@ -40,7 +44,7 @@ async function verify(browser, base, mode) {
   await next('/home?submitted=1&q=weekly');
   assert.equal(await input.inputValue(),'weekly');
   await page.locator('#assistant-new').click({modifiers:['Shift']});
-  await check('/home');
+  await check('/chat/new');
   await rail('Mail');
   await check('/mail');
   await page.locator('.launcher-tab').first().click();
@@ -96,10 +100,11 @@ async function verify(browser, base, mode) {
   const room={id:'room1',name:'Navigation test',members:['alex','sam'],kind:'direct',updated:1234};
   await page.route('**/api/collab?*',route=>{
     const action=new URL(route.request().url()).searchParams.get('action');
-    const replies={session:{user:'alex',name:'alex'},inbox:{rooms:[room]},history:{room,items:[],since:0,typing:[],people:{}},directory:{members:[]},channels:{channels:[]},presence:{ok:true},read:{ok:true}};
+    const replies={bootstrap:{user:'alex',name:'alex',rooms:[room]},session:{user:'alex',name:'alex'},inbox:{rooms:[room]},history:{room,items:[],since:0,typing:[],people:{}},directory:{members:[{id:'sam',name:room.name},{id:'alex',name:'alex'}]},channels:{channels:[]},presence:{ok:true},read:{ok:true}};
     return route.fulfill({json:replies[action] || {}});
   });
   await page.goto(base+'/messages');
+  await page.locator('.message-list-entry').getByRole('button',{name:room.name,exact:true}).click();
   const heading=page.locator('.slack-header h2');
   await heading.waitFor();
   await rail('Meetings');

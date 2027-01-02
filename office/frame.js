@@ -492,7 +492,11 @@ async function boot() {
     document.head.append(link);
   }
   const dataUrl=Module.locateFile('soffice.data');
-  const dataDownload=fetch(dataUrl,{signal:startupDownloads.signal}).then(response=>{
+  const dataProgress={bytes:0};
+  window.officeLoadProgress={core:runtimeLease?.progress,data:dataProgress};
+  const loadAsset=officeRuntimeOwner().officeRuntimeAsset;
+  const dataDownload=(loadAsset ? loadAsset(dataUrl,startupDownloads.signal,dataProgress,window.fetch.bind(window))
+    : fetch(dataUrl,{signal:startupDownloads.signal})).then(response=>{
     if (!response.ok) throw Error('Could not download the Office data package.');
     return response.arrayBuffer();
   });
@@ -502,6 +506,7 @@ async function boot() {
     readThemeAsset('runtime/workspace-icons.zip'),dataDownload,runtimeLease?.module
   ]);
   if (editorReleased) return;
+  window.officeLoadProgress.complete=true;
   if (compiledModule) {
     // Emscripten's pthread startup checks instanceof in this iframe's realm.
     const localModule=structuredClone(compiledModule);

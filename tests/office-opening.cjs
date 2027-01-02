@@ -15,26 +15,29 @@ async function verifyOpening(browser,url) {
     if (!page.isClosed()) await route.continue().catch(()=>{});
   });
   try {
-    await page.goto(url,{waitUntil:'domcontentloaded'});
-    await page.locator('#nav').getByRole('button',{name:'Docs',exact:true}).click();
+    await page.goto(url+'/docs',{waitUntil:'domcontentloaded'});
+    await page.locator('#new').press('ArrowRight');
     const ready=page.locator('.office-frame:not([data-opening])');
     const frame=page.frameLocator('.office-frame');
-    await button('New doc').click();
+    await page.locator('[data-nav-create=Doc]:visible').click();
     await page.locator('.office-frame[data-opening]').waitFor({state:'attached'});
     assert.equal(await page.locator('.office-opening, .opening-full').count(),0);
-    assert.equal(await button('Save').isEnabled(),false);
+    assert.equal(await page.locator('.office-frame').evaluate(el=>el.inert),true);
     release();
     await ready.waitFor({timeout:90000});
-    await frame.getByRole('tab',{name:'Home',exact:true}).waitFor();
+    await frame.locator('#qtcanvas').waitFor();
     assert.equal(await frame.locator('#qtcanvas').evaluate(c=>c===c.ownerDocument.activeElement),true);
     await page.keyboard.type('Typed directly in Writer');
-    await button('Save').click();
+    await page.keyboard.press('Control+s');
     await page.waitForFunction(()=>files.some(f=>f.officeExcerpt?.includes('Typed directly in Writer')));
-    await button('Back to files').click();
+    await button('Back from file').click();
+    // Closing waits for the editor to confirm its last save before restoring focus.
+    await page.locator('#editor').waitFor({state:'hidden'});
 
     // Prepare a real blank Writer in response to pointer or keyboard intent.
     // Its unsaved model is handed to a fresh file identity only on click.
-    const add=button('New doc');
+    await page.locator('#new').press('ArrowRight');
+    const add=page.locator('[data-nav-create=Doc]:visible');
     await add.focus();
     await page.waitForFunction(()=>preparedOfficeEngine({type:'Doc',blank:true})?.snapshot?.blank===true,null,{timeout:90000});
     const count=await page.evaluate(()=>files.length);
@@ -51,7 +54,7 @@ async function verifyOpening(browser,url) {
     assert.equal(await ready.evaluate(el=>el.contentWindow.blankMarker),true);
     assert.equal(await page.locator('.office-opening').count(),0);
     await page.keyboard.type('Separate blank document');
-    await button('Save').click();
+    await page.keyboard.press('Control+s');
     await page.waitForFunction(()=>files.some(f=>f.officeExcerpt?.includes('Separate blank document')));
     assert.equal(await page.evaluate(()=>files.length),count+1);
     assert.deepEqual(errors,[]);
