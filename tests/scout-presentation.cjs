@@ -131,24 +131,28 @@ async function run(){
     });
     assert.deepEqual(streamingLog,{same:true,expanded:'false',text:'Plan A costs less.',bold:'Plan A',remaining:0});
     await show('What is 15% of 200?', '30', {ms:6000,steps:[],sources:[]});
-    assert.equal(await reply.locator('.scout-chat-log').innerText(),'Worked for 6s');
-    assert.equal(await reply.locator('.scout-chat-log :is(details,summary,button,svg)').count(),0);
+    assert.equal(await reply.locator('.scout-worklog').count(),0);
     assert.equal(await reply.locator(':scope > p').innerText(),'30');
     await show('Give a short answer.', 'Yes.', undefined, undefined, {ms:4100,steps:[]});
-    assert.equal(await reply.locator('.scout-chat-log').innerText(),'Worked for 4s');
+    assert.equal(await reply.locator('.scout-worklog').count(),0);
     assert.equal(await reply.locator(':scope > p').innerText(),'Yes.');
-    for(const [ms,duration] of [[0,'<1s'],[999,'<1s'],[1000,'1s'],[61010,'1m 1s']]){
+    for(const ms of [-100,0,999,1000,61010]){
       await show('Just say hello.','Hello!',undefined,undefined,undefined,ms);
-      assert.equal(await reply.locator('.scout-chat-log').innerText(),'Worked for '+duration);
-      assert.equal(await reply.locator('.scout-chat-log :is(details,summary,button,svg,.st-context)').count(),0);
+      assert.equal(await reply.locator('.scout-worklog').count(),0);
       assert.equal(await reply.locator(':scope > p').innerText(),'Hello!');
     }
-    await show('Just say hello.','Hello!',undefined,undefined,undefined,-100);
-    assert.equal(await reply.locator('.scout-chat-log').count(),0);
-    console.log('PASS streaming keeps activity separate and direct replies show elapsed time without a dropdown');
+    await show('$57.60 after a 20% discount. Was it $72?', 'Correct! The backpack originally cost **$72**.', {ms:5000,steps:[{label:'Thinking'}]});
+    for(const theme of ['light','dark']){
+      await shot(theme,'direct');
+      assert.equal(await reply.locator('.scout-worklog').count(),0);
+      assert.doesNotMatch(await reply.innerText(),/Worked for/);
+      assert.equal(await reply.locator('strong').innerText(),'$72');
+    }
+    console.log('PASS direct replies have no elapsed label or empty activity block in either theme');
     const checked={ms:9000,steps:[{label:'Checked the calculation',status:'done'}]};
     const bakery='The bakery makes **$210**.\n\n84 remain. That makes 15 boxes of 8. At $14 per box, that’s \\(15 \\times \\$14 = \\$210\\).';
     await show('What does the bakery make?',bakery,checked);
+    assert.equal(await reply.locator('.scout-chat-log summary').innerText(),'Worked for 9s');
     await reply.locator('.scout-chat-log summary').click();
     assert.equal(await reply.locator('.st-context').innerText(),'I worked out how many full boxes the bakery could sell, then multiplied that by the price per box.');
     assert.equal(await reply.locator('.st-text').innerText(),'Calculated 15 boxes × $14 per box');

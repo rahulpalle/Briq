@@ -880,17 +880,6 @@ function syncAssistantConversation() {
         // Older messages and workflow receipts can lack a timeline.
         if(citations.length&&!entry.querySelector('.scout-worklog'))
           entry.append(scoutTimeline.view({sources:citations}));
-        // A direct answer has a duration, but no public steps to expand.
-        // Older quick turns only have a timestamp on the question and reply.
-        if(!entry.firstChild && raw && !message.retryable && !message.checkpoint && !message.scoutJob &&
-            !question?.scoutCall && message.agentOrigin!=='voice'){
-          const duration=scoutWorkLabel(0,message.worklog?.ms??message.activity?.ms??elapsed);
-          if(duration){
-            const receipt=element('div','','scout-worklog scout-chat-log');
-            receipt.append(element('span',duration,'st-heading'));
-            entry.append(receipt);
-          }
-        }
       }
       if(role==='assistant' && !message.worklog && !message.activity?.steps?.length && Array.isArray(message.milestones) && message.milestones.length>1)
         entry.append(scoutMilestones(message.milestones));
