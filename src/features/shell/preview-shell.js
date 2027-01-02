@@ -1926,6 +1926,13 @@ function creationGroups(){
     else deferredMessageAction=run;
   };
   const contact=['New contact','people',message('contact')];
+  const call=$('scout-voice-launch');
+  function newCall(){
+    // Keep the current workspace intact. The Calls page still requires an
+    // explicit start, and the launcher can restore an existing live session.
+    if(!scoutCallTab)openPage('chat=new');
+    queueMicrotask(()=>call.click());
+  }
   const task=['New task','form',()=>sourceTaskDialog()];
   const meeting=key=>()=>$('local-workspace').querySelector('.call-hub').navigation[key]();
   const tool=name=>workspaceTools.createOptions(name).map(([label,icon,run])=>['New '+label.toLowerCase(),icon,run]);
@@ -1934,6 +1941,7 @@ function creationGroups(){
   const workspaceFiles=fileKinds.map(type=>['New '+(names[type] || type.toLowerCase()),types[type][0],
     ()=>openWorkspaceFile(create(type),true,{blank:type!=='Chat'})]);
   return [
+    ...(call ? [['Call','callScout','Talk with Scout.',[['New call','callScout',newCall]]]] : []),
     ['Chat','composeChat','Start a conversation with Scout.',[['New chat','composeChat',()=>openPage('chat=new')]]],
     ['Mail','mail','Compose, schedule, or organize your email.',mailCreateActions().map(([label,run])=>[
       label==='Schedule'?'Schedule email':'New '+label.toLowerCase(),
@@ -2083,6 +2091,7 @@ function openCreationPicker(pane=null){
   function launch(action){
     const {name,route}=current.group;
     dialog.close();
+    if(name==='Call')return action[2]();
     if(Number.isInteger(pane)){
       const params=name==='Chat'?'chat=new':name==='Plugins'?'view=Plugins':new URLSearchParams({view:route || 'Recent'}).toString();
       const tab=createLauncherTab(true,null,{params});
@@ -2159,7 +2168,7 @@ function openCreationPicker(pane=null){
     card.hidden=!results.length;
     empty.hidden=!!results.length;
     if(results.length){
-      const preferred=query.replace(/^new /,'');
+      const preferred=query ? query.replace(/^new /,'') : 'chat';
       select(results.find(r=>[preferred,preferred+'s'].includes(r.group.name.toLowerCase())) || results[0]);
     }
     else current=null;

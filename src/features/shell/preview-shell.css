@@ -869,7 +869,7 @@ main:has(>.tab-search-page:not([hidden]))>.workspace-page-header>.topbar{display
 :is(.global-tab-bar [data-workspace-selected],.pane-tab-group>button[aria-pressed=true])>.workspace-tab-icon:has(.tab-selected-glyph)>:not(.tab-selected-glyph){display:none}
 :is(.global-tab-bar [data-workspace-selected],.pane-tab-group>button[aria-pressed=true])>.workspace-tab-icon .tab-selected-glyph{display:inline}
 :root .workspace-tab-icon[data-type=Form]{color:#ba99ef}
-#creation-picker .creation-art[data-glyph="composeChat"]{color:var(--text)}
+#creation-picker .creation-art:is([data-glyph="composeChat"],[data-glyph="callScout"]){color:var(--text)}
 :root .workspace-tab-icon:is([data-type=Sheet],[data-type=Database]){color:#78cc99}
 :root .workspace-tab-icon:is([data-type=Slide],[data-type=Note]){color:#efbd69}
 :root .workspace-tab-icon:is([data-type=Drawing],[data-type=PDF]){color:#ef929c}
