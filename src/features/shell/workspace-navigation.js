@@ -158,7 +158,7 @@ const workspaceNavigation = (() => {
   const key = 'synchronousNavigation';
 
   function scroller() {
-    return matchMedia('(max-width:840px)').matches ? document.querySelector('main') : document.scrollingElement;
+    return document.querySelector('main');
   }
 
   // Async views can still be shorter than the saved offset on their first frame.

@@ -15,7 +15,7 @@ async function verify(browser, base, width) {
   const waitHidden = () => search.waitFor({state:'hidden'});
   const waitRoute = (key,value) => page.waitForFunction(([name,expected])=>(window.workspaceRoute?.paramsFromLocation(location).get(name)||null)===expected,[key,value]);
   const focused = loc => loc.evaluate(el=>el===el.ownerDocument.activeElement);
-  const scrollY = () => page.evaluate(()=>window.scrollY);
+  const scrollY = () => page.evaluate(()=>document.querySelector('main').scrollTop);
   const visit = async params => {
     await page.goto(base+'?'+new URLSearchParams(params),{waitUntil:'domcontentloaded'});
     await page.locator('#nav [data-view="Home"]').waitFor({state:'attached'});
@@ -66,7 +66,7 @@ async function verify(browser, base, width) {
     await page.locator('.plugin-entry').first().click(); await waitRoute('plugin','Gmail');
     await checkOverlay('Gmail details',()=>trigger.click(),trigger);
     const title = page.locator('#plugin-detail-title');
-    await title.focus(); await page.evaluate(()=>window.scrollTo(0,180));
+    await title.focus(); await page.evaluate(()=>document.querySelector('main').scrollTo(0,180));
     assert.ok(await scrollY()>0,'Plugin detail is scrolled');
     await checkOverlay('Scrolled Gmail details',slash,title);
     await slash(); await input.fill('Team sync notes'); await input.press('Enter'); await waitRoute('file','sample-6');

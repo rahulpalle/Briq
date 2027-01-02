@@ -799,10 +799,12 @@ html.pref-content #assistant-thread .assistant-assistant>.scout-rich-reply {font
 }
 .scout-choice-menu input[type=radio]{position:absolute;width:1px;height:1px;margin:0;opacity:0}
 #assistant-mic[aria-pressed=true]{background:var(--line-strong)}
+/* Keep the rails and inactive panes out of the page's scroll range. */
+body.workspace-shell{height:100dvh;min-height:0;overflow:hidden;grid-template-rows:minmax(0,1fr)}
+.workspace-shell > main{min-height:0;height:100%;overflow:auto}
+.workspace-shell > main.full-height-editor{height:100%;overflow:hidden}
 @media(max-width:840px){
-  body.workspace-shell{--assistant-width:clamp(152px,42vw,280px);height:100dvh;min-height:0;overflow:hidden;grid-template-rows:minmax(0,1fr)}
-  .workspace-shell > main{container:workspace-page / inline-size;min-height:0;height:100%;overflow:auto}
-  .workspace-shell > main.full-height-editor{height:100%;overflow:hidden}
+  body.workspace-shell{--assistant-width:clamp(152px,42vw,280px)}
 }
 
 .app-ribbon{display:flex;align-items:stretch;flex-wrap:nowrap;gap:0;overflow-x:auto;max-width:100%;padding:5px 4px 3px;background:var(--bg);border-bottom:1px solid var(--divider,var(--line))}

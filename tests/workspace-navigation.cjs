@@ -147,10 +147,20 @@ async function verify(browser, base) {
     await nav('Plugins');await page.locator('#plugin-search').fill('');
     const entry=page.locator('.plugin-entry').filter({has:page.getByText('Canva',{exact:true})}).first();
     await entry.hover();
-    await page.waitForFunction(()=>window.scrollY>150);
-    const scroll=await page.evaluate(()=>window.scrollY);
+    await page.waitForFunction(()=>document.querySelector('main').scrollTop>150);
+    const scroll=await page.evaluate(()=>document.querySelector('main').scrollTop);
     await entry.click();await route('plugin','Canva');await page.goBack();await visible(page.locator('#plugin-search'));
-    await page.waitForFunction(y=>Math.abs(window.scrollY-y)<4,scroll);
+    await page.waitForFunction(y=>Math.abs(document.querySelector('main').scrollTop-y)<4,scroll);
+    await page.goto(new URL('/recent',base).href);
+    await page.locator('#count').waitFor();
+    await page.locator('main').evaluate(main=>{
+      const count=main.querySelector('#count');
+      count.style.marginTop='150vh';
+      main.scrollTop=main.scrollHeight;
+    });
+    const gap=await page.evaluate(()=>innerHeight-document.querySelector('#count').getBoundingClientRect().bottom);
+    assert.ok(gap>=-1 && gap<100,'Unexpected gap below file count: '+gap);
+    assert.ok(await page.evaluate(()=>document.scrollingElement.scrollHeight<=innerHeight+1));
     await page.goto(base+'#docs');await visible(button('Operating plan'));await route('view','Docs');
     await page.goto(base+'?file=missing-navigation-fixture');await visible(page.locator('main'));
     assert.equal(await page.locator('dialog[open]').count(),0);
