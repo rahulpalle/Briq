@@ -38,6 +38,12 @@ const {chromium}=require('playwright');
         {id:'other',author:'sam',message:'https://meet.briq.sh.example.org/'+code,sent:now-180000},
         {id:'invalid',author:'sam',message:'https://meet.briq.sh/'+'A'.repeat(22),sent:now-120000},
         {id:'web',author:'alex',message:web,sent:now-100000},
+        {id:'web-reply',threadId:'web',author:'sam',message:'Looks good.',sent:now-95000,
+          quote:{id:'web',author:'alex',message:web}},
+        {id:'invite-reply',threadId:'incoming',author:'alex',message:'Joining soon.',sent:now-90000,
+          quote:{id:'incoming',author:'sam',message:legacy}},
+        {id:'mixed-reply',threadId:'mixed',author:'alex',message:'Thanks!',sent:now-85000,
+          quote:{id:'mixed',author:'sam',message:'See you here '+invite}},
         {id:'1',author:'alex',message:'',sent:now-60000,call:{room:randomUUID(),media:'audio'}},
         {id:'2',author:'alex',message:'',sent:now,call:{room,media:'video'}}
       ];
@@ -119,6 +125,28 @@ const {chromium}=require('playwright');
       assert.equal(browserJoins,0);
       assert.deepEqual(errors,[]);
       await shot('ended');
+      const thread=page.locator('.slack-thread');
+      for(const [id,href,label,author] of [['web',web,'Briq mobile designs','Alex Rivera'],
+        ['incoming',legacy,'Briq meeting','Sam Lee'],['mixed',null,'See you here '+invite,'Sam Lee']]){
+        await message(id).hover();
+        await message(id).locator('.message-options-trigger').click();
+        await message(id).getByRole('button',{name:'Reply',exact:true}).click();
+        const quote=thread.locator('blockquote.messages-quote');
+        await quote.waitFor();
+        if(href){
+          const link=quote.getByRole('link');
+          assert.equal(await link.getAttribute('href'),href);
+          assert.equal(await link.getAttribute('target'),'_blank');
+          assert.equal(await quote.locator('.message-quote-author').innerText(),author);
+          assert.equal(await link.innerText(),label);
+          assert.ok(await link.locator('img,svg').isVisible());
+          assert.equal(await quote.locator('.invite-action,.web-link-arrow').count(),0);
+        }else assert.equal(await quote.innerText(),author+' · '+label);
+        await thread.getByRole('button',{name:'Close',exact:true}).click();
+      }
+      assert.equal(browserJoins,0);
+      assert.deepEqual(errors,[]);
+      console.log(theme,'quoted web links, meeting invites and plain-text replies passed');
       console.log(theme,'empty audio call, live video call, transient error and automatic Ended passed');
       await page.close();
     }

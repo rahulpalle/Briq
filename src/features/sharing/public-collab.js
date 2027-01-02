@@ -1619,7 +1619,11 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       if(chatLayout)li.tabIndex=0;
       if(m.edited)meta.append(element('small','edited'));
       const bubble=element('div','','slack-message-content');
-      if(m.quote)bubble.append(element('blockquote',displayName(m.quote.author)+' · '+m.quote.message,'messages-quote'));
+      if(m.quote){
+        const author=displayName(m.quote.author);
+        bubble.append(messageLinkQuote(author,m.quote,webLink,conversation.id,workspaceId) ||
+          element('blockquote',author+' · '+m.quote.message,'messages-quote'));
+      }
       if(m.deleted)bubble.append(element('p','This message was deleted.','messages-note'));
       else if(m.call && meetingLinks.encode(m.call.room))bubble.append(messageCallCard(m.call,own,displayName(m.author),m.id));
       else if(m.message){
@@ -2299,6 +2303,19 @@ function messageWebLinks(signal){
     }
     return card;
   };
+}
+function messageLinkQuote(author,quote,webLink,room,workspace){
+  if(!quote.message)return null;
+  const link=messageMeetingInvite(quote.message,author) || webLink(quote,room,workspace);
+  if(!link)return null;
+  // Keep the original anchor and its live icon/title so a quote shares the
+  // card's destination, validation and deferred metadata lookup.
+  link.className='message-quote-link';
+  link.querySelector('.invite-action,.web-link-arrow')?.remove();
+  link.title=link.host;
+  const block=element('blockquote','','messages-quote message-link-quote');
+  block.append(element('span',author,'message-quote-author'),' · ',link);
+  return block;
 }
 function messageMeetingInvite(text,sender){
   // Only standalone Briq invites get a card. Keep the original message for Copy

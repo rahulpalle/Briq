@@ -1489,10 +1489,21 @@ body.workspace-shell .mail-toolbar-menu .mail-menu-heading svg:first-child {
 .message-web-link{grid-template-columns:36px minmax(0,1fr) 17px;max-width:100%}
 .message-web-link>.message-call-glyph{display:grid}
 .message-web-link>.message-call-glyph img{display:block;width:19px;height:19px;object-fit:contain}
-html[data-theme="light"] .message-web-link .web-link-mono{filter:brightness(.12)}
+html[data-theme="light"] :is(.message-web-link,.message-quote-link) .web-link-mono{filter:brightness(.12)}
 .message-web-link .web-link-arrow{display:block;width:16px;height:16px;stroke-width:1.8;color:var(--muted)}
 .message-web-link:hover .web-link-arrow{color:var(--text)}
 .message-web-link>div span:empty{display:none}
+.slack-message-content:has(>.message-link-quote){max-width:100%;box-sizing:border-box}
+.message-link-quote{display:flex;align-items:center;gap:5px;text-align:start}
+.message-link-quote .message-quote-author,.message-quote-link strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.message-link-quote .message-quote-author{flex:none;max-width:40%}
+.message-link-quote .message-quote-link{display:flex;align-items:center;gap:5px;min-width:0;color:inherit;text-decoration:none}
+.message-quote-link .message-call-glyph{display:grid;flex:none;width:14px;height:14px;background:none;color:inherit}
+.message-quote-link .message-call-glyph :is(img,svg){width:14px;height:14px;object-fit:contain}
+.message-quote-link>div{min-width:0}
+.message-quote-link>div span{display:none}
+.message-quote-link strong{font-weight:500}
+.message-quote-link:hover strong,.message-quote-link:focus-visible strong{text-decoration:underline}
 @media(max-width:500px){
   .message-web-link{grid-template-columns:32px minmax(0,1fr) 15px;gap:8px}
   .message-web-link>.message-call-glyph{width:32px;height:32px}

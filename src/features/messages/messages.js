@@ -317,6 +317,7 @@ function renderMessages(host,localOnly=false,openImport=false){
   if((workspaceStaticPreview || (workspaceHasServer && !window.betaAccount)) && !localOnly)return renderPublicMessages(host);
   const hosted=Boolean(window.betaAccount);
   const lifetime=new AbortController();
+  const quoteLink=hosted && messageWebLinks(lifetime.signal);
   let latestInboxId;
   let poll,refreshVersion=0,conversations=[],older=[],recent=[],cursor=null,loaded=false,sending=false;
   let inboxKey, messageRecipient='',searchAnchor=null;
@@ -564,8 +565,11 @@ function renderMessages(host,localOnly=false,openImport=false){
     } else if(scroll)history.scrollTop=history.scrollHeight;
   }
   function quoteBlock(outgoing,message){
+    const author=outgoing?'You':messageRecipient;
+    const link=quoteLink && messageLinkQuote(author,{message},quoteLink);
+    if(link)return link;
     const block=element('blockquote','','messages-quote');
-    block.append(element('strong',outgoing?'You':messageRecipient),element('span',message));
+    block.append(element('strong',author),element('span',message));
     return block;
   }
   function drawQuotePreview(){
