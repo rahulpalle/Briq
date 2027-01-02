@@ -723,6 +723,9 @@ const mailBrandDomains = new Map([
 
 ]);
 const mailSiteIcons=[
+  'register2park.com',
+  'useorigin.com','photonengine.com','coinbase.com','splitwise.com','link.com','revolut.com',
+  'austintexas.gov','cvs.com','godaddy.com','studocu.com','mercor.com','affirm.com',
   'abercrombie.com', 'adidas.com', 'airbnb.com', 'amazon.com', 'americanexpress.com',
   'apple.com', 'bankofamerica.com', 'bestbuy.com', 'chase.com', 'costco.com',
   'delta.com', 'doordash.com', 'ebay.com', 'facebook.com', 'fedex.com',
@@ -748,6 +751,8 @@ for(const domain of mailSiteIcons)mailBrandDomains.set(domain,domain.split('.')[
 for(const [brand,domain] of mailProductIcons)mailBrandDomains.set(domain,brand);
 mailBrandDomains.set('supabase.io','supabase');
 mailBrandDomains.set('bestbuy.ca','bestbuyca');
+mailBrandDomains.set('coautilitiesemail.com','austintexas');
+mailBrandDomains.set('coautilities.com','austintexas');
 
 // Only use artwork for unambiguous homepages. A repository hosted on a
 // shared site cannot supply the site's mail icon.
@@ -779,6 +784,9 @@ registerMailCatalogIcons();
 
 // Shared newsletter delivery domains cannot identify the publisher on their own.
 const mailBrandNames=new Map([
+  ['origin financial','useorigin'],
+  ['city of austin utilities','austintexas'],
+  ['city of austin utilities do','austintexas'],
   ['best buy','bestbuyca'],
   ['alpha signals','alphasignals'],
   ['capital one','capitalone'],
@@ -811,15 +819,17 @@ function mailInitials(name){
     .map(word=>Array.from(word)[0]).join('').toUpperCase()).slice(0,2).join('') || '?';
 }
 const mailRoles=new Set(`
-  account accounts security alert alerts news newsletter newsletters updates notifications
-  offers deals order orders rewards support info sales billing team hello contact promotions
-  receipt receipts dispatch digest invitation invitations inmail notify notice notices reminder reminders
-  mail mailer email emails subscription subscriptions invoice invoices payment payments statement statements
-  verification verify login auth customerservice feedback service careers career recruiting jobs job
-  event events membership memberships marketing delivery shipping tracking confirmation booking bookings
-  reservation reservations promo shop store donations donation welcome automated connect community press
-  campaign campaigns insights daily weekly monthly announcement announcements benefits discount discounts
-  partner partners success help
+  account accounts security alert alerts news newsletter newsletters updates notifications offers
+  deals order orders rewards support info sales billing team hello contact promotions receipt
+  receipts dispatch digest invitation invitations inmail notify notice notices reminder reminders
+  mail mailer email emails subscription subscriptions invoice invoices payment payments statement
+  statements verification verify login auth customerservice feedback service careers career
+  recruiting jobs job event events membership memberships marketing delivery shipping tracking
+  confirmation booking bookings reservation reservations promo shop store donations donation welcome
+  automated connect community press campaign campaigns insights daily weekly monthly announcement
+  announcements benefits discount discounts partner partners success help talent recruitment
+  applications hiring trips tickets concierge invite purchases returns confirmations noreplies
+  donotreply infoletter reports messages webinars communications communicationsdesk
 `.trim().split(/\s+/));
 function mailRoleAddress(local){
   return mailRoles.has(local.toLowerCase().split(/[.+_-]/)[0]) ||
@@ -846,7 +856,15 @@ function mailCompanyProfile(address,name){
   const brandWord=words[0].toLowerCase();
   const namedCompany=brandWord.length>=3 && domain.split('.').includes(brandWord) &&
     /^(extracare|utilities|support|team|billing|careers|jobs|reminders?|services|plus|rewards|security|pay|news|offers|store|delivery|travel|health|bank|inc|llc|club)$/i.test(words[1] || '');
-  const organization=namedCompany || companyMailbox || abercrombie || domain.split('.').some(part=>part.replaceAll('-','')===key) ||
+  // Match compound brand names and product labels such as 'Acme Travel
+  // Reservations' from acmetravel.com without assigning logos to employees.
+  const brandLabel=domain.split('.').slice(0,-1).some(part=>{
+    const label=part.replaceAll('-','');
+    if(label.length<3 || /^(mail|email|news|info|team|support|alerts|updates)$/.test(label))return false;
+    return key.startsWith(label) && mailRoles.has(key.slice(label.length)) ||
+      key.endsWith(label) && /^(team|support|careers|jobs|news|updates)(from|at)?$/.test(key.slice(0,-label.length));
+  });
+  const organization=mailProfileEmail(address)==='paramountcareers@noreply.jobs2web.com' || brandLabel || namedCompany || companyMailbox || abercrombie || domain.split('.').some(part=>part.replaceAll('-','')===key) ||
     (brand && (key===brand || (brand.length>1 && key.startsWith(brand) && user!==key) ||
       mailBrandNames.get(name.toLowerCase())===brand));
   // A work domain alone does not make an employee a corporate mailbox.
@@ -940,6 +958,54 @@ function mailProfileTone(email,name,company){
 
 // Keep the bundled logos first. Only send company hosts to Briq.
 const mailRemoteIcons=new Map();
+// Sample once per decoded icon. Transparent marks keep the theme's backing.
+function mailIconStyle(image){
+  const style={backgroundSize:image.naturalHeight>image.naturalWidth?'auto 70%':'70% auto'};
+  try{
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=32;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(image,0,0,32,32);
+    const pixels=ctx.getImageData(0,0,32,32).data;
+    const edge=[];
+    for(const i of [5,10,15,20,26]){
+      for(const pos of [64+i,29*32+i,32*i+2,32*i+29]){
+        if(pixels[pos*4+3]>240)edge.push(pixels.slice(pos*4,pos*4+3));
+      }
+    }
+    const square=image.naturalWidth===image.naturalHeight;
+    // Recognize a solid disc by its full inner ring and transparent corners.
+    let ring=0,corners=0,radius=0,holes=0,light=0,opaque=0;
+    for(let i=0;i<32*32;i++){
+      const r=Math.hypot(i%32-15.5,Math.floor(i/32)-15.5);
+      if(pixels[i*4+3]<128){
+        if(r<13)holes++;
+        continue;
+      }
+      opaque++;
+      if(pixels[i*4]+pixels[i*4+1]+pixels[i*4+2]>665)light++;
+      if(r>=13 && r<14)ring++;
+      if(r>16.5)corners++;
+    }
+    if(!holes && square && ring>=74 && corners<=4)return {backgroundSize:'contain',backgroundColor:'transparent'};
+    const backing=!holes && edge.find(color=>edge.filter(rgb=>rgb.every((v,i)=>Math.abs(v-color[i])<12)).length>=13);
+    if(backing)style.backgroundColor='rgb('+backing.join(',')+')';
+    if(holes)style.backgroundColor=light>opaque*0.6?'#20242a':'white';
+    if(!holes && square && edge.length===20 && !backing)return {backgroundSize:'contain'};
+    // Fit the farthest visible point inside the circle, preserving aspect ratio.
+    const longest=Math.max(image.naturalWidth,image.naturalHeight);
+    for(let i=0;i<32*32;i++){
+      if(pixels[i*4+3]<64 || backing && backing.every((v,c)=>Math.abs(pixels[i*4+c]-v)<24))continue;
+      const x=(Math.abs(i%32-15.5)+0.5)*image.naturalWidth/longest;
+      const y=(Math.abs(Math.floor(i/32)-15.5)+0.5)*image.naturalHeight/longest;
+      radius=Math.max(radius,Math.hypot(x,y));
+    }
+    const size=radius?Math.min(100,Math.floor(1320/radius)):70;
+    style.backgroundSize=image.naturalHeight>image.naturalWidth?'auto '+size+'%':size+'% auto';
+  }catch{/* Canvas access is optional. */}
+  return style;
+}
+
 async function loadMailIcon(profile,domain){
   if(!domain || typeof collabRequest!=='function')return;
   let entry=mailRemoteIcons.get(domain);
@@ -951,13 +1017,16 @@ async function loadMailIcon(profile,domain){
         const image=new Image();
         image.src=icon;
         await image.decode();
-        return icon;
+        return {icon,style:mailIconStyle(image)};
       }).catch(()=>null);
     entry={value,expires:Date.now()+300000};
     mailRemoteIcons.set(domain,entry);
+    value.then(result=>{entry.expires=Date.now()+(result?86400000:15000);});
   }
-  const icon=await entry.value;
-  if(!icon)return;
+  const result=await entry.value;
+  if(!result)return;
+  const {icon,style}=result;
+  Object.assign(profile.style,style);
   delete profile.dataset.tone;
   profile.dataset.siteIcon='';
   profile.style.backgroundImage='url("'+icon+'")';
@@ -975,7 +1044,7 @@ function checkMailLogo(profile,brand){
       probe.remove();
       if(!url)return resolve(false);
       const image=new Image();
-      image.onload=()=>resolve(image.naturalWidth>0 && image.naturalHeight>0);
+      image.onload=()=>resolve(image.naturalWidth>0 && image.naturalHeight>0 && mailIconStyle(image));
       image.onerror=()=>resolve(false);
       image.src=url;
     }));
@@ -994,11 +1063,14 @@ function mailProfile(address,name,contacts){
     const icon=mailCatalogIcons.get(company.brand) || (product && typeof workspaceAppIcons!=='undefined' && workspaceAppIcons[product]);
     if(!product || icon){
       profile.dataset.brand=company.brand;
-      if(icon || mailSiteIcons.includes(company.brand+'.com'))profile.dataset.siteIcon='';
+      if(icon || mailSiteIcons.some(domain=>domain.split('.')[0]===company.brand))profile.dataset.siteIcon='';
       if(icon)profile.style.backgroundImage='url("'+icon+'")';
       profile.textContent='';
-      checkMailLogo(profile,company.brand).then(ok=>{
-        if(ok)return;
+      checkMailLogo(profile,company.brand).then(style=>{
+        if(style){
+          Object.assign(profile.style,style);
+          return;
+        }
         delete profile.dataset.brand;
         delete profile.dataset.siteIcon;
         profile.style.removeProperty('background-image');
@@ -1030,7 +1102,10 @@ function mailProfile(address,name,contacts){
       }
     }
     setTone();
-    if(company)loadMailIcon(profile,email.split('@')[1]);
+    if(company){
+      const host=email==='paramountcareers@noreply.jobs2web.com'?'paramount.com':email.split('@')[1];
+      loadMailIcon(profile,host);
+    }
     if(!company && email && contacts){
       profile.updateContactTone=setTone;
       contacts().then(setTone);

@@ -1229,6 +1229,9 @@ export function createCollabApi(store=blobStore, options={}){
         if(action==='topic'){const room=await openRoom(user,id);check(room.owner===user || room.createdBy===user,403,'Only the channel manager can set a topic.');room.topic=String(data.topic || '').slice(0,250);await write('rooms/'+id+'/head',room);return json(res,summary(room,user));}
       }else if(req.method==='GET'){
         const user=await currentUser();
+        if(!user && !workspace && options.local && action==='mail-icon' && await options.mailSession?.(req,res)){
+          return json(res,{icon:await mailIcon(url.searchParams.get('domain'))});
+        }
         if(action==='session'){
           if(user && !workspace)await ensureWorkspace(user,req);
           const info=user?await profile(user):null;

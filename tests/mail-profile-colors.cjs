@@ -65,22 +65,43 @@ async function checkProfile(browser,base,compact){
     const colors=await snapshot();
     await page.route('**/api/collab?action=mail-icon*',route=>{
       const domain=new URL(route.request().url()).searchParams.get('domain');
-      return route.fulfill({json:{icon:domain==='email.cvs.com'?
+      return route.fulfill({json:{icon:domain==='email.example.org'?
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=':null}});
     });
     await page.evaluate(()=>{
-      const logo=mailProfile('offers@email.cvs.com','CVS ExtraCare');
+      const logo=mailProfile('offers@email.example.org','Example Rewards');
       logo.id='remote-company';
       document.body.append(logo);
     });
     await page.locator('#remote-company[data-site-icon]').waitFor({state:'attached',timeout:5000});
     assert.equal(await page.locator('#remote-company').textContent(),'');
+    for(const logo of [page.locator('#remote-company'),row(11).locator('.mail-profile')]){
+      assert.deepEqual(await logo.evaluate(el=>{
+        const style=getComputedStyle(el);
+        return [style.width===style.height,style.borderRadius,style.backgroundPosition,/^(contain|[0-9]+% auto|auto [0-9]+%)$/.test(style.backgroundSize)];
+      }),[true,'50%','50% 50%',true]);
+    }
     // Verify every bundled logo, plus exact domain boundaries and a failed asset.
     const audit=await page.evaluate(async()=>{
       const problems=[];
+      for(const [address,label,expected] of [
+        ['robot@news.acmetravel.com','Acme Travel Reservations',true],
+        ['talent@company.org','Recruitment Office',true],
+        ['updates@gmail.com','Acme Travel',false],
+        ['sam@acmetravel.com','Sam Jones',false],
+        ['sam@acmetravel.com','Sam at Acme Travel',false]
+      ]){
+        if(Boolean(mailCompanyProfile(address,label))!==expected)problems.push(label);
+      }
       await Promise.all([...mailBrandDomains].map(async ([domain,brand])=>{
         const logo=mailProfile('news@'+domain,'Newsletter');
-        if(logo.dataset.brand!==brand || !await checkMailLogo(logo,brand))problems.push(domain);
+        const fit=await checkMailLogo(logo,brand);
+        if(logo.dataset.brand!==brand || !fit)return problems.push(domain);
+        const size=logo.style.backgroundSize;
+        const scale=Number(size.match(/(\d+)%/)?.[1]);
+        if(size!=='contain' && (!size.includes('auto') || !(scale>=58 && scale<=100)))problems.push(domain);
+        if(domain==='link.com' && (size!=='contain' || logo.style.backgroundColor!=='transparent'))problems.push('Link ring');
+        if(['mercor.com','cvs.com'].includes(domain) && !(scale<90))problems.push('cropped '+domain);
       }));
       for(const address of ['news@bestbuy.com.example.org','news@notbestbuy.com','news@bad..bestbuy.com','xavier@x.com']){
         if(mailProfile(address,address.startsWith('xavier')?'Xavier Chen':'Best Buy').dataset.brand)problems.push(address);
