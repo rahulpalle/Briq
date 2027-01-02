@@ -1510,7 +1510,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
     function threadItems(items){return items.filter(m=>m.id===threadRoot || m.threadId===threadRoot);}
     function paint(target,items,inThread){
       const sorted=(inThread?threadItems(items):channelItems(items)).sort((a,b)=>a.sent-b.sent || a.id.localeCompare(b.id));
-      const atBottom=history.scrollHeight-history.scrollTop-history.clientHeight<48;
+      const viewport=inThread?target:history;
+      const atBottom=viewport.scrollHeight-viewport.scrollTop-viewport.clientHeight<48;
       const entries=[];
       for(const [index,m] of sorted.entries()){
         const previous=sorted[index-1];
@@ -1547,6 +1548,8 @@ function renderPublicMessages(host,openLogin=false,initialKind=null){
       if(target===log){
         if(!finder.bar.hidden)finder.refresh();
         else if(chatLayout && atBottom)history.scrollTop=history.scrollHeight;
+      }else if(inThread && atBottom && target.lastElementChild?.querySelector('.message-link-quote')){
+        target.scrollTop=target.scrollHeight;
       }
     }
     window.showMessagesScoutTurn=(field,turn)=>{
@@ -2306,18 +2309,13 @@ function messageWebLinks(signal){
 }
 function messageLinkQuote(author,quote,webLink,room,workspace){
   if(!quote.message)return null;
-  const link=messageMeetingInvite(quote.message,author) || webLink(quote,room,workspace);
+  const link=messageMeetingInvite(quote.message,author,true) || webLink(quote,room,workspace);
   if(!link)return null;
-  // Keep the original anchor and its live icon/title so a quote shares the
-  // card's destination, validation and deferred metadata lookup.
-  link.className='message-quote-link';
-  link.querySelector('.invite-action,.web-link-arrow')?.remove();
-  link.title=link.host;
   const block=element('blockquote','','messages-quote message-link-quote');
-  block.append(element('span',author,'message-quote-author'),' · ',link);
+  block.append(element('span',author,'message-quote-author'),link);
   return block;
 }
-function messageMeetingInvite(text,sender){
+function messageMeetingInvite(text,sender,quoted=false){
   // Only standalone Briq invites get a card. Keep the original message for Copy
   // and use the lobby link even when nobody has joined the meeting yet.
   const href=text.trim();
@@ -2328,7 +2326,8 @@ function messageMeetingInvite(text,sender){
   card.target='_blank';
   card.rel='noreferrer';
   card.ariaLabel='Join Briq meeting shared by '+sender;
-  card.append(...messageCallDetails('video','Briq meeting',sender),element('span','Join','invite-action'));
+  const subtitle=quoted?card.hostname.replace(/^www\./,''):sender;
+  card.append(...messageCallDetails('video','Briq meeting',subtitle),element('span','Join','invite-action'));
   return card;
 }
 function messageCallCard(call,own,author,id){

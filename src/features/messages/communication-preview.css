@@ -868,6 +868,7 @@ main:has(>#workspace-content:not([hidden]) .slack-messages)
 .slack-toolbar-actions{display:flex;flex-wrap:wrap;gap:2px;margin-left:auto}
 .slack-shell{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);flex:1;min-height:0;overflow:hidden}
 .slack-shell:has(.slack-thread:not([hidden])){grid-template-rows:minmax(0,1fr) minmax(180px,40%)}
+.slack-shell:has(.slack-thread:not([hidden]) .message-link-quote){grid-template-rows:minmax(0,1fr) minmax(180px,clamp(40%,360px,60%))}
 .slack-messages:not(.conversation-open) .slack-main,
 .slack-messages.conversation-open .slack-inbox-pane{display:none}
 .slack-inbox-pane{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;padding-top:4px;overflow:hidden}
@@ -1489,25 +1490,37 @@ body.workspace-shell .mail-toolbar-menu .mail-menu-heading svg:first-child {
 .message-web-link{grid-template-columns:36px minmax(0,1fr) 17px;max-width:100%}
 .message-web-link>.message-call-glyph{display:grid}
 .message-web-link>.message-call-glyph img{display:block;width:19px;height:19px;object-fit:contain}
-html[data-theme="light"] :is(.message-web-link,.message-quote-link) .web-link-mono{filter:brightness(.12)}
+html[data-theme="light"] .message-web-link .web-link-mono{filter:brightness(.12)}
 .message-web-link .web-link-arrow{display:block;width:16px;height:16px;stroke-width:1.8;color:var(--muted)}
 .message-web-link:hover .web-link-arrow{color:var(--text)}
 .message-web-link>div span:empty{display:none}
-.slack-message-content:has(>.message-link-quote){max-width:100%;box-sizing:border-box}
-.message-link-quote{display:flex;align-items:center;gap:5px;text-align:start}
-.message-link-quote .message-quote-author,.message-quote-link strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.message-link-quote .message-quote-author{flex:none;max-width:40%}
-.message-link-quote .message-quote-link{display:flex;align-items:center;gap:5px;min-width:0;color:inherit;text-decoration:none}
-.message-quote-link .message-call-glyph{display:grid;flex:none;width:14px;height:14px;background:none;color:inherit}
-.message-quote-link .message-call-glyph :is(img,svg){width:14px;height:14px;object-fit:contain}
-.message-quote-link>div{min-width:0}
-.message-quote-link>div span{display:none}
-.message-quote-link strong{font-weight:500}
-.message-quote-link:hover strong,.message-quote-link:focus-visible strong{text-decoration:underline}
 @media(max-width:500px){
   .message-web-link{grid-template-columns:32px minmax(0,1fr) 15px;gap:8px}
   .message-web-link>.message-call-glyph{width:32px;height:32px}
   .message-web-link>.message-call-glyph img{width:17px;height:17px}
+}
+.slack-message-content:has(>.message-link-quote){max-width:100%}
+.message-link-quote{
+  container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;
+  width:296px;max-width:100%;margin:4px 0 8px;padding:0 0 0 10px;text-align:start
+}
+.message-link-quote .message-quote-author{display:block;white-space:nowrap;text-overflow:ellipsis;font-weight:500}
+.message-link-quote a.message-call-card{
+  width:100%;min-width:0;padding:10px 12px;border-radius:10px;gap:10px;
+  grid-template-columns:36px minmax(0,1fr) auto;background:color-mix(in srgb,var(--bg) 62%,transparent);
+  color:var(--text);text-decoration:none
+}
+.message-link-quote .message-call-glyph{display:grid}
+.message-link-quote .message-call-card>div span{display:block}
+.message-link-quote .message-web-link>div span:empty{display:none}
+@container (max-width:255px){
+  .message-link-quote a.message-call-card{padding:9px 8px;gap:7px;grid-template-columns:30px minmax(0,1fr) auto}
+  .message-link-quote .message-call-glyph{width:30px;height:30px}
+  .message-link-quote .invite-action{min-width:48px;padding:0 10px}
+}
+@container (max-width:205px){
+  .message-link-quote a.message-meeting-link{grid-template-columns:minmax(0,1fr) auto}
+  .message-link-quote .message-meeting-link .message-call-glyph{display:none}
 }
 
 .comm-connected-mail .comm-mail-list:not(.record-grid) .mail-list-item>.mailbox-row{

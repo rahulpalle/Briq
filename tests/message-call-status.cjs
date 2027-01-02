@@ -138,9 +138,18 @@ const {chromium}=require('playwright');
           assert.equal(await link.getAttribute('href'),href);
           assert.equal(await link.getAttribute('target'),'_blank');
           assert.equal(await quote.locator('.message-quote-author').innerText(),author);
-          assert.equal(await link.innerText(),label);
-          assert.ok(await link.locator('img,svg').isVisible());
-          assert.equal(await quote.locator('.invite-action,.web-link-arrow').count(),0);
+          assert.equal(await link.locator('strong').innerText(),label);
+          assert.equal(await link.locator('div span').innerText(),new URL(href).hostname.replace(/^www\./,''));
+          assert.ok(await link.locator('.message-call-glyph :is(img,svg)').isVisible());
+          if(id==='incoming')assert.equal(await link.locator('.invite-action').innerText(),'Join');
+          else assert.ok(await link.locator('.web-link-arrow').isVisible());
+          assert.ok(await quote.evaluate(block=>{
+            const author=block.querySelector('.message-quote-author').getBoundingClientRect();
+            const card=block.querySelector('a').getBoundingClientRect();
+            const reply=block.nextElementSibling.getBoundingClientRect();
+            const log=block.closest('.slack-log').getBoundingClientRect();
+            return log.top<=author.top && author.bottom<=card.top && card.bottom<=reply.top && reply.bottom<=log.bottom;
+          }));
         }else assert.equal(await quote.innerText(),author+' · '+label);
         await thread.getByRole('button',{name:'Close',exact:true}).click();
       }
