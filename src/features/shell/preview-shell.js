@@ -690,6 +690,22 @@ window.renderToolsNavigation = renderToolsNavigation;
 // Keep the originating workspace mounted so voice sessions retain the same
 // chat, unsent draft, tab and split panes when the user chooses to call.
 let callPage=null;
+const callPages=new Set();
+function syncCallPages(){
+  const selected=window.meetingTabButton(window.activeMeetingWorkspaceTab());
+  let next=null;
+  for(const entry of callPages){
+    entry.labelTab();
+    if(entry.owns(selected))next=entry;
+  }
+  if(next===callPage)return;
+  // Switching tabs only parks the Calls UI. Keep the actual section, transcript
+  // and scroll position, and let the voice session handle its own visibility.
+  callPage?.detach();
+  callPage=next;
+  callPage?.attach();
+  renderContext(syncRailSelection());
+}
 function showCallPage(launcher,startCall){
   if(callPage){callPage.home();return;}
   if($('settings-dialog').open)window.hideSettingsPage?.(true);
@@ -700,7 +716,8 @@ function showCallPage(launcher,startCall){
   const page=element('section','','scout-call-page');
   page.ariaLabel='Calls';
   page.tabIndex=-1;
-  const owner=window.activeMeetingWorkspaceTab();
+  let owner=window.activeMeetingWorkspaceTab();
+  const owns=button=>!!button && window.meetingTabButton(owner)===button;
   // Chat replies rebuild the tab button. Mark its replacement, never the
   // underlying saved file, and remove the temporary label when leaving.
   const wave=outlineIcon('callScout');
@@ -724,56 +741,77 @@ function showCallPage(launcher,startCall){
   }
   labelTab();
   const refresh=()=>renderContext(syncRailSelection());
-  function close(){
-    if(events.signal.aborted)return;
-    events.abort();
+  let collapsed=false;
+  function attach(){
+    document.body.append(page);
+    document.title='Calls — Briq';
+    if(contextOverlaysPage())dismissSidebar();
+    else if(collapsed)document.body.classList.add('context-closed');
+    else openContextSidebar();
+  }
+  function detach(){
+    collapsed=document.body.classList.contains('context-closed');
     page.remove();
-    callPage=null;
-    clearTitle();
     if(document.title==='Calls — Briq')document.title=previousTitle;
     document.body.classList.toggle('context-closed',closed);
     dismissSidebar();
+  }
+  function close(){
+    if(events.signal.aborted)return;
+    events.abort();
+    callPages.delete(entry);
+    clearTitle();
+    if(callPage!==entry)return;
+    detach();
+    callPage=null;
     refresh();
     if(!dialog.open)(launcher.hidden?rail.querySelector('[data-group="More"]'):launcher).focus({preventScroll:true});
   }
-  function leave(){minimizeScoutWindow();close();}
+  function leave(){
+    if(callPage!==entry)return;
+    minimizeScoutWindow();
+    close();
+  }
   function start(event){
     dismissSidebar();
     startCall(event);
     if(dialog.open)page.hidden=true;
   }
   const calls=createCallsPage(page,{start,leave,refresh,dismissSidebar,buttonFor,signal:events.signal});
-  callPage={launcher,labelTab,leave,...calls};
-  document.body.append(page);
-  document.title='Calls — Briq';
-  if(contextOverlaysPage())dismissSidebar();
-  else openContextSidebar();
+  const entry={launcher,labelTab,leave,close,attach,detach,owns,...calls,
+    replace(before,after){if(before && owner===before)owner=after;}
+  };
+  callPages.add(entry);
+  callPage=entry;
+  attach();
   calls.home();
   const options={capture:true,signal:events.signal};
   const observer=new MutationObserver(()=>{
-    if(!page.hidden)return;
+    if(callPage!==entry || !page.hidden)return;
     if(!dialog.open || ['Miniplayer','Minimize'].includes(dialog.dataset.view))close();
   });
   observer.observe(dialog,{attributes:true,attributeFilter:['open','data-view']});
   events.signal.addEventListener('abort',()=>observer.disconnect());
   document.addEventListener('click',event=>{
+    if(callPage!==entry)return;
     if(event.target===sidebar && sidebar.classList.contains('peek')){
       dismissSidebar();return;
     }
     if(event.target.closest('dialog,[popover],.scout-call-page,.preview-context') ||
        mobile.contains(event.target) || launcher.contains(event.target))return;
-    // Page navigation checks this tab's history before leaving the call view.
-    if(dialog.open && event.target.closest('.home-tab-navigation,.pane-step'))return;
-    if(event.target.closest('.sidebar,.global-tab-bar,.split-pane-nav'))leave();
+    // Top tabs select a workspace. Only navigation within this tab leaves Calls.
+    if(event.target.closest('.sidebar'))leave();
   },options);
   document.addEventListener('keydown',event=>{
-    if(event.key==='Escape' && !dialog.open && !event.target.closest('dialog,[popover]') &&
+    if(callPage===entry && event.key==='Escape' && !dialog.open && !event.target.closest('dialog,[popover]') &&
        !sidebar.classList.contains('peek') && contextFilter.hidden){
       event.preventDefault();event.stopPropagation();close();
     }
   },options);
   window.addEventListener('popstate',leave,options);
-  document.addEventListener('workspace-page-navigated',leave,options);
+  document.addEventListener('workspace-page-navigated',()=>{
+    if(owns(nativeWorkspaceTab()) && !activeTabFrame())leave();
+  },options);
 }
 let contextLocation='';
 function renderContext(group){
@@ -2296,8 +2334,9 @@ function slotOf(tab){
 }
 function afterTabClose(tab){
   const endCall=scoutCallTab?.closeHandler(tab);
+  const calls=[...callPages].find(entry=>entry.owns(tab));
   const finish=afterTabRemoval(tab);
-  return ()=>{endCall?.();finish();};
+  return ()=>{calls?.close();endCall?.();finish();};
 }
 function afterTabRemoval(tab){
   if(tab.parentElement?.hasAttribute('data-in-split')){
@@ -2347,6 +2386,7 @@ function currentTabButton(){
 homeChats.addEventListener('click',event=>{
   const tab=event.target.closest('.launcher-tab,.empty-chat-tab,[role=tab],.closable-tab>button:first-child');
   if(!tab)return;
+  if(callPage?.owns(tab)){event.stopImmediatePropagation();return;}
   if(liveBodies.has(tab)){event.stopImmediatePropagation();showBodies(tab);return;}
   const key=slotOf(tab), page=pageTabs.get(key);
   const alreadyMounted=page && key===currentPageSlot && (page.type==='Search'
@@ -2448,7 +2488,7 @@ function syncParentTabLocation(href, push=false, source=null){
   if(next.origin!==location.origin)return;
   const target=next.pathname+next.search+next.hash;
   const page=frame.contentWindow.workspaceTabLocation?.();
-  if(page?.title && document.title!==page.title+' — Briq')document.title=page.title+' — Briq';
+  if(page?.title && !callPage?.owns(window.meetingTabButton(frame)) && document.title!==page.title+' — Briq')document.title=page.title+' — Briq';
   if(location.pathname+location.search+location.hash===target)return;
   const sameRoute=window.workspaceRoute && workspaceRoute.paramsFromLocation(location).toString()===workspaceRoute.paramsFromLocation(next).toString();
   history[sameRoute?'replaceState':'pushState']({...history.state,settingsPage:null},'',target);
@@ -3049,7 +3089,10 @@ sync();
 // A call belongs to the logical workspace tab, including its split header
 // and any replacement button created by the chat/file renderers.
 let scoutCallTab;
-window.replaceScoutCallTab=(before,after)=>scoutCallTab?.replace(before,after);
+window.replaceScoutCallTab=(before,after)=>{
+  scoutCallTab?.replace(before,after);
+  for(const entry of callPages)entry.replace(before,after);
+};
 window.bindScoutCallTab=(signal,visibility,ended)=>{
   let owner=window.activeMeetingWorkspaceTab();
   if(!owner)return;
@@ -3091,7 +3134,10 @@ window.bindScoutCallTab=(signal,visibility,ended)=>{
 };
 
 // Wait for split header replacement and focus to settle in this turn.
-window.syncScoutCallTab=()=>{if(scoutCallTab)queueMicrotask(scoutCallTab.sync);};
+window.syncScoutCallTab=()=>{
+  if(callPages.size)queueMicrotask(syncCallPages);
+  if(scoutCallTab)queueMicrotask(scoutCallTab.sync);
+};
 window.activeMeetingWorkspaceTab=()=>{
   if(window!==top)return window.frameElement;
   return activeTabFrame() || nativeWorkspaceTab();

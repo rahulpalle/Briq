@@ -93,6 +93,36 @@ const {chromium}=require('playwright');
       console.log('PASS',theme,'Brief, detail navigation and idle home without microphone');
     }
     await layout(1280,800,'dark');
+    // Give each top tab a different Calls section. Switching tabs must neither
+    // reveal its underlying app nor reset the other tab to Brief.
+    const bar=page.locator('.global-tab-bar');
+    const first=bar.locator('[data-workspace-selected]').first();
+    const originalTab=await first.elementHandle();
+    await page.evaluate(()=>{openSavedWorkspacePage({params:'view=Tasks'});});
+    const second=bar.locator('.launcher-tab[title="Tasks"]');
+    await second.waitFor();
+    await shortcut.click();
+    await item('Recents').click();
+    await originalTab.click();
+    assert.equal(await second.getAttribute('aria-label'),'Calls');
+    assert.equal(await page.locator('.scout-call-page').count(),0);
+    await shortcut.click();
+    await item('Pinned').click();
+    for(const [tab,section] of [[second,'Recents'],[second,'Recents'],[originalTab,'Pinned']]){
+      await tab.click();
+      await page.locator('.scout-call-page').getByRole('heading',{name:section,exact:true}).waitFor();
+      assert.equal(await page.title(),'Calls — Briq');
+      assert.equal(await first.getAttribute('aria-label'),'Calls');
+      assert.equal(await item(section).getAttribute('aria-current'),'page');
+      assert.equal(await bar.locator('[data-calls-page]').count(),2);
+    }
+    await second.locator('..').locator('.tab-dismiss').click();
+    assert.equal(await bar.locator('[data-calls-page]').count(),1);
+    assert.equal(await item('Pinned').getAttribute('aria-current'),'page');
+    await page.keyboard.press('Escape');
+    assert.equal(await bar.locator('[data-calls-page]').count(),0);
+    assert.equal(await page.evaluate(()=>window.micRequests),0);
+    console.log('PASS Calls section, heading and tab label survive top-tab switches and background close');
     const more=page.locator('.preview-rail [data-group="More"]');
     const flyout=page.locator('#rail-flyout');
     const setShortcut=async enabled=>{
@@ -161,6 +191,17 @@ const {chromium}=require('playwright');
     await item('Call').click();
     await page.locator('#scout-voice[open]').waitFor();
     await page.waitForFunction(()=>window.micRequests===1);
+    const owner=bar.locator('[data-live-scout-tab][data-calls-page]');
+    await page.locator('#assistant-new').click({modifiers:['Shift']});
+    await call.waitFor({state:'hidden'});
+    assert.equal(await owner.getAttribute('aria-label'),'Calls');
+    await owner.click();
+    await call.waitFor();
+    assert.equal(await call.getAttribute('data-view'),'Window');
+    assert.equal(await page.evaluate(()=>window.micRequests),1);
+    assert.equal(await item('Brief').count(),1);
+    await bar.locator('.launcher-tab').locator('..').locator('.tab-dismiss').click();
+    console.log('PASS live Calls tab retains its Window and microphone session');
     for(const [width,height,theme] of [[1280,800,'dark'],[1280,800,'light'],[390,844,'light'],[320,640,'dark'],[844,390,'dark']]){
       await layout(width,height,theme);
       const size=await call.evaluate(d=>{

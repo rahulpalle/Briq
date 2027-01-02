@@ -404,7 +404,8 @@ const workspaceNavigation = (() => {
     const fileName = activeEditor && $('file-path').querySelector('input')?.value;
     const chatName = params.has('chat') && (assistantConversation()?.name || 'New chat');
     // Home replaces the page in this slot, but the previous page's crumb stays mounted.
-    if(!tabOwnsLocation)document.title = (params.has('splitSearch') ? 'Home' :
+    // The page under Calls still owns the route, but Calls owns the visible title.
+    if(!tabOwnsLocation && !document.querySelector('body > .scout-call-page'))document.title = (params.has('splitSearch') ? 'Home' :
       fileName || chatName || selectedPlugin?.name || $('crumb').textContent)+' — Briq';
   }
 
